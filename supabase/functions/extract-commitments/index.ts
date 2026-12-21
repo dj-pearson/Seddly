@@ -255,13 +255,14 @@ Deno.serve(async (req) => {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        // US-178: claude-sonnet-4-20250514 was deprecated with a stated
-        // retirement of 2026-06-15, which has passed — requests would 404 and
-        // every Pro/Pro+ call here would fail. claude-sonnet-5 is the documented
-        // migration target. No sampling parameters (temperature / top_p / top_k)
-        // and no thinking budget are sent: this model rejects all of them.
-        model: "claude-sonnet-5",
-        max_tokens: 2048,
+        // claude-sonnet-5-6 rejects sampling parameters (temperature / top_p /
+        // top_k), forced tool_choice and any `thinking` setting other than
+        // adaptive, so none are sent. Thinking is always on and spends from
+        // max_tokens, hence 4096 rather than the old 2048; effort low keeps
+        // this per-screenshot call cheap.
+        model: "claude-sonnet-5-6",
+        max_tokens: 4096,
+        output_config: { effort: "low" },
         messages: [
           {
             role: "user",
@@ -281,7 +282,20 @@ Deno.serve(async (req) => {
     }
 
     const aiResponse = await response.json();
-    const content = aiResponse.content?.[0]?.text;
+
+    // A refusal arrives as HTTP 200; report it as a failure, not as "no commitments".
+    if (aiResponse.stop_reason === "refusal") {
+      structuredLog("error", { requestId, action: "ai_refusal", userId, statusCode: 502 });
+      return new Response(
+        JSON.stringify({ error: "AI processing failed" }),
+        { status: 502, headers: { "Content-Type": "application/json", ...corsHeaders(req) } },
+      );
+    }
+
+    // content[0] may be a thinking block; read the first text block.
+    const content: string | undefined = Array.isArray(aiResponse.content)
+      ? aiResponse.content.find((b: { type?: string }) => b?.type === "text")?.text
+      : undefined;
 
     if (!content) {
       structuredLog("warn", { requestId, action: "ai_empty_response", userId, statusCode: 200 });
