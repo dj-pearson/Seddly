@@ -1,5 +1,6 @@
 package com.pearsonmedia.seddly.ui.screens.ledger
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -13,15 +14,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,12 +47,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.ui.components.CommitmentCard
 import com.pearsonmedia.seddly.ui.components.LedgerHeader
@@ -58,11 +65,14 @@ import com.pearsonmedia.seddly.ui.components.LedgerHeader
 fun LedgerScreen(
     onCommitmentClick: (String) -> Unit,
     onAddManualClick: () -> Unit,
+    onImportClick: () -> Unit,
+    onReviewClick: () -> Unit,
     viewModel: LedgerViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showSearch by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
+    BackHandler(enabled = uiState.isSelectionMode, onBack = viewModel::clearSelection)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -172,31 +182,40 @@ fun LedgerScreen(
                 }
             }
 
-            // Bulk action bar
-            AnimatedVisibility(visible = uiState.isSelectionMode && uiState.selectedIds.isNotEmpty()) {
+            AnimatedVisibility(visible = uiState.isSelectionMode) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .semantics {
-                            contentDescription = "${uiState.selectedIds.size} commitments selected"
-                        },
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(onClick = viewModel::clearSelection) {
+                        Icon(Icons.Default.Close, stringResource(R.string.selection_close))
+                    }
                     Text(
-                        "${uiState.selectedIds.size} selected",
-                        style = MaterialTheme.typography.labelLarge
+                        stringResource(R.string.selection_count, uiState.selectedIds.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f)
                     )
-                    Row {
-                        TextButton(onClick = { viewModel.bulkUpdateStatus(CommitmentStatus.FULFILLED) }) {
-                            Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Fulfill")
-                        }
-                        TextButton(onClick = { viewModel.bulkUpdateStatus(CommitmentStatus.DISMISSED) }) {
-                            Text("Dismiss")
-                        }
+                    TextButton(onClick = { viewModel.bulkUpdateStatus(CommitmentStatus.FULFILLED) }) {
+                        Text(stringResource(R.string.fulfill))
+                    }
+                    TextButton(onClick = { viewModel.bulkUpdateStatus(CommitmentStatus.DISMISSED) }) {
+                        Text(stringResource(R.string.dismiss))
+                    }
+                }
+            }
+
+            if (uiState.reviewCount > 0 && !uiState.isSelectionMode) {
+                Card(
+                    onClick = onReviewClick,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            pluralStringResource(R.plurals.review_banner, uiState.reviewCount, uiState.reviewCount),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                     }
                 }
             }
@@ -212,7 +231,13 @@ fun LedgerScreen(
                     }
                 }
                 uiState.commitments.isEmpty() -> {
-                    EmptyLedgerContent(onAddClick = onAddManualClick)
+                    if (uiState.totalCount == 0) {
+                        EmptyLedgerContent(onAddClick = onAddManualClick, onImportClick = onImportClick)
+                    } else {
+                        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text(stringResource(R.string.ledger_no_matches))
+                        }
+                    }
                 }
                 else -> {
                     LazyColumn(
@@ -226,11 +251,11 @@ fun LedgerScreen(
                         // Hero accountability header (US-136)
                         item(key = "hero-header") {
                             LedgerHeader(
-                                pendingCount = uiState.pendingCount,
-                                fulfilledThisWeek = uiState.fulfilledThisWeek,
-                                totalThisWeek = uiState.totalThisWeek,
-                                streakDays = uiState.streakDays,
-                                weekly = uiState.weekly
+                                pendingCount = uiState.stats.openCount,
+                                fulfilledThisWeek = uiState.stats.fulfilledThisWeek,
+                                totalThisWeek = uiState.stats.activeThisWeek,
+                                streakDays = uiState.stats.streakDays,
+                                weekly = uiState.stats.weekly
                             )
                         }
                         items(
@@ -249,13 +274,10 @@ fun LedgerScreen(
                                     }
                                 },
                                 onLongClick = {
-                                    if (!uiState.isSelectionMode) {
-                                        viewModel.toggleSelectionMode()
-                                        viewModel.toggleSelection(commitment.id)
-                                    }
+                                    if (!uiState.isSelectionMode) viewModel.startSelection(commitment.id)
                                 },
-                                onFulfill = { viewModel.fulfillCommitment(commitment.id) },
-                                onDismiss = { viewModel.dismissCommitment(commitment.id) }
+                                onFulfill = { viewModel.updateStatus(commitment.id, CommitmentStatus.FULFILLED) },
+                                onDismiss = { viewModel.updateStatus(commitment.id, CommitmentStatus.DISMISSED) }
                             )
                         }
                     }
@@ -263,47 +285,56 @@ fun LedgerScreen(
             }
         }
 
-        // FAB
-        if (!uiState.isSelectionMode) {
-            FloatingActionButton(
-                onClick = onAddManualClick,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-                    .semantics { contentDescription = "Add commitment manually" }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add")
+        if (!uiState.isSelectionMode && uiState.totalCount > 0) {
+            var showAddMenu by remember { mutableStateOf(false) }
+            Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                FloatingActionButton(onClick = { showAddMenu = true }) {
+                    Icon(Icons.Default.Add, stringResource(R.string.add))
+                }
+                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.import_screenshot)) },
+                        leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                        onClick = {
+                            showAddMenu = false
+                            onImportClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.add_manually)) },
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        onClick = {
+                            showAddMenu = false
+                            onAddManualClick()
+                        }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EmptyLedgerContent(onAddClick: () -> Unit) {
+internal fun EmptyLedgerContent(onAddClick: () -> Unit, onImportClick: () -> Unit) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
+        modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "No Commitments Yet",
+            stringResource(R.string.empty_ledger_title),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "Take a screenshot of a promise, commitment, or agreement and Seddly will track it for you.",
+            stringResource(R.string.empty_ledger_text),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(24.dp))
-        TextButton(onClick = onAddClick) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Add Manually")
-        }
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onImportClick) { Text(stringResource(R.string.import_screenshot)) }
+        TextButton(onClick = onAddClick) { Text(stringResource(R.string.add_manually)) }
     }
 }

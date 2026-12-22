@@ -1,97 +1,174 @@
 package com.pearsonmedia.seddly.service.auth
 
-import android.util.Log
+import com.pearsonmedia.seddly.data.remote.ApiResponse
+import com.pearsonmedia.seddly.data.remote.ApiResult
+import com.pearsonmedia.seddly.data.remote.ServiceFailure
+import com.pearsonmedia.seddly.data.remote.SupabaseClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Serializable
+data class Session(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAt: Long,
+    val userId: String,
+    val email: String? = null,
+    val isAnonymous: Boolean
+)
+
+@Serializable
+private data class TokenResponse(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("refresh_token") val refreshToken: String,
+    @SerialName("expires_in") val expiresIn: Long,
+    val user: User
+) {
+    @Serializable
+    data class User(
+        val id: String,
+        val email: String? = null,
+        @SerialName("is_anonymous") val isAnonymous: Boolean = false
+    )
+}
+
 /**
- * Authentication service managing Supabase auth tokens.
- * Mirrors the iOS AuthService with:
- * - Encrypted token storage (EncryptedSharedPreferences)
- * - Session inactivity timeout (15 minutes)
- * - Auth event logging
- * - Token refresh with expiry buffer
+ * The Supabase identity, following the Identity section of docs/BACKEND_CONTRACT.md.
+ *
+ * Free users never get one. Pro uses a silent anonymous identity; Pro+ sync
+ * needs a Google account. Only a definitive 400 or 401 from the refresh
+ * endpoint ends a session: being offline or idle never does.
  */
 @Singleton
 class AuthService @Inject constructor(
-    private val secureStorage: SecureStorageService
+    private val client: SupabaseClient,
+    private val storage: SecureStore
 ) {
-    private val _isSignedIn = MutableStateFlow(false)
-    val isSignedIn: StateFlow<Boolean> = _isSignedIn.asStateFlow()
+    private val mutex = Mutex()
+    private var loaded = false
+    private val _session = MutableStateFlow<Session?>(null)
+    val session: StateFlow<Session?> = _session.asStateFlow()
 
-    private var lastActivityTimestamp: Long = System.currentTimeMillis()
+    /** Reads the stored session. Decryption is slow, so never call this from the main thread's hot path. */
+    suspend fun load(): Session? = mutex.withLock { loadLocked() }
 
-    init {
-        // Check for existing session
-        _isSignedIn.value = secureStorage.contains(SecureStorageService.KEY_ACCESS_TOKEN)
+    /** The current identity, creating an anonymous one if there is none. */
+    suspend fun ensureIdentity(): ApiResult<Session> = mutex.withLock {
+        loadLocked()?.let { return ApiResult.Success(it) }
+        store(client.send("POST", "auth/v1/signup", token = null, body = "{}"), previous = null)
     }
+
+    /** Exchanges a Google ID token. [rawNonce] is the value whose SHA-256 was given to Google. */
+    suspend fun signInWithGoogle(idToken: String, rawNonce: String): ApiResult<Session> = mutex.withLock {
+        val body = buildJsonObject {
+            put("provider", "google")
+            put("id_token", idToken)
+            put("nonce", rawNonce)
+        }.toString()
+        store(
+            client.send("POST", "auth/v1/token", token = null, body = body, query = listOf("grant_type" to "id_token")),
+            previous = null
+        )
+    }
+
+    suspend fun signOut() = mutex.withLock { clearLocked() }
 
     /**
-     * Get a valid access token, refreshing if needed.
-     * Returns null if not signed in or refresh fails.
-     * Enforces session inactivity timeout.
+     * Sends a request as the current user. A 401 refreshes the token once and
+     * retries; every other failure is returned as it is.
      */
-    fun validAccessToken(): String? {
-        // Check session timeout
-        val inactiveMs = System.currentTimeMillis() - lastActivityTimestamp
-        if (inactiveMs > SESSION_TIMEOUT_MS) {
-            Log.w(TAG, "Session timed out after ${inactiveMs / 1000}s of inactivity")
-            logAuthEvent(AuthEvent.SESSION_TIMEOUT)
-            signOut()
-            return null
+    suspend fun authorized(send: suspend (token: String) -> ApiResult<ApiResponse>): ApiResult<ApiResponse> {
+        val token = when (val result = accessToken()) {
+            is ApiResult.Success -> result.value
+            is ApiResult.Failure -> return result
         }
-
-        lastActivityTimestamp = System.currentTimeMillis()
-
-        val token = secureStorage.getString(SecureStorageService.KEY_ACCESS_TOKEN) ?: return null
-        val expiry = secureStorage.getString(SecureStorageService.KEY_TOKEN_EXPIRY)?.toLongOrNull()
-
-        // Check if token needs refresh (60-second buffer)
-        if (expiry != null && expiry - System.currentTimeMillis() < TOKEN_REFRESH_BUFFER_MS) {
-            // Token refresh would happen here via Supabase API
-            logAuthEvent(AuthEvent.TOKEN_REFRESH)
+        val first = send(token)
+        if (first !is ApiResult.Failure || first.reason != ServiceFailure.SIGNED_OUT) return first
+        return when (val refreshed = accessToken(rejected = token)) {
+            is ApiResult.Success -> send(refreshed.value)
+            is ApiResult.Failure -> refreshed
         }
-
-        return token
     }
 
-    fun signIn(accessToken: String, refreshToken: String, expiresAt: Long, userId: String) {
-        secureStorage.putString(SecureStorageService.KEY_ACCESS_TOKEN, accessToken)
-        secureStorage.putString(SecureStorageService.KEY_REFRESH_TOKEN, refreshToken)
-        secureStorage.putString(SecureStorageService.KEY_TOKEN_EXPIRY, expiresAt.toString())
-        secureStorage.putString(SecureStorageService.KEY_USER_ID, userId)
-        lastActivityTimestamp = System.currentTimeMillis()
-        _isSignedIn.value = true
-        logAuthEvent(AuthEvent.SIGN_IN)
+    private suspend fun accessToken(rejected: String? = null): ApiResult<String> = mutex.withLock {
+        if (!client.isConfigured) return ApiResult.Failure(ServiceFailure.NOT_CONFIGURED)
+        val current = loadLocked() ?: return ApiResult.Failure(ServiceFailure.SIGNED_OUT)
+        // Another caller may have refreshed while this one waited for the lock.
+        val stillValid = current.expiresAt - System.currentTimeMillis() > REFRESH_BUFFER_MS
+        if (stillValid && current.accessToken != rejected) return ApiResult.Success(current.accessToken)
+
+        val body = buildJsonObject { put("refresh_token", current.refreshToken) }.toString()
+        val response = client.send(
+            "POST", "auth/v1/token", token = null, body = body, query = listOf("grant_type" to "refresh_token")
+        )
+        if (response is ApiResult.Failure &&
+            (response.reason == ServiceFailure.SIGNED_OUT || response.reason == ServiceFailure.INVALID_REQUEST)
+        ) {
+            clearLocked()
+            return ApiResult.Failure(ServiceFailure.SIGNED_OUT)
+        }
+        return when (val stored = store(response, previous = current)) {
+            is ApiResult.Success -> ApiResult.Success(stored.value.accessToken)
+            is ApiResult.Failure -> stored
+        }
     }
 
-    fun signOut() {
-        secureStorage.remove(SecureStorageService.KEY_ACCESS_TOKEN)
-        secureStorage.remove(SecureStorageService.KEY_REFRESH_TOKEN)
-        secureStorage.remove(SecureStorageService.KEY_TOKEN_EXPIRY)
-        secureStorage.remove(SecureStorageService.KEY_USER_ID)
-        _isSignedIn.value = false
-        logAuthEvent(AuthEvent.SIGN_OUT)
+    private suspend fun store(response: ApiResult<ApiResponse>, previous: Session?): ApiResult<Session> {
+        val tokens = when (response) {
+            is ApiResult.Failure -> return response
+            is ApiResult.Success -> SupabaseClient.decode(response.value) { decodeFromString<TokenResponse>(it) }
+        }
+        return when (tokens) {
+            is ApiResult.Failure -> tokens
+            is ApiResult.Success -> {
+                val value = tokens.value
+                val session = Session(
+                    accessToken = value.accessToken,
+                    refreshToken = value.refreshToken,
+                    expiresAt = System.currentTimeMillis() + value.expiresIn * 1000,
+                    userId = value.user.id,
+                    email = value.user.email?.ifBlank { null } ?: previous?.email,
+                    isAnonymous = value.user.isAnonymous
+                )
+                withContext(Dispatchers.IO) {
+                    storage.putString(KEY_SESSION, SupabaseClient.json.encodeToString(session))
+                }
+                loaded = true
+                _session.value = session
+                ApiResult.Success(session)
+            }
+        }
     }
 
-    private fun logAuthEvent(event: AuthEvent) {
-        Log.i(TAG, "Auth event: ${event.value}")
+    private suspend fun loadLocked(): Session? {
+        if (!loaded) {
+            _session.value = withContext(Dispatchers.IO) { storage.getString(KEY_SESSION) }?.let { raw ->
+                runCatching { SupabaseClient.json.decodeFromString<Session>(raw) }.getOrNull()
+            }
+            loaded = true
+        }
+        return _session.value
     }
 
-    enum class AuthEvent(val value: String) {
-        SIGN_IN("sign_in"),
-        SIGN_OUT("sign_out"),
-        TOKEN_REFRESH("token_refresh"),
-        SESSION_TIMEOUT("session_timeout"),
-        REFRESH_FAILED("refresh_failed")
+    private suspend fun clearLocked() {
+        withContext(Dispatchers.IO) { storage.remove(KEY_SESSION) }
+        loaded = true
+        _session.value = null
     }
 
-    companion object {
-        private const val TAG = "AuthService"
-        const val SESSION_TIMEOUT_MS = 15 * 60 * 1000L // 15 minutes
-        const val TOKEN_REFRESH_BUFFER_MS = 60 * 1000L // 60 seconds
+    private companion object {
+        const val KEY_SESSION = "session"
+        const val REFRESH_BUFFER_MS = 60_000L
     }
 }

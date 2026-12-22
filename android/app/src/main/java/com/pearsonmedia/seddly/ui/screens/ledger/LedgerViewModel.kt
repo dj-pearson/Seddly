@@ -2,6 +2,7 @@ package com.pearsonmedia.seddly.ui.screens.ledger
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pearsonmedia.seddly.data.local.dao.ProcessingQueueDao
 import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.data.repository.CommitmentRepository
@@ -11,24 +12,24 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class LedgerUiState(
+    /** After search, filter and sort. */
     val commitments: List<CommitmentEntity> = emptyList(),
     val searchQuery: String = "",
     val selectedStatus: CommitmentStatus? = null,
+    val sort: SortOption = SortOption.DATE_ADDED,
     val overdueCount: Int = 0,
     val totalCount: Int = 0,
     val isSelectionMode: Boolean = false,
     val selectedIds: Set<String> = emptySet(),
     val isLoading: Boolean = true,
-    // Hero header stats (US-136)
-    val pendingCount: Int = 0,
-    val fulfilledThisWeek: Int = 0,
-    val totalThisWeek: Int = 0,
-    val streakDays: Int = 0,
-    val weekly: List<Int> = List(7) { 0 }
+    val stats: LedgerStats = LedgerStats(),
+    /** Screenshots and AI finds waiting in the review queue. */
+    val reviewCount: Int = 0
 )
 
 enum class SortOption(val displayName: String) {
@@ -38,189 +39,81 @@ enum class SortOption(val displayName: String) {
     STATUS("Status")
 }
 
+/** Everything the user controls. One flow, so each change reaches the screen at once. */
+private data class LedgerControls(
+    val query: String = "",
+    val status: CommitmentStatus? = null,
+    val sort: SortOption = SortOption.DATE_ADDED,
+    val isSelecting: Boolean = false,
+    val selectedIds: Set<String> = emptySet()
+)
+
 @HiltViewModel
 class LedgerViewModel @Inject constructor(
-    private val repository: CommitmentRepository
+    private val repository: CommitmentRepository,
+    queue: ProcessingQueueDao
 ) : ViewModel() {
 
-    private val _searchQuery = MutableStateFlow("")
-    private val _selectedStatus = MutableStateFlow<CommitmentStatus?>(null)
-    private val _sortOption = MutableStateFlow(SortOption.DATE_ADDED)
-    private val _isSelectionMode = MutableStateFlow(false)
-    private val _selectedIds = MutableStateFlow<Set<String>>(emptySet())
+    private val controls = MutableStateFlow(LedgerControls())
 
     val uiState: StateFlow<LedgerUiState> = combine(
         repository.observeAll(),
-        _searchQuery,
-        _selectedStatus,
-        _sortOption,
-        repository.observeOverdueCount()
-    ) { commitments, query, status, sort, overdueCount ->
-        var filtered = commitments
-
-        // Apply search filter
-        if (query.isNotBlank()) {
-            val lowerQuery = query.lowercase()
-            filtered = filtered.filter {
-                it.entityName.lowercase().contains(lowerQuery) ||
-                    it.summary.lowercase().contains(lowerQuery) ||
-                    it.fullText.lowercase().contains(lowerQuery)
-            }
-        }
-
-        // Apply status filter
-        status?.let { s ->
-            filtered = filtered.filter { it.status == s.value }
-        }
-
-        // Apply sort
-        filtered = when (sort) {
-            SortOption.DATE_ADDED -> filtered.sortedByDescending { it.createdAt }
-            SortOption.DEADLINE -> filtered.sortedBy { it.deadline ?: Long.MAX_VALUE }
-            SortOption.ENTITY -> filtered.sortedBy { it.entityName.lowercase() }
-            SortOption.STATUS -> filtered.sortedBy { it.status }
-        }
-
-        val stats = computeHeaderStats(commitments)
-
+        controls,
+        repository.observeNeedingReview(),
+        queue.observeNeedingUser()
+    ) { commitments, controls, found, screenshots ->
+        val visible = commitments.filter { controls.matches(it) }.sortedWith(controls.sort.comparator)
         LedgerUiState(
-            commitments = filtered,
-            searchQuery = query,
-            selectedStatus = status,
-            overdueCount = overdueCount,
+            commitments = visible,
+            searchQuery = controls.query,
+            selectedStatus = controls.status,
+            sort = controls.sort,
+            overdueCount = commitments.count { it.isOverdue },
             totalCount = commitments.size,
-            isSelectionMode = _isSelectionMode.value,
-            selectedIds = _selectedIds.value,
+            isSelectionMode = controls.isSelecting,
+            // Only what is on screen, so a bulk action never hits a hidden row.
+            selectedIds = controls.selectedIds intersect visible.mapTo(mutableSetOf()) { it.id },
             isLoading = false,
-            pendingCount = stats.pendingCount,
-            fulfilledThisWeek = stats.fulfilledThisWeek,
-            totalThisWeek = stats.totalThisWeek,
-            streakDays = stats.streakDays,
-            weekly = stats.weekly
+            stats = LedgerStats.from(commitments),
+            reviewCount = found.size + screenshots.size
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = LedgerUiState()
-    )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LedgerUiState())
 
-    fun onSearchQueryChanged(query: String) {
-        _searchQuery.value = query
+    fun onSearchQueryChanged(query: String) = controls.update { it.copy(query = query) }
+    fun onStatusFilterChanged(status: CommitmentStatus?) = controls.update { it.copy(status = status) }
+    fun onSortChanged(sort: SortOption) = controls.update { it.copy(sort = sort) }
+
+    fun startSelection(id: String) = controls.update { it.copy(isSelecting = true, selectedIds = setOf(id)) }
+    fun clearSelection() = controls.update { it.copy(isSelecting = false, selectedIds = emptySet()) }
+
+    /** Deselecting the last one leaves selection mode. */
+    fun toggleSelection(id: String) = controls.update {
+        val ids = if (id in it.selectedIds) it.selectedIds - id else it.selectedIds + id
+        it.copy(selectedIds = ids, isSelecting = ids.isNotEmpty())
     }
 
-    fun onStatusFilterChanged(status: CommitmentStatus?) {
-        _selectedStatus.value = status
-    }
-
-    fun onSortChanged(sort: SortOption) {
-        _sortOption.value = sort
-    }
-
-    fun toggleSelectionMode() {
-        _isSelectionMode.value = !_isSelectionMode.value
-        if (!_isSelectionMode.value) {
-            _selectedIds.value = emptySet()
-        }
-    }
-
-    fun toggleSelection(id: String) {
-        _selectedIds.value = if (id in _selectedIds.value) {
-            _selectedIds.value - id
-        } else {
-            _selectedIds.value + id
-        }
-    }
-
-    fun fulfillCommitment(id: String) {
-        viewModelScope.launch {
-            repository.updateStatus(id, CommitmentStatus.FULFILLED.value)
-        }
-    }
-
-    fun dismissCommitment(id: String) {
-        viewModelScope.launch {
-            repository.updateStatus(id, CommitmentStatus.DISMISSED.value)
-        }
-    }
-
-    fun deleteCommitment(id: String) {
-        viewModelScope.launch {
-            repository.softDelete(id)
-        }
+    fun updateStatus(id: String, status: CommitmentStatus) {
+        viewModelScope.launch { repository.updateStatus(id, status) }
     }
 
     fun bulkUpdateStatus(status: CommitmentStatus) {
-        viewModelScope.launch {
-            val ids = _selectedIds.value.toList()
-            if (ids.isNotEmpty()) {
-                repository.bulkUpdateStatus(ids, status.value)
-                _selectedIds.value = emptySet()
-                _isSelectionMode.value = false
-            }
-        }
+        val ids = uiState.value.selectedIds
+        clearSelection()
+        viewModelScope.launch { repository.updateStatus(ids, status) }
     }
 
-    // ── Hero header stat computation (US-136) ──
-
-    private data class HeaderStats(
-        val pendingCount: Int,
-        val fulfilledThisWeek: Int,
-        val totalThisWeek: Int,
-        val streakDays: Int,
-        val weekly: List<Int>
-    )
-
-    private fun computeHeaderStats(commitments: List<CommitmentEntity>): HeaderStats {
-        val dayMs = 24L * 60 * 60 * 1000
-        val now = System.currentTimeMillis()
-        val todayStart = (now / dayMs) * dayMs
-        val weekStart = todayStart - 6 * dayMs
-
-        val pending = commitments.count {
-            it.status == CommitmentStatus.PENDING.value ||
-                it.status == CommitmentStatus.OVERDUE.value
-        }
-
-        var fulfilled = 0
-        var totalInWeek = 0
-        val daily = IntArray(7)
-        for (c in commitments) {
-            if (c.updatedAt >= weekStart) {
-                totalInWeek++
-                if (c.status == CommitmentStatus.FULFILLED.value) {
-                    fulfilled++
-                    val idx = ((c.updatedAt - weekStart) / dayMs).toInt()
-                    if (idx in 0..6) daily[idx]++
-                }
-            }
-        }
-
-        var streak = 0
-        var cursor = todayStart
-        var firstDay = true
-        while (streak < 60) {
-            val dayEnd = cursor + dayMs
-            val any = commitments.any {
-                it.status == CommitmentStatus.FULFILLED.value &&
-                    it.updatedAt >= cursor && it.updatedAt < dayEnd
-            }
-            if (any) {
-                streak++
-                cursor -= dayMs
-            } else if (firstDay) {
-                cursor -= dayMs
-                firstDay = false
-            } else {
-                break
-            }
-        }
-
-        return HeaderStats(
-            pendingCount = pending,
-            fulfilledThisWeek = fulfilled,
-            totalThisWeek = totalInWeek,
-            streakDays = streak,
-            weekly = daily.toList()
-        )
+    private fun LedgerControls.matches(commitment: CommitmentEntity): Boolean {
+        if (status != null && commitment.status != status.value) return false
+        val text = query.trim()
+        return text.isEmpty() || listOf(commitment.entityName, commitment.summary, commitment.fullText)
+            .any { it.contains(text, ignoreCase = true) }
     }
+
+    private val SortOption.comparator: Comparator<CommitmentEntity>
+        get() = when (this) {
+            SortOption.DATE_ADDED -> compareByDescending { it.createdAt }
+            SortOption.DEADLINE -> compareBy(nullsLast()) { it.deadline }
+            SortOption.ENTITY -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.entityName }
+            SortOption.STATUS -> compareBy { it.status }
+        }
 }

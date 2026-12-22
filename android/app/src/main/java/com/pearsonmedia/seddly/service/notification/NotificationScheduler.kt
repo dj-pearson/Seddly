@@ -5,163 +5,102 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
+import androidx.core.net.toUri
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.pearsonmedia.seddly.data.local.dao.CommitmentDao
 import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
+import com.pearsonmedia.seddly.data.repository.ReminderScheduler
+import com.pearsonmedia.seddly.data.settings.AppSettings
+import com.pearsonmedia.seddly.domain.DeadlineRules
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+enum class ReminderType { APPROACHING, OVERDUE }
+
 /**
- * Schedules deadline notifications via AlarmManager.
- * Mirrors the iOS NotificationService scheduling with:
- * - 24 hours before deadline: "Deadline Tomorrow" notification
- * - At deadline: "Commitment Overdue" notification
- * - Cancels alarms when commitment is fulfilled/dismissed/deleted
- * - Re-schedules on boot via BootReceiver
+ * Deadline reminders as inexact alarms: a reminder may drift by some minutes,
+ * and exact alarms are reserved by Play policy for clocks and calendars.
  */
 @Singleton
 class NotificationScheduler @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
-    private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    @ApplicationContext private val context: Context,
+    private val settings: AppSettings,
+    private val commitmentDao: CommitmentDao
+) : ReminderScheduler {
+    private val alarms = context.getSystemService(AlarmManager::class.java)
 
-    /**
-     * Schedule deadline notifications for a commitment.
-     * Creates two alarms: 24h before (reminder) and at deadline (overdue).
-     */
-    fun scheduleDeadlineNotifications(commitment: CommitmentEntity) {
-        val deadline = commitment.deadline ?: return
-        val now = System.currentTimeMillis()
-
-        // Schedule 24-hour reminder if deadline is > 24h from now
-        val reminderTime = deadline - REMINDER_OFFSET_MS
-        if (reminderTime > now) {
-            scheduleAlarm(
-                requestCode = reminderRequestCode(commitment.id),
-                triggerAtMillis = reminderTime,
-                commitmentId = commitment.id,
-                type = NotificationType.REMINDER
-            )
-            Log.d(TAG, "Scheduled reminder for ${commitment.id} at $reminderTime")
-        }
-
-        // Schedule overdue notification at deadline
-        if (deadline > now) {
-            scheduleAlarm(
-                requestCode = overdueRequestCode(commitment.id),
-                triggerAtMillis = deadline,
-                commitmentId = commitment.id,
-                type = NotificationType.OVERDUE
-            )
-            Log.d(TAG, "Scheduled overdue for ${commitment.id} at $deadline")
-        }
+    /** Always cancels first, so any change of date or status leaves the right alarms. */
+    override suspend fun reconcile(commitment: CommitmentEntity) {
+        cancel(commitment.id)
+        if (commitment.deletedAt != null || commitment.needsReview || !settings.current().remindersEnabled) return
+        val plan = DeadlineRules.reminderPlan(commitment.status, commitment.deadline)
+        plan.approaching?.let { schedule(commitment.id, ReminderType.APPROACHING, it) }
+        plan.overdue?.let { schedule(commitment.id, ReminderType.OVERDUE, it) }
     }
 
-    /**
-     * Cancel all scheduled notifications for a commitment.
-     */
-    fun cancelNotifications(commitmentId: String) {
-        cancelAlarm(reminderRequestCode(commitmentId))
-        cancelAlarm(overdueRequestCode(commitmentId))
-        Log.d(TAG, "Cancelled notifications for $commitmentId")
+    override suspend fun cancel(commitmentId: String) {
+        ReminderType.entries.forEach { alarms.cancel(pendingIntent(commitmentId, it)) }
     }
 
-    /**
-     * Reschedule deadline when it changes.
-     */
-    fun rescheduleDeadline(commitment: CommitmentEntity) {
-        cancelNotifications(commitment.id)
-        scheduleDeadlineNotifications(commitment)
+    /** After a reboot, an update, a clock change, a settings change, and once a day. */
+    suspend fun reconcileAll() {
+        commitmentDao.getOpenWithDeadline().forEach { reconcile(it) }
     }
 
-    private fun scheduleAlarm(
-        requestCode: Int,
-        triggerAtMillis: Long,
-        commitmentId: String,
-        type: NotificationType
-    ) {
-        val intent = Intent(context, DeadlineAlarmReceiver::class.java).apply {
-            putExtra(EXTRA_COMMITMENT_ID, commitmentId)
-            putExtra(EXTRA_NOTIFICATION_TYPE, type.name)
-        }
+    suspend fun cancelAll() {
+        commitmentDao.getAllIds().forEach { cancel(it) }
+    }
 
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (alarmManager.canScheduleExactAlarms()) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent
-                )
-            } else {
-                // Fall back to inexact alarm
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent
-                )
-            }
-        } else {
-            alarmManager.setExactAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent
-            )
+    private fun schedule(commitmentId: String, type: ReminderType, at: Long) {
+        // Android allows 500 alarms per app. The daily maintenance run adds the
+        // ones further out when they come within reach.
+        if (at - System.currentTimeMillis() > HORIZON_MS) return
+        try {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent(commitmentId, type))
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Alarm limit reached; the daily run will try again", e)
         }
     }
 
-    private fun cancelAlarm(requestCode: Int) {
-        val intent = Intent(context, DeadlineAlarmReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        alarmManager.cancel(pendingIntent)
-    }
-
-    private fun reminderRequestCode(id: String): Int = id.hashCode()
-    private fun overdueRequestCode(id: String): Int = id.hashCode() + OVERDUE_OFFSET
-
-    enum class NotificationType {
-        REMINDER, OVERDUE
-    }
+    // The data URI makes each PendingIntent distinct. Request codes derived from
+    // a hash could collide and silently replace another commitment's reminder.
+    private fun pendingIntent(commitmentId: String, type: ReminderType): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent(context, DeadlineAlarmReceiver::class.java)
+            .setData("seddly-reminder://${type.name.lowercase()}/$commitmentId".toUri())
+            .putExtra(EXTRA_COMMITMENT_ID, commitmentId)
+            .putExtra(EXTRA_TYPE, type.name),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     companion object {
         private const val TAG = "NotificationScheduler"
         const val EXTRA_COMMITMENT_ID = "commitment_id"
-        const val EXTRA_NOTIFICATION_TYPE = "notification_type"
-        const val REMINDER_OFFSET_MS = 24 * 60 * 60 * 1000L // 24 hours
-        const val OVERDUE_OFFSET = 100_000
+        const val EXTRA_TYPE = "reminder_type"
+        val HORIZON_MS = TimeUnit.DAYS.toMillis(45)
     }
 }
 
-/**
- * BroadcastReceiver that fires when a deadline alarm triggers.
- * Looks up the commitment and sends the appropriate notification.
- */
+/** Hands the alarm to WorkManager, which survives the short life of a broadcast. */
 class DeadlineAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val commitmentId = intent.getStringExtra(NotificationScheduler.EXTRA_COMMITMENT_ID) ?: return
-        val typeName = intent.getStringExtra(NotificationScheduler.EXTRA_NOTIFICATION_TYPE) ?: return
-        val type = NotificationScheduler.NotificationType.valueOf(typeName)
-
-        Log.i("DeadlineAlarmReceiver", "Alarm fired for $commitmentId, type=$type")
-
-        // The actual notification sending is handled by NotificationService
-        // which will be triggered via WorkManager or direct service lookup.
-        // This receiver queues the work.
-        val workRequest = androidx.work.OneTimeWorkRequestBuilder<DeadlineNotificationWorker>()
-            .setInputData(
-                androidx.work.Data.Builder()
-                    .putString("commitment_id", commitmentId)
-                    .putString("notification_type", typeName)
-                    .build()
-            )
-            .build()
-
-        androidx.work.WorkManager.getInstance(context).enqueue(workRequest)
+        val type = intent.getStringExtra(NotificationScheduler.EXTRA_TYPE) ?: return
+        WorkManager.getInstance(context).enqueue(
+            OneTimeWorkRequestBuilder<DeadlineNotificationWorker>()
+                .setInputData(
+                    workDataOf(
+                        NotificationScheduler.EXTRA_COMMITMENT_ID to commitmentId,
+                        NotificationScheduler.EXTRA_TYPE to type
+                    )
+                )
+                .build()
+        )
     }
 }

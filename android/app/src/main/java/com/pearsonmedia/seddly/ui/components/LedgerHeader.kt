@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import com.pearsonmedia.seddly.ui.theme.SeddlyColors
 import com.pearsonmedia.seddly.ui.theme.SeddlyPremium
 
 /**
@@ -78,7 +79,7 @@ fun LedgerHeader(
                 elevation = 8.dp,
                 shape = RoundedCornerShape(20.dp),
                 ambientColor = Color.Black.copy(alpha = 0.08f),
-                spotColor = Color(0xFF1A73E8).copy(alpha = 0.25f)
+                spotColor = SeddlyColors.Primary.copy(alpha = 0.25f)
             )
             .clip(RoundedCornerShape(20.dp))
             .background(SeddlyPremium.Gradients.hero)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,8 +30,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,9 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,30 +52,31 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import com.pearsonmedia.seddly.R
+import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pearsonmedia.seddly.data.local.entity.CommitmentSource
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.ui.components.ConfidenceBadge
+import com.pearsonmedia.seddly.ui.components.DeadlinePickerDialog
+import com.pearsonmedia.seddly.ui.components.LocalImage
+import com.pearsonmedia.seddly.ui.components.formatDay
+import com.pearsonmedia.seddly.ui.components.formatMoney
 import com.pearsonmedia.seddly.ui.theme.SeddlyColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommitmentDetailScreen(
-    commitmentId: String,
     onBack: () -> Unit,
+    onDeadlineSet: () -> Unit,
     viewModel: CommitmentDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var isEditing by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
-
-    LaunchedEffect(commitmentId) {
-        viewModel.loadCommitment(commitmentId)
-    }
 
     Scaffold(
         topBar = {
@@ -161,7 +159,9 @@ fun CommitmentDetailScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(Modifier.weight(1f))
-                            ConfidenceBadge(score = commitment.confidenceScore)
+                            if (commitment.source != CommitmentSource.MANUAL.value) {
+                                ConfidenceBadge(score = commitment.confidenceScore)
+                            }
                         }
                     }
 
@@ -215,7 +215,7 @@ fun CommitmentDetailScreen(
                             DetailRow(
                                 label = "Deadline",
                                 value = commitment.deadline?.let {
-                                    SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date(it))
+                                    formatDay(it)
                                 } ?: "No deadline set",
                                 icon = { Icon(Icons.Default.CalendarToday, null, Modifier.size(18.dp)) },
                                 onEdit = if (isEditing) { { showDatePicker = true } } else null
@@ -226,7 +226,7 @@ fun CommitmentDetailScreen(
                                 Spacer(Modifier.height(12.dp))
                                 DetailRow(
                                     label = "Amount",
-                                    value = "$${String.format("%.2f", amount)}"
+                                    value = formatMoney(amount)
                                 )
                             }
 
@@ -248,8 +248,7 @@ fun CommitmentDetailScreen(
                             Spacer(Modifier.height(12.dp))
                             DetailRow(
                                 label = "Created",
-                                value = SimpleDateFormat("MMM d, yyyy h:mm a", Locale.getDefault())
-                                    .format(Date(commitment.createdAt))
+                                value = formatDay(commitment.createdAt)
                             )
                         }
                     }
@@ -310,7 +309,7 @@ fun CommitmentDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Button(
-                                onClick = { viewModel.updateStatus(CommitmentStatus.FULFILLED.value) },
+                                onClick = { viewModel.updateStatus(CommitmentStatus.FULFILLED) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .semantics { contentDescription = "Mark this commitment as fulfilled" },
@@ -324,7 +323,7 @@ fun CommitmentDetailScreen(
                             }
 
                             OutlinedButton(
-                                onClick = { viewModel.updateStatus(CommitmentStatus.DISMISSED.value) },
+                                onClick = { viewModel.updateStatus(CommitmentStatus.DISMISSED) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .semantics { contentDescription = "Dismiss this commitment" }
@@ -353,16 +352,12 @@ fun CommitmentDetailScreen(
                         Text("Delete")
                     }
 
-                    // Past deadline warning
-                    commitment.deadline?.let { dl ->
-                        if (dl < System.currentTimeMillis() && commitment.status == CommitmentStatus.PENDING.value) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "This commitment is past its deadline",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = SeddlyColors.UrgencyOverdue
-                            )
-                        }
+                    commitment.screenshotUri?.let {
+                        Spacer(Modifier.height(16.dp))
+                        LocalImage(
+                            it.toUri(), stringResource(R.string.detail_screenshot),
+                            Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                        )
                     }
 
                     Spacer(Modifier.height(32.dp))
@@ -395,29 +390,15 @@ fun CommitmentDetailScreen(
             )
         }
 
-        // Date picker dialog
         if (showDatePicker) {
-            val datePickerState = rememberDatePickerState(
-                initialSelectedDateMillis = uiState.commitment?.deadline
-            )
-            DatePickerDialog(
-                onDismissRequest = { showDatePicker = false },
-                confirmButton = {
-                    TextButton(onClick = {
-                        datePickerState.selectedDateMillis?.let { viewModel.updateDeadline(it) }
-                        showDatePicker = false
-                    }) {
-                        Text("OK")
-                    }
+            DeadlinePickerDialog(
+                deadline = uiState.commitment?.deadline,
+                onPick = {
+                    viewModel.updateDeadline(it)
+                    onDeadlineSet()
                 },
-                dismissButton = {
-                    TextButton(onClick = { showDatePicker = false }) {
-                        Text("Cancel")
-                    }
-                }
-            ) {
-                DatePicker(state = datePickerState)
-            }
+                onDismiss = { showDatePicker = false }
+            )
         }
     }
 }

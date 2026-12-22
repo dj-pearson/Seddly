@@ -1,68 +1,159 @@
 package com.pearsonmedia.seddly.data.repository
 
-import com.pearsonmedia.seddly.data.local.dao.CommitmentDao
-import com.pearsonmedia.seddly.data.local.dao.EntityDao
+import androidx.room.withTransaction
+import com.pearsonmedia.seddly.data.local.SeddlyDatabase
 import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
+import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.data.local.entity.EntityProfile
+import com.pearsonmedia.seddly.domain.DeadlineRules
+import com.pearsonmedia.seddly.domain.EntityMatcher
+import com.pearsonmedia.seddly.domain.SubscriptionTier
+import com.pearsonmedia.seddly.domain.TierProvider
 import kotlinx.coroutines.flow.Flow
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Keeps the alarms of one commitment in line with its current state. */
+interface ReminderScheduler {
+    suspend fun reconcile(commitment: CommitmentEntity)
+    suspend fun cancel(commitmentId: String)
+}
+
+/** Asks for a sync soon. Does nothing unless the user is on Pro+ and signed in. */
+fun interface SyncRequester {
+    fun requestSync()
+}
+
+sealed interface SaveResult {
+    data class Saved(val ids: List<String>) : SaveResult
+
+    /** Nothing was saved: the free plan's active-commitment limit would be exceeded. */
+    data class LimitReached(val limit: Int) : SaveResult
+}
+
+/**
+ * The only path for user writes. Each one keeps the entity profile, the sync
+ * flag, the overdue status and the reminders consistent.
+ */
 @Singleton
 class CommitmentRepository @Inject constructor(
-    private val commitmentDao: CommitmentDao,
-    private val entityDao: EntityDao
+    private val database: SeddlyDatabase,
+    private val tierProvider: TierProvider,
+    private val reminders: ReminderScheduler,
+    private val sync: SyncRequester
 ) {
-    fun observeAll(): Flow<List<CommitmentEntity>> = commitmentDao.observeAll()
+    private val dao = database.commitmentDao()
+    private val entityDao = database.entityDao()
 
-    fun observePaginated(limit: Int, offset: Int): Flow<List<CommitmentEntity>> =
-        commitmentDao.observePaginated(limit, offset)
+    fun observeAll(): Flow<List<CommitmentEntity>> = dao.observeAll()
+    fun observeNeedingReview(): Flow<List<CommitmentEntity>> = dao.observeNeedingReview()
+    fun observeById(id: String): Flow<CommitmentEntity?> = dao.observeById(id)
+    fun observeOverdueCount(): Flow<Int> = dao.observeOverdueCount()
+    suspend fun getById(id: String): CommitmentEntity? = dao.getById(id)
 
-    fun observeByStatus(status: String): Flow<List<CommitmentEntity>> =
-        commitmentDao.observeByStatus(status)
+    /** Resolves a full id or the shortened one in a share link. Null when missing or ambiguous. */
+    suspend fun resolveId(idOrPrefix: String): String? = dao.findIdsByPrefix(idOrPrefix.lowercase()).singleOrNull()
 
-    fun observeById(id: String): Flow<CommitmentEntity?> = commitmentDao.observeById(id)
+    suspend fun create(commitment: CommitmentEntity): SaveResult = create(listOf(commitment))
 
-    fun observeOverdueCount(): Flow<Int> = commitmentDao.observeOverdueCount()
+    /** Saves all or none. Items flagged for review do not count towards the free limit yet. */
+    suspend fun create(commitments: List<CommitmentEntity>): SaveResult {
+        val limit = tierProvider.load().maxActiveCommitments
+        val saved = database.withTransaction {
+            val adding = commitments.count { !it.needsReview }
+            if (adding > 0 && limit != Int.MAX_VALUE && dao.countActive() + adding > limit) return@withTransaction null
+            commitments.map { commitment ->
+                commitment.copy(
+                    entityName = canonicalEntityName(commitment.entityName),
+                    status = DeadlineRules.reconciledStatus(commitment.status, commitment.deadline),
+                    needsSync = true
+                ).also { dao.insert(it) }
+            }
+        } ?: return SaveResult.LimitReached(SubscriptionTier.FREE_ACTIVE_LIMIT)
+        saved.forEach { reminders.reconcile(it) }
+        sync.requestSync()
+        return SaveResult.Saved(saved.map { it.id })
+    }
 
-    fun observeTotalCount(): Flow<Int> = commitmentDao.observeTotalCount()
+    /** Applies [change] to the row as it is now, so a stale screen cannot overwrite newer fields. */
+    suspend fun update(id: String, change: (CommitmentEntity) -> CommitmentEntity): Boolean {
+        val updated = database.withTransaction {
+            val current = dao.getById(id) ?: return@withTransaction null
+            val changed = change(current)
+            changed.copy(
+                id = id,
+                entityName = if (changed.entityName == current.entityName) current.entityName
+                else canonicalEntityName(changed.entityName),
+                status = DeadlineRules.reconciledStatus(changed.status, changed.deadline),
+                fulfilledAt = when {
+                    changed.status != CommitmentStatus.FULFILLED.value -> null
+                    current.status == CommitmentStatus.FULFILLED.value -> current.fulfilledAt
+                    else -> System.currentTimeMillis()
+                },
+                updatedAt = nextVersion(current.updatedAt),
+                needsSync = true
+            ).also { dao.update(it) }
+        } ?: return false
+        reminders.reconcile(updated)
+        sync.requestSync()
+        return true
+    }
 
-    fun search(query: String): Flow<List<CommitmentEntity>> = commitmentDao.search(query)
+    suspend fun updateStatus(id: String, status: CommitmentStatus): Boolean =
+        update(id) { it.copy(status = status.value) }
 
-    fun observeEntityNames(): Flow<List<String>> = commitmentDao.observeEntityNames()
+    suspend fun updateStatus(ids: Collection<String>, status: CommitmentStatus) {
+        ids.forEach { updateStatus(it, status) }
+    }
 
-    suspend fun getById(id: String): CommitmentEntity? = commitmentDao.getById(id)
+    /** Moves a medium-confidence item into the ledger. */
+    suspend fun keepReviewed(id: String): SaveResult {
+        val limit = tierProvider.load().maxActiveCommitments
+        if (limit != Int.MAX_VALUE && dao.countActive() >= limit) return SaveResult.LimitReached(limit)
+        update(id) { it.copy(needsReview = false) }
+        return SaveResult.Saved(listOf(id))
+    }
 
-    suspend fun insert(commitment: CommitmentEntity) {
-        commitmentDao.insert(commitment)
-        // Ensure entity profile exists (case-insensitive dedup)
-        val existing = entityDao.findByName(commitment.entityName)
-        if (existing == null) {
-            entityDao.insert(EntityProfile(name = commitment.entityName))
+    suspend fun delete(id: String) {
+        val deleted = database.withTransaction {
+            val current = dao.getById(id) ?: return@withTransaction false
+            val now = nextVersion(current.updatedAt)
+            // Leaving review lets the deletion sync if the row ever reached the server.
+            dao.update(current.copy(deletedAt = now, updatedAt = now, needsSync = true, needsReview = false))
+            true
         }
+        if (!deleted) return
+        reminders.cancel(id)
+        sync.requestSync()
     }
 
-    suspend fun update(commitment: CommitmentEntity) {
-        commitmentDao.update(commitment.copy(updatedAt = System.currentTimeMillis()))
+    /** Undoes a recent delete. False once the deletion has reached the server. */
+    suspend fun restore(id: String): Boolean {
+        if (dao.restore(id, System.currentTimeMillis()) == 0) return false
+        dao.getById(id)?.let { reminders.reconcile(it) }
+        sync.requestSync()
+        return true
     }
 
-    suspend fun updateStatus(id: String, status: String) {
-        commitmentDao.updateStatus(id, status)
+    suspend fun refreshOverdue(): Int = dao.markOverdue(DeadlineRules.overdueCutoff())
+
+    suspend fun purgeTombstones(now: Long = System.currentTimeMillis()) {
+        val day = now - TimeUnit.DAYS.toMillis(1)
+        val month = now - TimeUnit.DAYS.toMillis(30)
+        dao.purgeTombstones(day, month)
+        entityDao.purgeTombstones(day, month)
     }
 
-    suspend fun bulkUpdateStatus(ids: List<String>, status: String) {
-        commitmentDao.bulkUpdateStatus(ids, status)
+    /** Name of the matching profile, creating it when there is none. */
+    private suspend fun canonicalEntityName(name: String): String {
+        val trimmed = name.trim()
+        val key = EntityMatcher.key(trimmed)
+        entityDao.getAll().firstOrNull { EntityMatcher.key(it.name) == key }?.let { return it.name }
+        entityDao.insert(EntityProfile(name = trimmed))
+        return trimmed
     }
 
-    suspend fun softDelete(id: String) {
-        commitmentDao.softDelete(id)
-    }
-
-    suspend fun markOverdueCommitments(): Int {
-        return commitmentDao.markOverdueCommitments()
-    }
-
-    suspend fun getPendingAIProcessing(): List<CommitmentEntity> {
-        return commitmentDao.getPendingAIProcessing()
-    }
+    // Strictly increasing, so a push in flight can always tell whether the row changed.
+    private fun nextVersion(previous: Long): Long = maxOf(System.currentTimeMillis(), previous + 1)
 }

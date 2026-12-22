@@ -36,12 +36,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
+import com.pearsonmedia.seddly.data.local.entity.CommitmentSource
 import com.pearsonmedia.seddly.data.local.entity.UrgencyLevel
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,9 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.shadow
 import com.pearsonmedia.seddly.ui.theme.SeddlyColors
 import com.pearsonmedia.seddly.ui.theme.SeddlyPremium
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -92,7 +92,7 @@ fun CommitmentCard(
         append("${commitment.entityName}: ${commitment.summary}")
         append(". Status: ${commitment.status}")
         commitment.deadline?.let {
-            append(". Deadline: ${formatDate(it)}")
+            append(". Deadline: ${formatDay(it)}")
         }
         append(". Swipe right to fulfill, swipe left to dismiss")
     }
@@ -226,7 +226,7 @@ fun CommitmentCard(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = formatDate(dl),
+                                    text = formatDay(dl),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = when (commitment.urgencyLevel) {
                                         UrgencyLevel.OVERDUE -> SeddlyColors.UrgencyOverdue
@@ -238,12 +238,14 @@ fun CommitmentCard(
                         }
 
                         // Confidence badge
-                        ConfidenceBadge(score = commitment.confidenceScore)
+                        if (commitment.source != CommitmentSource.MANUAL.value) {
+                            ConfidenceBadge(score = commitment.confidenceScore)
+                        }
 
                         // Dollar amount
                         commitment.dollarAmount?.let { amount ->
                             Text(
-                                text = "$${String.format("%.2f", amount)}",
+                                text = formatMoney(amount),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary
@@ -259,19 +261,16 @@ fun CommitmentCard(
 @Composable
 fun ConfidenceBadge(score: Int, modifier: Modifier = Modifier) {
     val color = SeddlyColors.confidenceColor(score)
+    val description = stringResource(R.string.confidence_description, score)
     Text(
-        text = "${score}%",
+        text = stringResource(R.string.confidence_format, score),
         style = MaterialTheme.typography.labelSmall,
         color = color,
         fontWeight = FontWeight.Bold,
         modifier = modifier
+            .semantics { contentDescription = description }
             .clip(RoundedCornerShape(4.dp))
             .background(color.copy(alpha = 0.12f))
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
-}
-
-private fun formatDate(timestamp: Long): String {
-    val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-    return sdf.format(Date(timestamp))
 }

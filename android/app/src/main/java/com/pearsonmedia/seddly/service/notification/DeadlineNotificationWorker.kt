@@ -1,61 +1,39 @@
 package com.pearsonmedia.seddly.service.notification
 
 import android.content.Context
-import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.pearsonmedia.seddly.data.local.dao.CommitmentDao
+import com.pearsonmedia.seddly.data.repository.CommitmentRepository
+import com.pearsonmedia.seddly.data.settings.AppSettings
+import com.pearsonmedia.seddly.domain.DeadlineRules
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
-/**
- * Worker that sends deadline notifications.
- * Triggered by DeadlineAlarmReceiver when scheduled alarms fire.
- */
+/** Posts one deadline reminder, after checking that it still applies. */
 @HiltWorker
 class DeadlineNotificationWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
-    private val commitmentDao: CommitmentDao,
-    private val notificationService: NotificationService
+    private val repository: CommitmentRepository,
+    private val settings: AppSettings,
+    private val notifications: NotificationService
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val commitmentId = inputData.getString("commitment_id") ?: return Result.failure()
-        val typeName = inputData.getString("notification_type") ?: return Result.failure()
+        val id = inputData.getString(NotificationScheduler.EXTRA_COMMITMENT_ID) ?: return Result.failure()
+        val type = ReminderType.entries.firstOrNull { it.name == inputData.getString(NotificationScheduler.EXTRA_TYPE) }
+            ?: return Result.failure()
+        repository.refreshOverdue()
+        val commitment = repository.getById(id) ?: return Result.success()
+        val deadline = commitment.deadline ?: return Result.success()
+        if (!DeadlineRules.isOpen(commitment.status) || !settings.current().remindersEnabled) return Result.success()
 
-        val commitment = commitmentDao.getById(commitmentId)
-        if (commitment == null) {
-            Log.w(TAG, "Commitment $commitmentId not found, skipping notification")
-            return Result.success()
+        val isPast = DeadlineRules.isPast(deadline)
+        when (type) {
+            ReminderType.APPROACHING -> if (!isPast) notifications.showDeadlineReminder(commitment)
+            ReminderType.OVERDUE -> if (isPast) notifications.showOverdue(commitment)
         }
-
-        // Don't notify for already fulfilled/dismissed commitments
-        if (commitment.status != "pending") {
-            Log.d(TAG, "Commitment $commitmentId is ${commitment.status}, skipping")
-            return Result.success()
-        }
-
-        return try {
-            when (NotificationScheduler.NotificationType.valueOf(typeName)) {
-                NotificationScheduler.NotificationType.REMINDER -> {
-                    notificationService.sendDeadlineReminder(commitment)
-                    Log.i(TAG, "Sent deadline reminder for $commitmentId")
-                }
-                NotificationScheduler.NotificationType.OVERDUE -> {
-                    notificationService.sendOverdueNotification(commitment)
-                    Log.i(TAG, "Sent overdue notification for $commitmentId")
-                }
-            }
-            Result.success()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to send notification for $commitmentId", e)
-            Result.retry()
-        }
-    }
-
-    companion object {
-        private const val TAG = "DeadlineNotifWorker"
+        return Result.success()
     }
 }

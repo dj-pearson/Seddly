@@ -1,254 +1,317 @@
 package com.pearsonmedia.seddly.service.sync
 
-import android.util.Log
-import com.pearsonmedia.seddly.data.local.dao.CommitmentDao
-import com.pearsonmedia.seddly.data.local.dao.PrivacyAuditDao
+import androidx.room.withTransaction
+import com.pearsonmedia.seddly.data.local.SeddlyDatabase
 import com.pearsonmedia.seddly.data.local.entity.AuditEventType
 import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
+import com.pearsonmedia.seddly.data.local.entity.EntityProfile
 import com.pearsonmedia.seddly.data.local.entity.PrivacyAuditEntry
-import com.pearsonmedia.seddly.data.local.entity.SyncStatus
+import com.pearsonmedia.seddly.data.local.entity.SyncCursor
+import com.pearsonmedia.seddly.data.remote.ApiResult
+import com.pearsonmedia.seddly.data.remote.BackendConfig
+import com.pearsonmedia.seddly.data.remote.ServiceFailure
+import com.pearsonmedia.seddly.data.remote.SupabaseClient
+import com.pearsonmedia.seddly.data.remote.WireDate
+import com.pearsonmedia.seddly.data.repository.ReminderScheduler
+import com.pearsonmedia.seddly.data.settings.AppSettings
+import com.pearsonmedia.seddly.domain.DeadlineRules
+import com.pearsonmedia.seddly.domain.EntityMatcher
+import com.pearsonmedia.seddly.domain.TierProvider
 import com.pearsonmedia.seddly.service.auth.AuthService
-import com.pearsonmedia.seddly.service.auth.SecureStorageService
-import kotlinx.coroutines.delay
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Serializable
-data class SyncCommitmentPayload(
-    val id: String,
-    val entity_name: String,
-    val summary: String,
-    val full_text: String,
-    val deadline: Long? = null,
-    val dollar_amount: Double? = null,
-    val status: String,
-    val confidence_score: Int,
-    val ai_reasoning: String? = null,
-    val source: String,
-    val commitment_type: String? = null,
-    val category: String,
-    val notes: String? = null,
-    val custom_status_label: String? = null,
-    val workflow_id: String? = null,
-    val calendar_event_id: String? = null
+sealed interface SyncResult {
+    /** Rows actually changed on this device, and rows accepted by the server. */
+    data class Success(val merged: Int, val pushed: Int) : SyncResult
+
+    /** Not Pro+, or no Google account: there is nothing to sync with. */
+    data object NotEligible : SyncResult
+
+    /** [merged] and [pushed] still count: finished pages and batches are kept. */
+    data class Failed(val reason: ServiceFailure, val retryAfterSeconds: Long?, val merged: Int, val pushed: Int) : SyncResult
+}
+
+/** What decides a merge, reduced from a local row. */
+internal data class LocalState(
+    val isDirty: Boolean,
+    val updatedAt: Long,
+    val lastSyncedAt: Long?,
+    val isDeleted: Boolean
 )
 
+internal enum class MergeDecision { INSERT, TAKE_REMOTE, DELETE_LOCAL, IGNORE }
+
+internal fun decideMerge(local: LocalState?, remote: SyncRecord): MergeDecision = when {
+    // Deletion is final in both directions.
+    remote.deletedAt != null -> if (local == null) MergeDecision.IGNORE else MergeDecision.DELETE_LOCAL
+    local == null -> MergeDecision.INSERT
+    local.isDeleted -> MergeDecision.IGNORE
+    // A version this device already pushed or merged carries no news, even if its
+    // server stamp is later than an edit made while it was in flight.
+    local.lastSyncedAt != null && remote.serverUpdatedAt <= local.lastSyncedAt -> MergeDecision.IGNORE
+    local.isDirty && local.updatedAt > remote.serverUpdatedAt -> MergeDecision.IGNORE
+    else -> MergeDecision.TAKE_REMOTE
+}
+
 /**
- * Cloud sync service for Pro+ users via Supabase Edge Functions.
- * Mirrors the iOS SyncService with:
- * - Batched uploads (50 at a time with 500ms delays)
- * - Client-side rate limiting (30s minimum between syncs)
- * - Token refresh on 401, Retry-After on 429, retry on 5xx
- * - X-Request-ID header on all requests
- * - Privacy audit logging
+ * Two-way sync with PostgREST, following the Sync section of
+ * docs/BACKEND_CONTRACT.md. Pull comes first so a push never overwrites a
+ * newer remote version it has not seen.
  */
 @Singleton
 class SyncService @Inject constructor(
-    private val commitmentDao: CommitmentDao,
-    private val privacyAuditDao: PrivacyAuditDao,
-    private val authService: AuthService,
-    private val secureStorage: SecureStorageService,
-    private val httpClient: OkHttpClient
+    private val database: SeddlyDatabase,
+    private val client: SupabaseClient,
+    private val auth: AuthService,
+    private val tier: TierProvider,
+    private val config: BackendConfig,
+    private val settings: AppSettings,
+    private val reminders: ReminderScheduler
 ) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private var lastSyncTimestamp: Long = 0
+    private val commitments = database.commitmentDao()
+    private val entities = database.entityDao()
+    private val cursors = database.syncCursorDao()
+    private val running = Mutex()
+
+    private class Stop(val failure: ApiResult.Failure) : Exception()
+
+    suspend fun sync(): SyncResult = running.withLock {
+        val user = auth.load()
+        if (!tier.load().isSyncEnabled || user == null || user.isAnonymous) return SyncResult.NotEligible
+
+        val commitmentSync = CommitmentSync()
+        val entitySync = EntitySync()
+        var merged = 0
+        var pushed = 0
+        val outcome = try {
+            prepareFor(user.userId)
+            pull(commitmentSync, user.userId) { merged += it }
+            pull(entitySync, user.userId) { merged += it }
+            push(commitmentSync) { pushed += it }
+            push(entitySync) { pushed += it }
+            settings.setLastSyncAt(System.currentTimeMillis())
+            SyncResult.Success(merged, pushed)
+        } catch (stop: Stop) {
+            SyncResult.Failed(stop.failure.reason, stop.failure.retryAfterSeconds, merged, pushed)
+        }
+        commitments.markOverdue(DeadlineRules.overdueCutoff())
+        commitmentSync.changedIds.forEach { id ->
+            commitments.getById(id)?.let { reminders.reconcile(it) } ?: reminders.cancel(id)
+        }
+        outcome
+    }
 
     /**
-     * Full sync: pull remote changes, then push local pending changes.
-     * Enforces 30-second rate limit between syncs.
+     * On the first sync every row is already dirty. When a different account
+     * signs in, rows that live in the previous account stay there: clean ones
+     * leave this device, and unsynced edits continue as new rows.
      */
-    suspend fun syncIfEligible(): SyncResult {
-        // Rate limiting: 30s minimum between syncs
-        val elapsed = System.currentTimeMillis() - lastSyncTimestamp
-        if (elapsed < MIN_SYNC_INTERVAL_MS) {
-            Log.d(TAG, "Sync throttled: ${(MIN_SYNC_INTERVAL_MS - elapsed) / 1000}s remaining")
-            return SyncResult.Throttled
+    private suspend fun prepareFor(userId: String) {
+        val previous = cursors.lastUserId()
+        if (previous == userId) return
+        if (previous == null) return remember(userId)
+        val affected = commitments.getPreviouslySynced().map { it.id }
+        val renewed = mutableListOf<CommitmentEntity>()
+        database.withTransaction {
+            commitments.deleteCleanSynced()
+            commitments.getPreviouslySynced().forEach { row ->
+                commitments.hardDelete(row.id)
+                if (row.deletedAt == null) {
+                    renewed += row.copy(id = UUID.randomUUID().toString(), lastSyncedAt = null, needsSync = true)
+                }
+            }
+            renewed.forEach { commitments.insert(it) }
+            entities.deleteCleanSynced()
+            entities.getPreviouslySynced().forEach { row ->
+                entities.hardDelete(row.id)
+                if (row.deletedAt == null) {
+                    entities.insert(row.copy(id = UUID.randomUUID().toString(), lastSyncedAt = null, needsSync = true))
+                }
+            }
+            cursors.clear()
+            remember(userId)
         }
+        affected.forEach { reminders.cancel(it) }
+        renewed.forEach { reminders.reconcile(it) }
+    }
 
-        val token = authService.validAccessToken()
-            ?: return SyncResult.Error("Not authenticated")
+    /** Before anything is pushed, so the rows of an account that had none to pull are still known as its own. */
+    private suspend fun remember(userId: String) = cursors.put(SyncCursor("commitments", userId, NEVER))
 
-        val supabaseUrl = secureStorage.getString(SecureStorageService.KEY_SUPABASE_URL)
-            ?: return SyncResult.Error("No Supabase URL configured")
+    private suspend fun <L : Any, R : SyncRecord> pull(table: TableSync<L, R>, userId: String, onMerged: (Int) -> Unit) {
+        val start = cursors.get(table.name)?.updatedAt?.takeIf { it != NEVER }
+        var after: R? = null
+        do {
+            val query = buildList {
+                add("select" to "*")
+                add("order" to "updated_at.asc,id.asc")
+                add("limit" to PAGE_SIZE.toString())
+                val last = after
+                if (last != null) {
+                    // Continue exactly after the last row, using the server's own
+                    // text: milliseconds would drop its microseconds.
+                    val at = "\"${last.updatedAt}\""
+                    add("or" to "(updated_at.gt.$at,and(updated_at.eq.$at,id.gt.${last.id}))")
+                } else if (start != null) {
+                    // Re-reads a few seconds so rows committed out of order are not missed.
+                    add("updated_at" to "gt.${WireDate.format(start - CURSOR_OVERLAP_MS)}")
+                }
+            }
+            val page = request(table, "GET", query)
+            if (page.isNotEmpty()) {
+                onMerged(
+                    database.withTransaction {
+                        val changed = page.count { table.merge(it) }
+                        val newest = page.maxOf { it.serverUpdatedAt }
+                        cursors.put(SyncCursor(table.name, userId, maxOf(start ?: newest, newest)))
+                        changed
+                    }
+                )
+                after = page.last()
+            }
+        } while (page.size == PAGE_SIZE)
+    }
 
-        lastSyncTimestamp = System.currentTimeMillis()
-
-        return try {
-            val pullCount = pullCommitments(token, supabaseUrl)
-            val pushCount = pushCommitments(token, supabaseUrl)
-
-            // Log to privacy audit
-            privacyAuditDao.insert(
+    private suspend fun <L : Any, R : SyncRecord> push(table: TableSync<L, R>, onPushed: (Int) -> Unit) {
+        while (true) {
+            val batch = table.dirty(PUSH_BATCH_SIZE).associateBy { table.id(it) }
+            if (batch.isEmpty()) return
+            val body = table.encode(batch.values)
+            val saved = request(
+                table, "POST",
+                query = listOf("on_conflict" to "id"),
+                body = body,
+                headers = mapOf("Prefer" to "resolution=merge-duplicates,return=representation")
+            ).filter { it.id in batch }
+            // Without this a server that returned nothing would loop for ever.
+            if (saved.isEmpty()) throw Stop(ApiResult.Failure(ServiceFailure.BAD_RESPONSE))
+            database.withTransaction { saved.forEach { table.settle(batch.getValue(it.id), it) } }
+            onPushed(saved.size)
+            database.privacyAuditDao().insert(
                 PrivacyAuditEntry(
                     eventType = AuditEventType.CLOUD_SYNC.value,
-                    destination = supabaseUrl,
-                    dataSummary = "Synced: pulled $pullCount, pushed $pushCount commitments",
-                    textLengthSent = pushCount * 200 // estimate
+                    destination = config.supabaseUrl,
+                    dataSummary = "${batch.size} ${table.name} sent to your account",
+                    textLengthSent = body.length
                 )
             )
-
-            Log.i(TAG, "Sync complete: pulled $pullCount, pushed $pushCount")
-            SyncResult.Success(pulled = pullCount, pushed = pushCount)
-        } catch (e: Exception) {
-            Log.e(TAG, "Sync failed", e)
-            SyncResult.Error(e.message ?: "Unknown sync error")
         }
     }
 
-    /**
-     * Pull remote commitments and merge into local database.
-     */
-    private suspend fun pullCommitments(token: String, supabaseUrl: String): Int {
-        val requestId = UUID.randomUUID().toString()
-        val request = Request.Builder()
-            .url("$supabaseUrl/functions/v1/api-commitments")
-            .addHeader("Authorization", "Bearer $token")
-            .addHeader("X-Request-ID", requestId)
-            .get()
-            .build()
-
-        val response = executeWithRetry(request)
-        if (!response.isSuccessful) {
-            if (response.code == 401) {
-                // Token expired — caller should re-authenticate
-                throw SyncException("Unauthorized", response.code)
+    private suspend fun <R : SyncRecord> request(
+        table: TableSync<*, R>,
+        method: String,
+        query: List<Pair<String, String>>,
+        body: String? = null,
+        headers: Map<String, String> = emptyMap()
+    ): List<R> {
+        val response = auth.authorized { token ->
+            client.send(method, "rest/v1/${table.name}", token, body, query, headers)
+        }
+        val records = when (response) {
+            is ApiResult.Failure -> response
+            is ApiResult.Success -> SupabaseClient.decode(response.value) { text ->
+                // Reading the stamp here turns a row without one into a clear failure.
+                decodeFromString(ListSerializer(table.serializer), text).onEach { it.serverUpdatedAt }
             }
-            throw SyncException("Pull failed: ${response.code}", response.code)
         }
-
-        val body = response.body?.string() ?: return 0
-        // Parse and merge would happen here
-        // For now, return 0 as placeholder for remote data merge
-        return 0
+        return when (records) {
+            is ApiResult.Success -> records.value
+            is ApiResult.Failure -> throw Stop(records)
+        }
     }
 
-    /**
-     * Push locally modified commitments to the server in batches.
-     */
-    private suspend fun pushCommitments(token: String, supabaseUrl: String): Int {
-        val pendingCommitments = commitmentDao.getPendingSync()
-        if (pendingCommitments.isEmpty()) return 0
+    /** The table-specific half of sync. [L] is the local row, [R] the server row. */
+    private abstract class TableSync<L : Any, R : SyncRecord>(val name: String, val serializer: KSerializer<R>) {
+        abstract fun id(row: L): String
+        abstract fun record(row: L): R
+        abstract suspend fun dirty(limit: Int): List<L>
 
-        var pushed = 0
-        val batches = pendingCommitments.chunked(BATCH_SIZE)
+        /** Returns whether anything changed locally. */
+        abstract suspend fun merge(remote: R): Boolean
+        abstract suspend fun settle(sent: L, saved: R)
 
-        for (batch in batches) {
-            val payloads = batch.map { it.toSyncPayload() }
-            val requestId = UUID.randomUUID().toString()
-            val jsonBody = json.encodeToString(payloads)
+        /** `updated_at` belongs to the server and is never sent. */
+        fun encode(rows: Collection<L>): String = rows.map { row ->
+            JsonObject(SupabaseClient.json.encodeToJsonElement(serializer, record(row)).jsonObject - "updated_at")
+        }.let { SupabaseClient.json.encodeToString(it) }
+    }
 
-            val request = Request.Builder()
-                .url("$supabaseUrl/functions/v1/api-commitments")
-                .addHeader("Authorization", "Bearer $token")
-                .addHeader("Content-Type", "application/json")
-                .addHeader("X-Request-ID", requestId)
-                .post(jsonBody.toRequestBody("application/json".toMediaType()))
-                .build()
+    private inner class CommitmentSync : TableSync<CommitmentEntity, CommitmentRecord>("commitments", CommitmentRecord.serializer()) {
+        /** Rows whose reminders must be brought in line afterwards. */
+        val changedIds = mutableSetOf<String>()
 
-            val response = executeWithRetry(request)
+        override fun id(row: CommitmentEntity) = row.id
+        override fun record(row: CommitmentEntity) = CommitmentRecord.from(row)
+        override suspend fun dirty(limit: Int) = commitments.getDirty(limit)
 
-            if (response.isSuccessful) {
-                // Mark as synced
-                for (commitment in batch) {
-                    commitmentDao.update(
-                        commitment.copy(
-                            syncStatus = SyncStatus.SYNCED.value,
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    )
-                }
-                pushed += batch.size
-            } else if (response.code == 401) {
-                throw SyncException("Unauthorized during push", 401)
+        override suspend fun merge(remote: CommitmentRecord): Boolean {
+            val local = commitments.getForSync(remote.id)
+            val state = local?.let { LocalState(it.needsSync, it.updatedAt, it.lastSyncedAt, it.deletedAt != null) }
+            when (decideMerge(state, remote)) {
+                MergeDecision.IGNORE -> return false
+                MergeDecision.INSERT -> commitments.insert(remote.toEntity())
+                MergeDecision.TAKE_REMOTE -> commitments.update(remote.applyTo(checkNotNull(local)))
+                MergeDecision.DELETE_LOCAL -> commitments.hardDelete(remote.id)
+            }
+            changedIds += remote.id
+            return true
+        }
+
+        override suspend fun settle(sent: CommitmentEntity, saved: CommitmentRecord) {
+            // The server keeps a tombstone another device wrote and returns it here.
+            if (saved.deletedAt != null && sent.deletedAt == null) {
+                commitments.hardDelete(sent.id)
+                changedIds += sent.id
             } else {
-                Log.e(TAG, "Push batch failed: ${response.code}")
-            }
-
-            // Delay between batches to avoid rate limiting
-            if (batches.size > 1) {
-                delay(BATCH_DELAY_MS)
+                commitments.markPushed(sent.id, sent.updatedAt, saved.serverUpdatedAt)
             }
         }
-
-        return pushed
     }
 
-    /**
-     * Execute request with retry logic for 429 and 5xx errors.
-     */
-    private suspend fun executeWithRetry(
-        request: Request,
-        maxRetries: Int = MAX_RETRIES
-    ): okhttp3.Response {
-        var lastResponse: okhttp3.Response? = null
+    private inner class EntitySync : TableSync<EntityProfile, EntityRecord>("entities", EntityRecord.serializer()) {
+        override fun id(row: EntityProfile) = row.id
+        override fun record(row: EntityProfile) = EntityRecord.from(row)
+        override suspend fun dirty(limit: Int) = entities.getDirty(limit)
 
-        for (attempt in 0 until maxRetries) {
-            val response = httpClient.newCall(request).execute()
-            lastResponse = response
-
-            when {
-                response.isSuccessful -> return response
-
-                response.code == 429 -> {
-                    val retryAfter = response.header("Retry-After")?.toLongOrNull() ?: (attempt + 1) * 2L
-                    Log.w(TAG, "Rate limited, retrying after ${retryAfter}s")
-                    delay(retryAfter * 1000)
+        override suspend fun merge(remote: EntityRecord): Boolean {
+            val local = entities.getForSync(remote.id)
+            val state = local?.let { LocalState(it.needsSync, it.updatedAt, it.lastSyncedAt, it.deletedAt != null) }
+            when (decideMerge(state, remote)) {
+                MergeDecision.IGNORE -> return false
+                MergeDecision.INSERT -> {
+                    // Two devices created the same person before syncing. Keeping
+                    // the server's row lets later edits converge on one id.
+                    val key = EntityMatcher.key(remote.name)
+                    entities.getAll()
+                        .filter { it.lastSyncedAt == null && EntityMatcher.key(it.name) == key }
+                        .forEach { entities.hardDelete(it.id) }
+                    entities.insert(remote.toEntity())
                 }
-
-                response.code in 500..599 -> {
-                    val backoff = INITIAL_BACKOFF_MS * (1 shl attempt)
-                    Log.w(TAG, "Server error ${response.code}, retrying in ${backoff}ms")
-                    delay(backoff)
-                }
-
-                else -> return response // Client error, don't retry
+                MergeDecision.TAKE_REMOTE -> entities.update(remote.toEntity())
+                MergeDecision.DELETE_LOCAL -> entities.hardDelete(remote.id)
             }
+            return true
         }
 
-        return lastResponse ?: throw SyncException("No response after $maxRetries retries", 0)
+        override suspend fun settle(sent: EntityProfile, saved: EntityRecord) {
+            if (saved.deletedAt != null && sent.deletedAt == null) entities.hardDelete(sent.id)
+            else entities.markPushed(sent.id, sent.updatedAt, saved.serverUpdatedAt)
+        }
     }
-
-    private fun CommitmentEntity.toSyncPayload() = SyncCommitmentPayload(
-        id = id,
-        entity_name = entityName,
-        summary = summary,
-        full_text = fullText,
-        deadline = deadline,
-        dollar_amount = dollarAmount,
-        status = status,
-        confidence_score = confidenceScore,
-        ai_reasoning = aiReasoning,
-        source = source,
-        commitment_type = commitmentType,
-        category = category,
-        notes = notes,
-        custom_status_label = customStatusLabel,
-        workflow_id = workflowId,
-        calendar_event_id = calendarEventId
-    )
-
-    sealed class SyncResult {
-        data class Success(val pulled: Int, val pushed: Int) : SyncResult()
-        data object Throttled : SyncResult()
-        data class Error(val message: String) : SyncResult()
-    }
-
-    class SyncException(message: String, val statusCode: Int) : Exception(message)
 
     companion object {
-        private const val TAG = "SyncService"
-        const val MIN_SYNC_INTERVAL_MS = 30_000L // 30 seconds
-        const val BATCH_SIZE = 50
-        const val BATCH_DELAY_MS = 500L
-        const val MAX_RETRIES = 3
-        const val INITIAL_BACKOFF_MS = 1000L
+        const val PAGE_SIZE = 500
+        const val PUSH_BATCH_SIZE = 100
+        private const val NEVER = 0L
+        const val CURSOR_OVERLAP_MS = 5_000L
     }
 }

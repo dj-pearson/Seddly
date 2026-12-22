@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.pearsonmedia.seddly.domain.DeadlineRules
 import java.util.UUID
 
 /**
@@ -15,9 +16,9 @@ import java.util.UUID
     indices = [
         Index(value = ["status", "deadline"]),
         Index(value = ["entity_name"]),
-        Index(value = ["sync_status"]),
+        Index(value = ["needs_sync"]),
         Index(value = ["created_at"]),
-        Index(value = ["needs_ai_processing"])
+        Index(value = ["needs_review"])
     ]
 )
 data class CommitmentEntity(
@@ -39,6 +40,7 @@ data class CommitmentEntity(
 
     val status: String = CommitmentStatus.PENDING.value,
 
+    /** 0-10 on every platform. Manual entries are 10. */
     @ColumnInfo(name = "confidence_score")
     val confidenceScore: Int = 0,
 
@@ -60,11 +62,21 @@ data class CommitmentEntity(
 
     val notes: String? = null,
 
-    @ColumnInfo(name = "needs_ai_processing")
-    val needsAIProcessing: Boolean = false,
+    /** Extracted with medium confidence: kept out of the ledger until the user keeps or dismisses it. */
+    @ColumnInfo(name = "needs_review", defaultValue = "0")
+    val needsReview: Boolean = false,
 
-    @ColumnInfo(name = "sync_status")
-    val syncStatus: String = SyncStatus.LOCAL.value,
+    /** True until the server holds this version. Always true for people who never sync. */
+    @ColumnInfo(name = "needs_sync", defaultValue = "1")
+    val needsSync: Boolean = true,
+
+    /** Server `updated_at` of the last version exchanged, or null if the server never saw this row. */
+    @ColumnInfo(name = "last_synced_at")
+    val lastSyncedAt: Long? = null,
+
+    /** When it was marked fulfilled on this device, for the weekly and streak figures. */
+    @ColumnInfo(name = "fulfilled_at")
+    val fulfilledAt: Long? = null,
 
     @ColumnInfo(name = "custom_status_label")
     val customStatusLabel: String? = null,
@@ -84,23 +96,9 @@ data class CommitmentEntity(
     @ColumnInfo(name = "deleted_at")
     val deletedAt: Long? = null
 ) {
-    val isOverdue: Boolean
-        get() {
-            val dl = deadline ?: return false
-            return status == CommitmentStatus.PENDING.value && dl < System.currentTimeMillis()
-        }
+    val isOverdue: Boolean get() = DeadlineRules.isOverdue(status, deadline)
 
-    val urgencyLevel: UrgencyLevel
-        get() {
-            val dl = deadline ?: return UrgencyLevel.NONE
-            val now = System.currentTimeMillis()
-            val daysUntil = (dl - now) / (1000 * 60 * 60 * 24)
-            return when {
-                dl < now -> UrgencyLevel.OVERDUE
-                daysUntil <= 6 -> UrgencyLevel.APPROACHING
-                else -> UrgencyLevel.SAFE
-            }
-        }
+    val urgencyLevel: UrgencyLevel get() = DeadlineRules.urgency(status, deadline)
 }
 
 enum class CommitmentStatus(val value: String) {
@@ -151,17 +149,6 @@ enum class CommitmentCategory(val value: String, val displayName: String) {
     companion object {
         fun fromValue(value: String): CommitmentCategory =
             entries.firstOrNull { it.value == value } ?: UNCATEGORIZED
-    }
-}
-
-enum class SyncStatus(val value: String) {
-    LOCAL("local"),
-    SYNCED("synced"),
-    PENDING_SYNC("pending_sync");
-
-    companion object {
-        fun fromValue(value: String): SyncStatus =
-            entries.firstOrNull { it.value == value } ?: LOCAL
     }
 }
 

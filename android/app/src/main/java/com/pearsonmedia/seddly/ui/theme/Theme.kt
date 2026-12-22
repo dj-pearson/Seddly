@@ -1,20 +1,21 @@
 package com.pearsonmedia.seddly.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
 // Seddly Brand Colors
 object SeddlyColors {
-    val Primary = Color(0xFF1A73E8)
-    val PrimaryDark = Color(0xFF4DA3FF)
+    val Primary = Color(0xFF3F4FD6)
+
+    /** Accent surfaces on dark. White text on it, never accent-coloured text. */
+    val PrimaryDark = Color(0xFF5B68EA)
+
+    /** Accent-coloured text and icons on dark. */
+    val PrimaryOnDark = Color(0xFFA3ADFF)
     val Secondary = Color(0xFF34A853)
     val SecondaryDark = Color(0xFF81C995)
     val Error = Color(0xFFEA4335)
@@ -46,9 +47,10 @@ object SeddlyColors {
         else -> Pending
     }
 
+    /** [score] is 0-10. */
     fun confidenceColor(score: Int): Color = when {
-        score >= 70 -> ConfidenceHigh
-        score >= 40 -> ConfidenceMedium
+        score >= 7 -> ConfidenceHigh
+        score >= 4 -> ConfidenceMedium
         else -> ConfidenceLow
     }
 
@@ -81,39 +83,51 @@ private val LightColorScheme = lightColorScheme(
     onSecondary = Color.White,
     onBackground = Color(0xFF1C1B1F),
     onSurface = Color(0xFF1C1B1F),
-    surfaceVariant = Color(0xFFF5F5F5)
+    surfaceVariant = Color(0xFFF5F5F5),
+    // Material fills anything left out with its own purple.
+    primaryContainer = Color(0xFFDFE2FF),
+    onPrimaryContainer = Color(0xFF1B1D33),
+    secondaryContainer = Color(0xFFDFE2FF),
+    onSecondaryContainer = Color(0xFF1B1D33),
+    surfaceTint = SeddlyColors.Primary,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF6F7FC),
+    surfaceContainer = Color(0xFFF1F2F9),
+    surfaceContainerHigh = Color(0xFFECEEF6),
+    surfaceContainerHighest = Color(0xFFE8EAF3)
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = SeddlyColors.PrimaryDark,
+    // Text buttons and icons use this one, so it is the readable accent.
+    primary = SeddlyColors.PrimaryOnDark,
+    primaryContainer = SeddlyColors.PrimaryDark,
+    onPrimaryContainer = Color.White,
     secondary = SeddlyColors.SecondaryDark,
     error = SeddlyColors.ErrorDark,
     background = Color(0xFF121212),
     surface = Color(0xFF1E1E1E),
-    onPrimary = Color(0xFF003A75),
+    onPrimary = Color(0xFF1B1D33),
     onSecondary = Color(0xFF003A20),
     onBackground = Color(0xFFE6E1E5),
     onSurface = Color(0xFFE6E1E5),
-    surfaceVariant = Color(0xFF2C2C2C)
+    surfaceVariant = Color(0xFF2C2C2C),
+    secondaryContainer = Color(0xFF353A66),
+    onSecondaryContainer = Color(0xFFDFE2FF),
+    surfaceTint = SeddlyColors.PrimaryOnDark,
+    surfaceContainerLowest = Color(0xFF0E0F1C),
+    surfaceContainerLow = Color(0xFF1A1B24),
+    surfaceContainer = Color(0xFF1F202A),
+    surfaceContainerHigh = Color(0xFF282A35),
+    surfaceContainerHighest = Color(0xFF31333F)
 )
 
 @Composable
 fun SeddlyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         content = content
     )
 }

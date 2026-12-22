@@ -30,9 +30,8 @@ object SeddlyPremium {
     object Gradients {
         val hero: Brush = Brush.linearGradient(
             colors = listOf(
-                Color(0xFF1A73E8),
-                Color(0xFF5A3BD8),
-                Color(0xFF7A2FC9)
+                Color(0xFF4C5CE0),
+                Color(0xFF3442C0)
             )
         )
 

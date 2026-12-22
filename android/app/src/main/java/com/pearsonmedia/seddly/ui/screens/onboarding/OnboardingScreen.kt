@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import com.pearsonmedia.seddly.ui.theme.SeddlyColors
 import com.pearsonmedia.seddly.ui.theme.SeddlyPremium
 import kotlinx.coroutines.launch
 
@@ -159,7 +160,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
         ) {
             Text(
                 text = if (pagerState.currentPage < pages.lastIndex) "Continue" else "Get Started",
-                color = Color(0xFF1A73E8),
+                color = SeddlyColors.Primary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )

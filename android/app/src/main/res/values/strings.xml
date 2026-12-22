@@ -1,27 +1,217 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Seddly</string>
-    <string name="tab_ledger">Ledger</string>
-    <string name="tab_settings">Settings</string>
-    <string name="empty_ledger_title">No Commitments Yet</string>
-    <string name="empty_ledger_subtitle">Take a screenshot of a promise, commitment, or agreement and Seddly will track it for you.</string>
-    <string name="add_manual">Add Manually</string>
-    <string name="filter">Filter</string>
-    <string name="search">Search</string>
-    <string name="fulfill">Fulfill</string>
-    <string name="dismiss">Dismiss</string>
-    <string name="delete">Delete</string>
+
+    <!-- Common -->
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
-    <string name="confirm">Confirm</string>
-    <string name="deadline">Deadline</string>
-    <string name="entity">Entity</string>
-    <string name="amount">Amount</string>
-    <string name="status">Status</string>
-    <string name="confidence">Confidence</string>
-    <string name="notes">Notes</string>
-    <string name="summary">Summary</string>
-    <string name="processing">Processing…</string>
-    <string name="scan_screenshots">Scan Screenshots</string>
-    <string name="no_permissions">Permission required to access screenshots</string>
+    <string name="ok">OK</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="retry">Try again</string>
+    <string name="clear">Clear</string>
+    <string name="loading">Loading…</string>
+    <string name="not_now">Not now</string>
+    <string name="see_plans">See plans</string>
+    <string name="unknown_sender">Unknown sender</string>
+
+    <!-- Dates -->
+    <string name="due_today">Due today</string>
+    <string name="due_tomorrow">Due tomorrow</string>
+    <string name="due_on">Due %1$s</string>
+    <plurals name="due_in_days">
+        <item quantity="one">Due in %1$d day</item>
+        <item quantity="other">Due in %1$d days</item>
+    </plurals>
+    <plurals name="days_overdue">
+        <item quantity="one">%1$d day overdue</item>
+        <item quantity="other">%1$d days overdue</item>
+    </plurals>
+
+    <!-- Failures: what happened, then what to do -->
+    <string name="failure_offline">You are offline. Check your connection and try again.</string>
+    <string name="failure_signed_out">Your session ended. Try again, or sign in again in Settings.</string>
+    <string name="failure_subscription_required">This needs a paid plan. If you have one, restore your purchase in Settings.</string>
+    <string name="failure_rate_limited">Too many requests right now. Wait a few minutes, then try again.</string>
+    <string name="failure_service_unavailable">The service is not responding. Try again in a few minutes.</string>
+    <string name="failure_invalid_request">This text could not be processed. Shorten it or enter the details yourself.</string>
+    <string name="failure_bad_response">The answer could not be read. Try again, or enter the details yourself.</string>
+    <string name="failure_not_configured">Cloud features are not available in this version of Seddly.</string>
+    <string name="failure_unreadable_image">This image could not be read. Try another screenshot or enter the details yourself.</string>
+    <string name="failure_photo_unavailable">This image is no longer available. Pick it again or enter the details yourself.</string>
+
+    <!-- Notifications -->
+    <string name="channel_deadlines">Deadline reminders</string>
+    <string name="channel_deadlines_description">The day before a deadline, and when one is missed</string>
+    <string name="channel_processing">Screenshots to review</string>
+    <string name="channel_processing_description">When automatic scanning finds a possible commitment</string>
+    <string name="notification_due_today">Due today</string>
+    <string name="notification_due_tomorrow">Due tomorrow</string>
+    <string name="notification_due_soon">Deadline coming up</string>
+    <string name="notification_overdue">Deadline missed</string>
+    <string name="notification_commitment_text">%1$s: %2$s</string>
+    <plurals name="notification_review_title">
+        <item quantity="one">%1$d possible commitment to review</item>
+        <item quantity="other">%1$d possible commitments to review</item>
+    </plurals>
+    <string name="notification_review_text">Check the details before they join your ledger.</string>
+    <string name="reminder_prompt_title">Get a reminder before the deadline?</string>
+    <string name="reminder_prompt_text">Seddly can notify you the day before a deadline and when one is missed. Reminders are created on this phone.</string>
+    <string name="reminder_prompt_confirm">Turn on reminders</string>
+
+    <!-- Widget -->
+    <string name="widget_description">Overdue and upcoming commitments</string>
+    <string name="widget_overdue">%1$d overdue</string>
+    <string name="widget_open">%1$d open</string>
+    <string name="widget_none">Nothing due</string>
+    <string name="widget_empty">No open commitments</string>
+
+    <!-- Commitment form -->
+    <string name="form_entity">Who made the promise</string>
+    <string name="form_entity_hint">Person or company</string>
+    <string name="form_summary">What was promised</string>
+    <string name="form_category">Category</string>
+    <string name="form_deadline">Deadline</string>
+    <string name="form_deadline_hint">Optional</string>
+    <string name="form_pick_date">Choose date</string>
+    <string name="form_deadline_past">This date has passed, so it will be saved as overdue.</string>
+    <string name="form_amount">Amount (USD)</string>
+    <string name="form_notes">Notes</string>
+    <string name="form_required">Required</string>
+    <string name="form_amount_invalid">Enter an amount such as 1,250.00</string>
+    <string name="manual_title">Add commitment</string>
+    <string name="limit_title">You have reached the free limit</string>
+    <string name="limit_text">The free plan tracks %1$d active commitments. Mark one as fulfilled or dismiss it, or upgrade for unlimited commitments.</string>
+
+    <!-- Capture -->
+    <string name="capture_title">Review screenshot</string>
+    <string name="capture_reading">Reading the text on this phone…</string>
+    <string name="capture_image">The screenshot being reviewed</string>
+    <string name="capture_no_text">No text was found in this image. You can enter the details yourself.</string>
+    <string name="capture_check">Check the details against the screenshot, then save.</string>
+    <string name="capture_no_name">No name was found. Add who made the promise.</string>
+    <string name="capture_text">Text found</string>
+    <string name="capture_item">Commitment %1$d of %2$d</string>
+    <string name="capture_remove_item">Leave this one out</string>
+    <string name="capture_ai">Analyze with AI</string>
+    <string name="capture_ai_running">Analyzing…</string>
+    <string name="capture_ai_nothing">The AI found no commitment in this text. You can still save the details below.</string>
+    <string name="capture_ai_consent_title">Send this text to the AI?</string>
+    <string name="capture_ai_consent_text">Only the text below is sent, never the image. It goes to Seddly\'s server and to Anthropic\'s Claude. Remove anything you do not want to send.</string>
+    <string name="capture_ai_send">Send text</string>
+    <string name="capture_ai_upsell">Pro can find several commitments in one screenshot with AI.</string>
+    <plurals name="capture_save">
+        <item quantity="one">Save commitment</item>
+        <item quantity="other">Save %1$d commitments</item>
+    </plurals>
+    <string name="import_screenshot">Import screenshot</string>
+    <string name="add_manually">Add manually</string>
+    <string name="add">Add</string>
+
+    <!-- Review queue -->
+    <string name="review_title">To review</string>
+    <plurals name="review_banner">
+        <item quantity="one">%1$d item to review</item>
+        <item quantity="other">%1$d items to review</item>
+    </plurals>
+    <string name="review_empty_title">Nothing to review</string>
+    <string name="review_empty_text">Possible commitments from your screenshots appear here before they join your ledger.</string>
+    <string name="review_open">Review</string>
+    <string name="review_keep">Keep</string>
+    <string name="review_discard">Discard</string>
+    <string name="review_captured">Screenshot from %1$s</string>
+
+    <!-- Ledger -->
+    <string name="empty_ledger_title">No commitments yet</string>
+    <string name="empty_ledger_text">Import a screenshot of a promise, share one from another app, or add it yourself. Seddly keeps track of the date.</string>
+    <string name="ledger_no_matches">No commitments match your search or filter.</string>
+    <string name="selection_count">%1$d selected</string>
+    <string name="selection_close">Cancel selection</string>
+    <string name="fulfill">Fulfill</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="confidence_format">%1$d/10</string>
+    <string name="confidence_description">Confidence %1$d out of 10</string>
+    <string name="link_not_found">This commitment is not on this phone.</string>
+
+    <!-- Detail -->
+    <string name="detail_screenshot">Screenshot</string>
+
+    <!-- Paywall -->
+    <string name="paywall_title">Seddly plans</string>
+    <string name="paywall_headline">Keep every promise on record</string>
+    <string name="paywall_monthly">Monthly</string>
+    <string name="paywall_yearly">Yearly</string>
+    <string name="paywall_save">Save %1$d%%</string>
+    <string name="paywall_per_month">per month</string>
+    <string name="paywall_per_year">per year</string>
+    <string name="paywall_current">Current plan</string>
+    <string name="paywall_free">Free</string>
+    <string name="paywall_pro">Pro</string>
+    <string name="paywall_pro_plus">Pro+</string>
+    <string name="paywall_free_features">%1$d active commitments\nText recognition on your phone\nDeadline reminders</string>
+    <string name="paywall_pro_features">Unlimited commitments\nAI finds commitments in screenshot text\nAutomatic screenshot scanning</string>
+    <string name="paywall_pro_plus_features">Everything in Pro\nSync between your devices\nDispute summaries</string>
+    <string name="paywall_subscribe">Subscribe to %1$s</string>
+    <string name="paywall_switch">Switch to %1$s</string>
+    <string name="paywall_terms_monthly">%1$s is charged to your Google Play account every month until you cancel. Cancel any time in Google Play; access lasts until the end of the paid month.</string>
+    <string name="paywall_terms_yearly">%1$s is charged to your Google Play account every year until you cancel. Cancel any time in Google Play; access lasts until the end of the paid year.</string>
+    <string name="paywall_restore">Restore purchases</string>
+    <string name="paywall_manage">Manage in Google Play</string>
+    <string name="paywall_terms">Terms</string>
+    <string name="paywall_privacy">Privacy</string>
+    <string name="paywall_unavailable">Plans could not be loaded from Google Play. Check that you are online and signed in to Google Play, then try again.</string>
+    <string name="paywall_pending">Your payment is pending. Google Play will finish it, and your plan starts then.</string>
+    <string name="paywall_completed">You are on %1$s. Thank you.</string>
+    <string name="paywall_failed">The purchase did not go through and you were not charged. Try again.</string>
+    <string name="paywall_store_unavailable">Google Play is not available right now. Try again in a few minutes.</string>
+    <string name="paywall_server_unavailable">Our server could not be reached, so no purchase was started. Check your connection and try again.</string>
+    <string name="paywall_already_owned">You already own this plan. Use Restore purchases.</string>
+    <string name="paywall_restored">Your purchase was restored.</string>
+    <string name="paywall_nothing_to_restore">No active subscription was found for this Google Play account.</string>
+    <string name="paywall_unverified">Your subscription is active, but it could not be confirmed with our server, so AI and sync may not work yet.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_plan">Plan</string>
+    <string name="settings_current_plan">Current plan</string>
+    <string name="settings_scanning">Screenshots</string>
+    <string name="settings_auto_scan">Scan new screenshots</string>
+    <string name="settings_auto_scan_text">Text is read on this phone. You review what is found.</string>
+    <string name="settings_auto_scan_partial">Seddly can only see the photos you selected. Allow all photos to scan new screenshots.</string>
+    <string name="settings_auto_scan_locked">Included in Pro</string>
+    <string name="settings_auto_scan_denied">Seddly needs access to your photos. Allow it in the app\'s system settings.</string>
+    <string name="settings_auto_analyze">Analyze automatically with AI</string>
+    <string name="settings_auto_analyze_text">Sends the text of likely commitments to our AI provider without asking each time. Screenshots stay on this phone.</string>
+    <string name="settings_scan_now">Scan now</string>
+    <string name="settings_photo_access">Change photo access</string>
+    <string name="settings_reminders_section">Reminders</string>
+    <string name="settings_reminders">Deadline reminders</string>
+    <string name="settings_reminders_text">The day before a deadline, and when one is missed</string>
+    <string name="settings_reminders_blocked">Notifications are off for Seddly. Turn them on in system settings.</string>
+    <string name="settings_open_system">Open system settings</string>
+    <string name="settings_sync">Sync</string>
+    <string name="settings_sync_locked">Sync between your devices is included in Pro+</string>
+    <string name="settings_sync_sign_in">Sign in with Google</string>
+    <string name="settings_sync_sign_in_text">Sync needs an account so your other devices can find your commitments. Sent: names, summaries, original text, dates, amounts and notes. Not sent: images.</string>
+    <string name="settings_sync_unavailable">Sign-in is not available in this version of Seddly.</string>
+    <string name="settings_sync_account">Signed in as %1$s</string>
+    <string name="settings_sync_account_unnamed">Signed in with Google</string>
+    <string name="settings_sync_never">Not synced yet</string>
+    <string name="settings_sync_last">Last synced %1$s</string>
+    <string name="settings_sync_running">Syncing…</string>
+    <string name="settings_sync_now">Sync now</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_sign_in_failed">Google sign-in did not finish. Try again.</string>
+    <string name="settings_sign_in_no_account">No Google account is available on this phone. Add one in system settings, then try again.</string>
+    <string name="settings_data">Data</string>
+    <string name="settings_delete">Delete all data</string>
+    <string name="settings_delete_text">Removes everything Seddly stored on this phone</string>
+    <string name="settings_delete_title">Delete all data on this phone?</string>
+    <string name="settings_delete_message">Your commitments, saved screenshots, reminders and settings are removed from this phone. This cannot be undone.</string>
+    <string name="settings_delete_message_sync">Your commitments, saved screenshots, reminders and settings are removed from this phone, and you are signed out. This cannot be undone. The copy in your Seddly account stays, and so does your subscription.</string>
+    <string name="settings_delete_confirm">Delete everything</string>
+    <string name="settings_deleted">All data on this phone was deleted.</string>
+    <string name="settings_delete_failed">Some data could not be deleted. Try again, or clear Seddly\'s storage in system settings.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version</string>
 </resources>

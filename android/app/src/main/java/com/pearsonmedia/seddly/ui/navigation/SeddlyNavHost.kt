@@ -1,6 +1,33 @@
 package com.pearsonmedia.seddly.ui.navigation
 
+import android.Manifest
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.res.stringResource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pearsonmedia.seddly.R
+import com.pearsonmedia.seddly.ui.AppViewModel
+import com.pearsonmedia.seddly.ui.screens.capture.CaptureReviewScreen
+import com.pearsonmedia.seddly.ui.screens.capture.CaptureReviewViewModel
+import com.pearsonmedia.seddly.ui.screens.paywall.PaywallScreen
+import com.pearsonmedia.seddly.ui.screens.review.ReviewQueueScreen
+import com.pearsonmedia.seddly.ui.theme.SeddlyColors
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -10,7 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ListAlt
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,12 +92,13 @@ private fun FloatingBottomNav(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .shadow(
                 elevation = 12.dp,
                 shape = RoundedCornerShape(24.dp),
                 ambientColor = Color.Black.copy(alpha = 0.08f),
-                spotColor = Color(0xFF1A73E8).copy(alpha = 0.25f)
+                spotColor = SeddlyColors.Primary.copy(alpha = 0.25f)
             )
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
@@ -115,30 +143,66 @@ private fun FloatingBottomNav(
 }
 
 sealed class Screen(val route: String, val title: String, val icon: ImageVector?) {
-    data object Ledger : Screen("ledger", "Ledger", Icons.Default.ListAlt)
+    data object Ledger : Screen("ledger", "Ledger", Icons.AutoMirrored.Filled.ListAlt)
     data object Settings : Screen("settings", "Settings", Icons.Default.Settings)
     data object CommitmentDetail : Screen("commitment/{commitmentId}", "Detail", null) {
         fun createRoute(id: String) = "commitment/$id"
     }
     data object ManualEntry : Screen("manual_entry", "Add Commitment", null)
+    data object Capture : Screen(
+        "capture?${CaptureReviewViewModel.ARG_URI}={${CaptureReviewViewModel.ARG_URI}}" +
+            "&${CaptureReviewViewModel.ARG_QUEUE_ID}={${CaptureReviewViewModel.ARG_QUEUE_ID}}",
+        "Review Screenshot", null
+    ) {
+        fun forImage(uri: Uri) = "capture?${CaptureReviewViewModel.ARG_URI}=${Uri.encode(uri.toString())}"
+        fun forQueueItem(id: String) = "capture?${CaptureReviewViewModel.ARG_QUEUE_ID}=$id"
+    }
+    data object ReviewQueue : Screen("review", "To Review", null)
+    data object Paywall : Screen("paywall", "Plans", null)
 }
 
 private val bottomNavItems = listOf(Screen.Ledger, Screen.Settings)
 
 @Composable
 fun SeddlyNavHost(
-    deepLinkCommitmentId: String? = null
+    launchTarget: LaunchTarget?,
+    onLaunchTargetHandled: () -> Unit,
+    viewModel: AppViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    val notFound = stringResource(R.string.link_not_found)
+    val openPaywall = { navController.navigate(Screen.Paywall.route) { launchSingleTop = true } }
+    val showPrompt by viewModel.showReminderPrompt.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
-    // Handle deep link navigation
-    LaunchedEffect(deepLinkCommitmentId) {
-        deepLinkCommitmentId?.let { id ->
-            navController.navigate(Screen.CommitmentDetail.createRoute(id))
-        }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { navController.navigate(Screen.Capture.forImage(it)) }
     }
 
+    LaunchedEffect(launchTarget) {
+        when (launchTarget) {
+            null -> return@LaunchedEffect
+            is LaunchTarget.Commitment -> {
+                val id = viewModel.resolveCommitment(launchTarget.idOrPrefix)
+                if (id != null) navController.navigate(Screen.CommitmentDetail.createRoute(id)) { launchSingleTop = true }
+                // Clearing the target cancels this effect, so the message needs its own job.
+                else scope.launch { snackbar.showSnackbar(notFound) }
+            }
+            is LaunchTarget.SharedImage -> navController.navigate(Screen.Capture.forImage(launchTarget.uri))
+            LaunchTarget.Ledger -> navController.popBackStack(Screen.Ledger.route, inclusive = false)
+            LaunchTarget.Review -> navController.navigate(Screen.ReviewQueue.route) { launchSingleTop = true }
+            LaunchTarget.Subscription -> openPaywall()
+        }
+        onLaunchTargetHandled()
+    }
+
+    if (showPrompt) ReminderPrompt(viewModel::onReminderPromptAnswered)
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        // Each screen has its own bar, which handles the status bar inset.
+        contentWindowInsets = WindowInsets.navigationBars,
         bottomBar = {
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentDestination = navBackStackEntry?.destination
@@ -166,7 +230,7 @@ fun SeddlyNavHost(
         NavHost(
             navController = navController,
             startDestination = Screen.Ledger.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
         ) {
             // Expressive motion spring (US-144) — matches iOS SeddlyMotion.smooth.
             val smoothSpring = spring<Float>(
@@ -185,7 +249,11 @@ fun SeddlyNavHost(
                     },
                     onAddManualClick = {
                         navController.navigate(Screen.ManualEntry.route)
-                    }
+                    },
+                    onImportClick = {
+                        pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onReviewClick = { navController.navigate(Screen.ReviewQueue.route) }
                 )
             }
 
@@ -198,7 +266,7 @@ fun SeddlyNavHost(
                     slideOutHorizontally(smoothOffsetSpring) { -it / 3 } + fadeOut(smoothSpring)
                 }
             ) {
-                SettingsScreen()
+                SettingsScreen(onSeePlans = openPaywall)
             }
 
             composable(
@@ -213,11 +281,10 @@ fun SeddlyNavHost(
                 popExitTransition = {
                     slideOutVertically(smoothOffsetSpring) { it / 4 } + fadeOut(smoothSpring)
                 }
-            ) { backStackEntry ->
-                val commitmentId = backStackEntry.arguments?.getString("commitmentId") ?: return@composable
+            ) {
                 CommitmentDetailScreen(
-                    commitmentId = commitmentId,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onDeadlineSet = viewModel::onDeadlineSaved
                 )
             }
 
@@ -232,9 +299,66 @@ fun SeddlyNavHost(
             ) {
                 ManualEntryScreen(
                     onBack = { navController.popBackStack() },
-                    onSaved = { navController.popBackStack() }
+                    onSaved = { hasDeadline ->
+                        navController.popBackStack()
+                        if (hasDeadline) viewModel.onDeadlineSaved()
+                    },
+                    onSeePlans = openPaywall
                 )
+            }
+
+            composable(
+                Screen.Capture.route,
+                arguments = listOf(CaptureReviewViewModel.ARG_URI, CaptureReviewViewModel.ARG_QUEUE_ID).map {
+                    navArgument(it) {
+                        type = NavType.StringType
+                        nullable = true
+                    }
+                }
+            ) {
+                CaptureReviewScreen(
+                    onClose = { navController.popBackStack() },
+                    onSaved = { hasDeadline ->
+                        navController.popBackStack()
+                        if (hasDeadline) viewModel.onDeadlineSaved()
+                    },
+                    onSeePlans = openPaywall
+                )
+            }
+
+            composable(Screen.ReviewQueue.route) {
+                ReviewQueueScreen(
+                    onBack = { navController.popBackStack() },
+                    onReviewScreenshot = { navController.navigate(Screen.Capture.forQueueItem(it)) },
+                    onOpenCommitment = { navController.navigate(Screen.CommitmentDetail.createRoute(it)) },
+                    onSeePlans = openPaywall
+                )
+            }
+
+            composable(Screen.Paywall.route) {
+                PaywallScreen(onClose = { navController.popBackStack() })
             }
         }
     }
+}
+
+/** Explains reminders before Android's own permission question, which can only be asked twice. */
+@Composable
+private fun ReminderPrompt(onAnswered: () -> Unit) {
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswered() }
+    AlertDialog(
+        onDismissRequest = onAnswered,
+        title = { Text(stringResource(R.string.reminder_prompt_title)) },
+        text = { Text(stringResource(R.string.reminder_prompt_text)) },
+        confirmButton = {
+            TextButton(onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    onAnswered()
+                }
+            }) { Text(stringResource(R.string.reminder_prompt_confirm)) }
+        },
+        dismissButton = { TextButton(onClick = onAnswered) { Text(stringResource(R.string.not_now)) } }
+    )
 }

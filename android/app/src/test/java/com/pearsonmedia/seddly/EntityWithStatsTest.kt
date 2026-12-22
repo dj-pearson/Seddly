@@ -2,6 +2,7 @@ package com.pearsonmedia.seddly
 
 import com.pearsonmedia.seddly.data.local.entity.EntityWithStats
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -29,65 +30,27 @@ class EntityWithStatsTest {
     )
 
     @Test
-    fun `accountabilityScore is 0 when no commitments`() {
-        val entity = createEntity(total = 0)
-        assertEquals(0, entity.accountabilityScore)
+    fun `no score or grade before any outcome is known`() {
+        assertNull(createEntity(total = 0).accountabilityScore)
+        assertNull(createEntity(total = 3, pending = 3).accountabilityGrade)
     }
 
     @Test
-    fun `accountabilityScore is 100 when all fulfilled`() {
-        val entity = createEntity(total = 10, fulfilled = 10)
-        assertEquals(100, entity.accountabilityScore)
+    fun `pending commitments do not count against someone`() {
+        assertEquals(100, createEntity(total = 10, fulfilled = 2, pending = 8).accountabilityScore)
+        assertEquals("A", createEntity(total = 10, fulfilled = 2, pending = 8).accountabilityGrade)
     }
 
     @Test
-    fun `accountabilityScore penalizes overdue commitments`() {
-        val entity = createEntity(total = 10, fulfilled = 5, overdue = 5)
-        // base: 5/10 * 100 = 50
-        // penalty: 5/10 * 30 = 15
-        // score: 50 - 15 = 35
-        assertEquals(35, entity.accountabilityScore)
+    fun `missed commitments lower the score and cost a penalty`() {
+        assertEquals(35, createEntity(total = 10, fulfilled = 5, overdue = 5).accountabilityScore)
+        assertEquals("F", createEntity(total = 10, fulfilled = 5, overdue = 5).accountabilityGrade)
+        assertEquals(0, createEntity(total = 10, overdue = 10).accountabilityScore)
     }
 
     @Test
-    fun `accountabilityScore clamps to 0 minimum`() {
-        val entity = createEntity(total = 10, fulfilled = 0, overdue = 10)
-        // base: 0, penalty: 30
-        // clamped to 0
-        assertEquals(0, entity.accountabilityScore)
-    }
-
-    @Test
-    fun `fulfillmentRate calculates correctly`() {
-        val entity = createEntity(total = 8, fulfilled = 6)
-        assertEquals(0.75, entity.fulfillmentRate, 0.001)
-    }
-
-    @Test
-    fun `fulfillmentRate is 0 when no commitments`() {
-        val entity = createEntity(total = 0)
-        assertEquals(0.0, entity.fulfillmentRate, 0.001)
-    }
-
-    // --- Grade tests ---
-
-    @Test
-    fun `accountabilityGrade A for score 90+`() {
-        val entity = createEntity(total = 10, fulfilled = 10)
-        assertEquals("A", entity.accountabilityGrade)
-    }
-
-    @Test
-    fun `accountabilityGrade B for score 80-89`() {
-        val entity = createEntity(total = 10, fulfilled = 8, overdue = 0)
-        // 80/100 = 80 -> B
-        assertEquals("B", entity.accountabilityGrade)
-    }
-
-    @Test
-    fun `accountabilityGrade F for score below 60`() {
-        val entity = createEntity(total = 10, fulfilled = 2, overdue = 5)
-        // base: 20, penalty: 15 -> 5 -> F
-        assertEquals("F", entity.accountabilityGrade)
+    fun `fulfillment rate`() {
+        assertEquals(0.75, createEntity(total = 8, fulfilled = 6).fulfillmentRate, 0.001)
+        assertEquals(0.0, createEntity(total = 0).fulfillmentRate, 0.001)
     }
 }
