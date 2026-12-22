@@ -23,6 +23,13 @@ import { COMPANY, EMAIL } from '../../config';
       account.
     </p>
     <p>
+      On Android, the Google ML Kit library that recognizes text sends Google technical data on every plan: device and app
+      information, an installation identifier, performance figures and error codes. Google describes it as used for
+      diagnostics and usage analytics. It does not include the image or the recognized text. See
+      <a href="https://developers.google.com/ml-kit/android-data-disclosure">Google’s disclosure</a>. On iPhone, Apple’s
+      Vision framework does this work and Seddly receives no such data.
+    </p>
+    <p>
       Your device’s own backup, such as iCloud Backup, is controlled by you and by the company that provides it.
     </p>
 
@@ -100,7 +107,7 @@ import { COMPANY, EMAIL } from '../../config';
         <tr><th scope="row">Supabase</th><td>Hosts our server, database and sign-in for Pro and Pro+</td></tr>
         <tr><th scope="row">Anthropic</th><td>Runs the Claude AI model that reads text and writes dispute summaries</td></tr>
         <tr><th scope="row">Apple</th><td>App Store payments, Sign in with Apple and push delivery on iPhone</td></tr>
-        <tr><th scope="row">Google</th><td>Google Play payments and Google sign-in on Android</td></tr>
+        <tr><th scope="row">Google</th><td>Google Play payments, Google sign-in and the ML Kit text recognition library on Android</td></tr>
         <tr><th scope="row">Cloudflare</th><td>Hosts this website</td></tr>
       </tbody>
     </table>
