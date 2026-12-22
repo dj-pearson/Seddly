@@ -25,9 +25,11 @@ Request, one of:
     {"platform": "apple", "signed_transaction": "<StoreKit 2 JWS>"}
     {"platform": "google", "product_id": "<id>", "purchase_token": "<token>"}
 
+Google purchases must carry `obfuscatedAccountId`. No purchase: tier `free`, status `expired`, `expires_at` null.
+
 Response 200: `{"tier": "free|pro|pro_plus", "status": "active|grace_period|expired|revoked", "expires_at": "<ISO 8601>|null"}`
 
-- iOS sets `appAccountToken` (stable Keychain UUID) on purchase. Android sets `obfuscatedAccountId` to the Supabase user id when it has one.
+- iOS sets `appAccountToken` (stable Keychain UUID) on purchase. Android signs in anonymously first, then sets `obfuscatedAccountId` to the Supabase user id.
 - A purchase belongs to one user at a time. A newer verified presentation moves it (reinstall, sign-in).
 - `subscription-webhook` (Apple) and `play-rtdn-webhook` (Google) keep the state current.
 - SQL `has_entitlement(uid, min_tier)` is the only entitlement check; it considers tier, status and expiry.
@@ -46,7 +48,9 @@ Response 200:
 
 Errors, all functions: JSON `{"error": "<code>"}` where code is one of
 `unauthorized` 401, `subscription_required` 403, `invalid_request` 400, `rate_limited` 429 (with `Retry-After`),
-`ai_unavailable` 502, `internal` 500. A 200 with no commitments means the model found none; a failure is never a 200.
+`ai_unavailable` 502, `internal` 500, `not_found` 404, `method_not_allowed` 405. `invalid_request` may add `fields`. A 200 with no commitments means the model found none; a failure is never a 200.
+Commitments in the response also carry `made_to` and `category`. Dispute requests send `source` as `share_sheet` (snake case), ISO dates and at most 100 items.
+Client timeouts: at least 60 s for extract, 130 s for dispute.
 Clients keep the item queued and retry on 401 (after one refresh), 429, 5xx and network errors.
 
 ## Sync (Pro+)
@@ -61,11 +65,16 @@ PostgREST: `/rest/v1/commitments` and `/rest/v1/entities`.
 - `updated_at` is stamped by the server. After a push the client stores the returned `updated_at` as `last_synced_at`
   and clears its dirty flag only if the row has not been edited since it was sent.
 - Pull: `updated_at=gt.<cursor - 5s>&order=updated_at,id&limit=500`, paged, `deleted_at` rows included. The cursor advances only when a page is fully merged.
+  Apply the 5 s overlap once, at the start of a pull; page within a pull by keyset or offset, or paging can loop.
+- A push without Pro+ returns 403. `workflow_id` stays null unless that workflow was pushed to `custom_workflows` first. Entity names can repeat; group by name.
 - Conflict rule: a clean local row takes the remote version. A dirty local row is kept if its local `updatedAt` is newer than the remote `updated_at`, otherwise remote wins.
 - Deletes are tombstones: set `deleted_at`. Remote tombstones delete locally. A deleted row is never resurrected.
 - Marking dirty is part of every local create, edit, status change and delete while the tier is Pro+; on first sync, all existing rows are dirty.
 
 ## Devices and account
 
-- `POST /rest/v1/rpc/register_device_token` `{"p_token": "...", "p_platform": "ios|android"}`.
+Fixtures for every shape above: `supabase/functions/_shared/fixtures/`. Client tests decode the same files.
+
+- `POST /rest/v1/rpc/register_device_token` `{"p_token": "...", "p_platform": "ios|android"}`. Only iOS receives silent pushes, so Android does not register.
 - `DELETE /functions/v1/delete-account`: 200 `{"deleted": true}` only when every row and the auth user are gone; otherwise 500 and the client keeps local data.
+  Optional body `{"apple_authorization_code": "..."}`: a fresh code from Sign in with Apple, needed to revoke the Apple token.
