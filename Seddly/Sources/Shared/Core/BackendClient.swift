@@ -97,6 +97,13 @@ struct BackendClient: Sendable {
         return try decode([Row].self, data)
     }
 
+    func purgedIDs(after cursor: SyncRules.Cursor?, offset: Int) async throws -> [PurgedID] {
+        let data = try await call(
+            .rest("purged_ids"), method: "GET", query: SyncRules.purgedQuery(cursor: cursor, offset: offset)
+        )
+        return try decode([PurgedID].self, data)
+    }
+
     // MARK: - Core
 
     enum Endpoint: Sendable {
@@ -162,7 +169,8 @@ struct BackendClient: Sendable {
             let failure = RetryPolicy.failure(status: status, code: APIErrorCode(body: data))
             let retryAfter = RetryPolicy.retryAfter(header: response.value(forHTTPHeaderField: "Retry-After"))
             guard let delay = RetryPolicy.delay(afterAttempt: attempt, failure: failure, retryAfter: retryAfter) else {
-                throw BackendError(failure, retryAfter: retryAfter, status: status)
+                let taken = status == 409 ? try? JSONDecoder().decode(TakenID.self, from: data) : nil
+                throw BackendError(failure, retryAfter: retryAfter, status: status, takenID: taken?.id)
             }
             attempt += 1
             try await sleep(delay)

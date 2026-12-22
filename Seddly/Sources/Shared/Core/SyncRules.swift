@@ -86,6 +86,28 @@ enum SyncRules {
         return items
     }
 
+    /// Where the next look for purged ids starts, once this one is done. A
+    /// deletion before the last pull arrived as an ordinary row, so only later
+    /// ones can have been purged unseen.
+    static func purgeCursor(_ cursors: Cursor?...) -> Cursor? {
+        cursors.compactMap(\.self).min { $0.updatedAt < $1.updatedAt }
+    }
+
+    static func purgedQuery(cursor: Cursor?, offset: Int) -> [URLQueryItem] {
+        var items = [URLQueryItem(name: "kind", value: "in.(commitments,entities)")]
+        if let cursor {
+            let from = cursor.updatedAt.addingTimeInterval(-cursorOverlap)
+            items.append(URLQueryItem(name: "deleted_at", value: "gt." + WireDate.string(from)))
+        }
+        items += [
+            URLQueryItem(name: "select", value: "kind,id,deleted_at"),
+            URLQueryItem(name: "order", value: "deleted_at,id"),
+            URLQueryItem(name: "limit", value: String(pageSize)),
+        ]
+        if offset > 0 { items.append(URLQueryItem(name: "offset", value: String(offset))) }
+        return items
+    }
+
     static func hasNextPage(received: Int) -> Bool { received == pageSize }
 
     /// Pages overlap a little. Another device may update a row while we page,
@@ -110,6 +132,41 @@ protocol SyncRemote: Sendable {
     func pull<Row: Decodable & Sendable>(
         _ type: Row.Type, table: String, cursor: SyncRules.Cursor?, offset: Int
     ) async throws -> [Row]
+    func purgedIDs(after cursor: SyncRules.Cursor?, offset: Int) async throws -> [PurgedID]
+}
+
+/// What happened to an uploaded batch.
+struct UploadResult<Row: SyncRecord>: Sendable {
+    /// The rows as the server has them now.
+    var stored: [Row]
+    /// Old to new ids, for rows whose id was another account's.
+    var renewed: [UUID: UUID] = [:]
+    /// Rows the server deleted for good. They must go here too.
+    var purged: [UUID] = []
+}
+
+extension SyncRemote {
+    /// Pushes `rows`. If an id is taken, that row gets a new one and the batch
+    /// is sent again.
+    func upload<Row: SyncRecord>(_ rows: [Row], table: String) async throws -> UploadResult<Row> {
+        var rows = rows
+        var renewed: [UUID: UUID] = [:]
+        while true {
+            do {
+                let stored = try await push(rows, table: table)
+                let answered = Set(stored.map(\.id))
+                return UploadResult(
+                    stored: stored, renewed: renewed, purged: rows.map(\.id).filter { !answered.contains($0) }
+                )
+            } catch let error as BackendError {
+                // Each row is renewed once at most, so this ends.
+                guard let taken = error.takenID, let index = rows.firstIndex(where: { $0.id == taken }),
+                      renewed[taken] == nil, !renewed.values.contains(taken) else { throw error }
+                rows[index].id = UUID()
+                renewed[taken] = rows[index].id
+            }
+        }
+    }
 }
 
 extension BackendClient: SyncRemote {}

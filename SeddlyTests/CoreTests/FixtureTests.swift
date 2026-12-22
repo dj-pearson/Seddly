@@ -83,8 +83,13 @@ struct FixtureTests {
         #expect(records[0].updatedAt != nil)
         #expect(records[1].deletedAt != nil)
         for (record, expected) in zip(records, pushed) {
-            let sent = try Self.encoded(record)
+            var sent = try Self.encoded(record)
+            var expected = expected
             #expect(Set(sent.keys) == Set(expected.keys))
+            // The server replaces a deletion time with its own.
+            #expect((sent["deleted_at"] is NSNull) == (expected["deleted_at"] is NSNull))
+            sent["deleted_at"] = nil
+            expected["deleted_at"] = nil
             #expect(Self.same(Self.comparable(sent), Self.comparable(expected)))
         }
     }

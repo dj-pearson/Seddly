@@ -77,6 +77,14 @@ struct SyncRulesTests {
         #expect(!SyncRules.hasNextPage(received: 499))
     }
 
+    @Test("Purged ids are looked for from the older of the two pulls")
+    func purgeCursor() {
+        let (old, new) = (SyncRules.Cursor(updatedAt: early), SyncRules.Cursor(updatedAt: late))
+        #expect(SyncRules.purgeCursor(new, old) == old)
+        #expect(SyncRules.purgeCursor(nil, new) == new)
+        #expect(SyncRules.purgeCursor(nil, nil) == nil)
+    }
+
     @Test("Pull query")
     func query() throws {
         let cursor = SyncRules.Cursor(updatedAt: try #require(WireDate.date("2026-03-25T10:00:05Z")))

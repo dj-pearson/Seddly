@@ -20,6 +20,9 @@ final class SyncCoordinator {
         var userID: String
         var commitments: SyncRules.Cursor?
         var entities: SyncRules.Cursor?
+        /// Moves only after a complete look, so that an interrupted run can't
+        /// skip one.
+        var purged: SyncRules.Cursor?
         var lastSync: Date?
     }
 
@@ -133,6 +136,8 @@ final class SyncCoordinator {
             var current = try prepare(userID: userID, context: context, isManual: isManual)
             try await pullEntities(&current, context: context)
             try await pullCommitments(&current, context: context)
+            // Never before the rows: what is purged in between would be missed.
+            try await pullPurgedIDs(&current, context: context)
             linkEntities(in: context)
             // First, because the server accepts these even when it refuses the
             // uploads for lack of a subscription.
@@ -231,6 +236,33 @@ final class SyncCoordinator {
             guard SyncRules.hasNextPage(received: page.count) else { return }
             offset = SyncRules.nextOffset(after: offset)
         }
+    }
+
+    private func pullPurgedIDs(_ current: inout Metadata, context: ModelContext) async throws {
+        var offset = 0
+        while true {
+            let page = try await remote.purgedIDs(after: current.purged, offset: offset)
+            let ids = { (table: SyncTombstone.Table) in page.filter { $0.kind == table.rawValue }.map(\.id) }
+            try removeCommitments(ids(.commitments), context: context)
+            try removeEntities(ids(.entities), context: context)
+            try context.save()
+            guard SyncRules.hasNextPage(received: page.count) else { break }
+            offset = SyncRules.nextOffset(after: offset)
+        }
+        current.purged = SyncRules.purgeCursor(current.commitments, current.entities)
+        metadata = current
+    }
+
+    private func removeCommitments(_ ids: [UUID], context: ModelContext) throws {
+        guard !ids.isEmpty else { return }
+        let rows = FetchDescriptor<LocalCommitment>(predicate: #Predicate { ids.contains($0.id) })
+        for row in try context.fetch(rows) { context.delete(row) }
+    }
+
+    private func removeEntities(_ ids: [UUID], context: ModelContext) throws {
+        guard !ids.isEmpty else { return }
+        let rows = FetchDescriptor<LocalEntity>(predicate: #Predicate { ids.contains($0.id) })
+        for row in try context.fetch(rows) { context.delete(row) }
     }
 
     private func mergeCommitments(_ page: [CommitmentRecord], context: ModelContext) throws {
@@ -344,7 +376,13 @@ final class SyncCoordinator {
         // Edits made after this moment are not in the records.
         let sentAt = Date.now
         for batch in dirty.map({ EntityRecord($0) }).chunked(into: SyncRules.pushBatchSize) {
-            let returned = try await remote.push(batch, table: "entities")
+            let result = try await remote.upload(batch, table: "entities")
+            for (old, new) in result.renewed {
+                let taken = FetchDescriptor<LocalEntity>(predicate: #Predicate { $0.id == old })
+                try context.fetch(taken).first?.id = new
+            }
+            try removeEntities(result.purged, context: context)
+            let returned = result.stored
             let ids = returned.map(\.id)
             let rows = try context.fetch(FetchDescriptor<LocalEntity>(predicate: #Predicate { ids.contains($0.id) }))
             let stamps = Dictionary(returned.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -386,9 +424,9 @@ final class SyncCoordinator {
         var stored = 0
         for batch in dirty.map({ CommitmentRecord($0) }).chunked(into: SyncRules.pushBatchSize) {
             do {
-                let returned = try await remote.push(batch, table: "commitments")
-                try confirm(returned, sentAt: sentAt, context: context)
-                stored += returned.count
+                let result = try await remote.upload(batch, table: "commitments")
+                try confirm(result, sentAt: sentAt, context: context)
+                stored += result.stored.count
             } catch let error as BackendError where error.failure == .invalidRequest {
                 // One bad row fails the whole batch. Find it, so that the
                 // others are not held back.
@@ -404,9 +442,9 @@ final class SyncCoordinator {
         var stored = 0
         for record in batch {
             do {
-                let returned = try await remote.push([record], table: "commitments")
-                try confirm(returned, sentAt: sentAt, context: context)
-                stored += returned.count
+                let result = try await remote.upload([record], table: "commitments")
+                try confirm(result, sentAt: sentAt, context: context)
+                stored += result.stored.count
             } catch let error as BackendError where error.failure == .invalidRequest {
                 let id = record.id
                 let descriptor = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.id == id })
@@ -417,7 +455,13 @@ final class SyncCoordinator {
         return stored
     }
 
-    private func confirm(_ returned: [CommitmentRecord], sentAt: Date, context: ModelContext) throws {
+    private func confirm(_ result: UploadResult<CommitmentRecord>, sentAt: Date, context: ModelContext) throws {
+        for (old, new) in result.renewed {
+            let taken = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.id == old })
+            try context.fetch(taken).first?.id = new
+        }
+        try removeCommitments(result.purged, context: context)
+        let returned = result.stored
         let ids = returned.map(\.id)
         let rows = try context.fetch(FetchDescriptor<LocalCommitment>(predicate: #Predicate { ids.contains($0.id) }))
         let answers = Dictionary(returned.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

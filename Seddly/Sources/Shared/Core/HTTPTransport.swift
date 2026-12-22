@@ -35,11 +35,14 @@ struct BackendError: LocalizedError, Equatable, Sendable {
     var retryAfter: TimeInterval?
     /// HTTP status, when there was a response. For logs.
     var status: Int?
+    /// The row an upload was refused for, because its id is another account's.
+    var takenID: UUID?
 
-    init(_ failure: ServiceFailure, retryAfter: TimeInterval? = nil, status: Int? = nil) {
+    init(_ failure: ServiceFailure, retryAfter: TimeInterval? = nil, status: Int? = nil, takenID: UUID? = nil) {
         self.failure = failure
         self.retryAfter = retryAfter
         self.status = status
+        self.takenID = takenID
     }
 
     /// Any thrown error as a `BackendError`. Labelled, because `ServiceFailure` is

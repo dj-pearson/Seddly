@@ -244,6 +244,84 @@ struct BackendTests {
         #expect(request.url?.absoluteString == "https://example.supabase.co/rest/v1/entities?on_conflict=id")
         #expect(request.value(forHTTPHeaderField: "Prefer") == "resolution=merge-duplicates,return=representation")
     }
+
+    private static func isSignUp(_ request: URLRequest) -> Bool { request.url?.path == "/auth/v1/signup" }
+
+    private static let rows = ["Comcast", "Acme"].map {
+        EntityRecord(id: UUID(), name: $0, createdAt: .now, deletedAt: nil, updatedAt: nil)
+    }
+
+    private static func fixtureText(_ file: String, _ path: String) throws -> String {
+        let json = try JSONSerialization.data(withJSONObject: FixtureTests.json(file, path))
+        return try #require(String(bytes: json, encoding: .utf8))
+    }
+
+    @Test("A taken id is replaced and the batch sent again")
+    func takenID() async throws {
+        var rows = Self.rows
+        let id = "7f1c2a9e-3b54-4d1a-9c55-0a6f3c1d2e4b"
+        rows[1].id = try #require(UUID(uuidString: id))
+        let refusal = try Self.fixtureText("sync-id-taken", "body")
+        let transport = FakeTransport { request, _ in
+            if Self.isSignUp(request) { return (200, Self.token("a", refresh: "r"), [:]) }
+            let body = String(bytes: request.httpBody ?? Data(), encoding: .utf8) ?? ""
+            return body.contains(id) ? (409, refusal, [:]) : (201, body, [:])
+        }
+        let client = client(transport)
+        try await client.auth.ensureSession()
+        let result = try await client.upload(rows, table: "entities")
+
+        let renewed = try #require(result.renewed[rows[1].id])
+        #expect(result.renewed.count == 1)
+        #expect(result.stored.map(\.id) == [rows[0].id, renewed])
+        #expect(result.purged.isEmpty)
+        #expect(await transport.requests.count == 3)
+    }
+
+    @Test("A conflict about a row that wasn't sent, or another conflict, is an error", arguments: ["id_taken", "other"])
+    func unknownConflict(message: String) async throws {
+        let body = #"{"message":"\#(message)","details":"\#(UUID())"}"#
+        let transport = FakeTransport { request, _ in
+            Self.isSignUp(request) ? (200, Self.token("a", refresh: "r"), [:]) : (409, body, [:])
+        }
+        let client = client(transport)
+        try await client.auth.ensureSession()
+        await #expect(throws: BackendError.self) { try await client.upload(Self.rows, table: "entities") }
+        #expect(await transport.requests.count == 2)
+    }
+
+    @Test("A pushed row missing from the answer was purged")
+    func purgedOnPush() async throws {
+        let answer = String(bytes: try JSONEncoder().encode([Self.rows[0]]), encoding: .utf8) ?? ""
+        let transport = FakeTransport { request, _ in
+            Self.isSignUp(request) ? (200, Self.token("a", refresh: "r"), [:]) : (201, answer, [:])
+        }
+        let client = client(transport)
+        try await client.auth.ensureSession()
+        let result = try await client.upload(Self.rows, table: "entities")
+        #expect(result.stored.map(\.id) == [Self.rows[0].id])
+        #expect(result.purged == [Self.rows[1].id])
+    }
+
+    @Test("Purged ids")
+    func purgedIDs() async throws {
+        let answer = try Self.fixtureText("sync-purged-ids", "response")
+        let transport = FakeTransport { request, _ in
+            Self.isSignUp(request) ? (200, Self.token("a", refresh: "r"), [:]) : (200, answer, [:])
+        }
+        let client = client(transport)
+        try await client.auth.ensureSession()
+        let cursor = SyncRules.Cursor(updatedAt: try #require(WireDate.date("2026-12-22T10:00:00Z")))
+        let ids = try await client.purgedIDs(after: cursor, offset: 0)
+
+        #expect(ids.map(\.kind) == ["commitments"])
+        #expect(ids.first?.id == UUID(uuidString: "0c9d7e52-88a1-4f0e-b1a7-5d2e9f7a6b13"))
+        let query = try #require(await transport.requests.last?.url?.query)
+        let expected = try #require(FixtureTests.json("sync-purged-ids", "query") as? String)
+        #expect(query.replacingOccurrences(of: ".000Z", with: "Z") == expected)
+        #expect(SyncRules.purgedQuery(cursor: nil, offset: 0).allSatisfy { $0.name != "deleted_at" })
+    }
+
     @Test("Deletions are a PATCH by id, apart from uploads")
     func deletions() async throws {
         let transport = FakeTransport { request, _ in

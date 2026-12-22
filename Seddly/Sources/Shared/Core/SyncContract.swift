@@ -123,6 +123,22 @@ extension EntityRecord {
     }
 }
 
+/// One row of `/rest/v1/purged_ids`: deleted so long ago that the server
+/// removed the row itself.
+struct PurgedID: Decodable, Equatable, Sendable {
+    let kind: String
+    let id: UUID
+}
+
+protocol SyncRecord: Codable, Sendable {
+    var id: UUID { get set }
+    var deletedAt: Date? { get }
+    var updatedAt: Date? { get }
+}
+
+extension CommitmentRecord: SyncRecord {}
+extension EntityRecord: SyncRecord {}
+
 private extension KeyedDecodingContainer {
     func wireDate(_ key: Key) throws -> Date? {
         guard let text = try decodeIfPresent(String.self, forKey: key) else { return nil }

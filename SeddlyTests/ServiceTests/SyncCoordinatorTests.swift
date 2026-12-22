@@ -10,6 +10,10 @@ private actor FakeServer: SyncRemote {
     private(set) var entities: [UUID: EntityRecord] = [:]
     private(set) var batchSizes: [Int] = []
     private var refused: Set<UUID> = []
+    private var taken: Set<UUID> = []
+    private var purged: [PurgedID] = []
+    private(set) var purgeCursors: [SyncRules.Cursor?] = []
+    private var gone: Set<UUID> = []
     private var isDown = false
     private var isLapsed = false
     private var clock = Date.now
@@ -21,6 +25,12 @@ private actor FakeServer: SyncRemote {
     }
 
     func refuse(_ id: UUID) { refused.insert(id) }
+    func take(_ id: UUID) { taken.insert(id) }
+    func purge(_ id: UUID, isListed: Bool = true) {
+        commitments[id] = nil
+        gone.insert(id)
+        if isListed { purged.append(PurgedID(kind: "commitments", id: id)) }
+    }
     func setLapsed(_ value: Bool) { isLapsed = value }
     func setDown(_ value: Bool) { isDown = value }
     func commitment(_ id: UUID) -> CommitmentRecord? { commitments[id] }
@@ -31,8 +41,11 @@ private actor FakeServer: SyncRemote {
         clock = max(clock, .now).addingTimeInterval(0.001)
         if let records = rows as? [CommitmentRecord] {
             if records.contains(where: { refused.contains($0.id) }) { throw BackendError(.invalidRequest) }
+            if let id = records.first(where: { taken.contains($0.id) })?.id {
+                throw BackendError(.invalidRequest, status: 409, takenID: id)
+            }
             batchSizes.append(records.count)
-            let stored = records.map { record in
+            let stored = records.filter { !gone.contains($0.id) }.map { record in
                 if let existing = commitments[record.id], existing.deletedAt != nil { return existing }
                 var record = record
                 record.updatedAt = clock
@@ -72,6 +85,12 @@ private actor FakeServer: SyncRemote {
         guard offset == 0 else { return [] }
         if table == "commitments" { return Array(commitments.values) as? [Row] ?? [] }
         return Array(entities.values) as? [Row] ?? []
+    }
+
+    func purgedIDs(after cursor: SyncRules.Cursor?, offset: Int) async throws -> [PurgedID] {
+        if isDown { throw BackendError(.serviceUnavailable) }
+        purgeCursors.append(cursor)
+        return offset == 0 ? purged : []
     }
 }
 
@@ -242,6 +261,38 @@ struct SyncCoordinatorTests {
         #expect(edited.id != oldID)
         #expect(unsent.id != unsentID)
         #expect(edited.isDirty && edited.lastSyncedAt == nil)
+    }
+
+    @Test("A row purged on the server goes here too, listed or missing from the answer", arguments: [true, false])
+    func purged(isListed: Bool) async throws {
+        let mine = try add("Pay the invoice")
+        await sync.sync(userID: "user", in: context)
+        await sync.sync(userID: "user", in: context)
+        await server.purge(mine.id, isListed: isListed)
+        store.update(mine) { $0.summary = "Edited" }
+        try add("Another")
+
+        await sync.sync(userID: "user", in: context)
+        expectSynced()
+        #expect(try local().map(\.summary) == ["Another"])
+        // Each look starts where the pull before it ended.
+        let cursors = await server.purgeCursors
+        #expect(cursors.count == 3 && cursors[0] == nil && cursors[2] != nil)
+    }
+
+    @Test("An id that belongs to another account is replaced and the batch sent again")
+    func takenID() async throws {
+        let mine = try add("Pay the invoice")
+        let other = try add("Fix the roof")
+        let oldID = mine.id
+        await server.take(oldID)
+        await sync.sync(userID: "user", in: context)
+
+        expectSynced()
+        #expect(mine.id != oldID)
+        #expect(await server.commitment(mine.id)?.summary == "Pay the invoice")
+        #expect(await server.commitment(other.id) != nil)
+        #expect(!mine.isDirty && sync.rejectedCount == 0)
     }
 
     @Test("The same user continues after signing out and in again")

@@ -191,6 +191,21 @@ struct AuthTokenResponse: Decodable, Equatable, Sendable {
 }
 
 /// Error codes every edge function returns as `{"error": "<code>"}`.
+/// 409 from the tables: the id of an uploaded row belongs to another account.
+struct TakenID: Decodable {
+    let id: UUID
+
+    private enum CodingKeys: String, CodingKey { case message, details }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard try c.decode(String.self, forKey: .message) == "id_taken" else {
+            throw DecodingError.dataCorruptedError(forKey: .message, in: c, debugDescription: "A different conflict")
+        }
+        id = try c.decode(UUID.self, forKey: .details)
+    }
+}
+
 enum APIErrorCode: String, Codable, Sendable, CaseIterable {
     case unauthorized
     case subscriptionRequired = "subscription_required"
