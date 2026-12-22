@@ -48,9 +48,12 @@ struct BackendClient: Sendable {
     }
 
     /// Returns only when the server confirms that nothing is left.
-    func deleteAccount() async throws {
-        let data = try await call(.function("delete-account"), method: "DELETE", timeout: 60)
-        guard try decode(DeleteAccountResponse.self, data).deleted else { throw BackendError(.serviceUnavailable) }
+    func deleteAccount(appleAuthorizationCode code: String?) async throws -> DeleteAccountResponse {
+        let body = try code.map { try JSONEncoder().encode(DeleteAccountRequest(appleAuthorizationCode: $0)) }
+        let data = try await call(.function("delete-account"), method: "DELETE", body: body, timeout: 60)
+        let response = try decode(DeleteAccountResponse.self, data)
+        guard response.deleted else { throw BackendError(.serviceUnavailable) }
+        return response
     }
 
     func registerDevice(token: String) async throws {

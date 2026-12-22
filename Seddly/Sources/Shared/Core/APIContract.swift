@@ -145,8 +145,24 @@ struct RegisterDeviceRequest: Codable, Equatable, Sendable {
     }
 }
 
+struct DeleteAccountRequest: Codable, Equatable, Sendable {
+    /// Fresh code from Sign in with Apple, so the server can revoke its token.
+    var appleAuthorizationCode: String
+
+    enum CodingKeys: String, CodingKey {
+        case appleAuthorizationCode = "apple_authorization_code"
+    }
+}
+
 struct DeleteAccountResponse: Codable, Equatable, Sendable {
     var deleted: Bool
+    /// Nil if the account never used Sign in with Apple.
+    var appleTokenRevoked: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case deleted
+        case appleTokenRevoked = "apple_token_revoked"
+    }
 }
 
 struct AuthTokenResponse: Decodable, Equatable, Sendable {
@@ -181,6 +197,8 @@ enum APIErrorCode: String, Codable, Sendable, CaseIterable {
     case invalidRequest = "invalid_request"
     case rateLimited = "rate_limited"
     case aiUnavailable = "ai_unavailable"
+    case notFound = "not_found"
+    case methodNotAllowed = "method_not_allowed"
     case `internal`
 
     private struct Body: Decodable { var error: String }

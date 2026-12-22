@@ -51,7 +51,7 @@ struct BackendError: LocalizedError, Equatable, Sendable {
         case is CancellationError: self.init(.cancelled)
         case let error as URLError: self.init(RetryPolicy.failure(urlErrorCode: error.code))
         case is DecodingError: self.init(.badResponse)
-        default: self.init(.offline)
+        default: self.init(.deviceError)
         }
     }
 

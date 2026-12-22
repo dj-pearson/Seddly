@@ -68,4 +68,27 @@ enum SyncRules {
     }
 
     static func hasNextPage(received: Int) -> Bool { received == pageSize }
+
+    /// Pages overlap a little. Another device may update a row while we page,
+    /// which moves it to the end and shifts the rest up; without the overlap
+    /// the shifted rows would be skipped.
+    static let pageOverlap = 50
+
+    static func nextOffset(after offset: Int) -> Int { offset + pageSize - pageOverlap }
+
+    /// Two devices can each create "Comcast" before they meet. Both keep the
+    /// one with the lower id, so they agree without asking each other.
+    static func survivor(_ a: UUID, _ b: UUID) -> UUID {
+        a.uuidString < b.uuidString ? a : b
+    }
 }
+
+/// The server side of sync. `BackendClient` in the app, a fake in tests.
+protocol SyncRemote: Sendable {
+    func push<Row: Codable & Sendable>(_ rows: [Row], table: String) async throws -> [Row]
+    func pull<Row: Decodable & Sendable>(
+        _ type: Row.Type, table: String, cursor: SyncRules.Cursor?, offset: Int
+    ) async throws -> [Row]
+}
+
+extension BackendClient: SyncRemote {}

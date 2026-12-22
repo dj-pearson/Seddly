@@ -223,9 +223,10 @@ struct BackendTests {
         let client = client(transport)
         try await client.auth.ensureSession()
         if confirmed {
-            try await client.deleteAccount()
+            let response = try await client.deleteAccount(appleAuthorizationCode: "code")
+            #expect(response.appleTokenRevoked == nil)
         } else {
-            await #expect(throws: BackendError.self) { try await client.deleteAccount() }
+            await #expect(throws: BackendError.self) { try await client.deleteAccount(appleAuthorizationCode: nil) }
         }
         #expect(await transport.requests.last?.httpMethod == "DELETE")
     }

@@ -14,11 +14,13 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, Error {
     case cancelled
     case unreadableImage = "unreadable_image"
     case photoUnavailable = "photo_unavailable"
+    /// The Keychain or the local store refused, not the network.
+    case deviceError = "device_error"
 
     /// The app may retry by itself. The rest wait for the user to act.
     var retriesAutomatically: Bool {
         switch self {
-        case .offline, .rateLimited, .serviceUnavailable, .badResponse, .cancelled, .signedOut: true
+        case .offline, .rateLimited, .serviceUnavailable, .badResponse, .cancelled, .signedOut, .deviceError: true
         case .subscriptionRequired, .invalidRequest, .notConfigured, .unreadableImage, .photoUnavailable: false
         }
     }
@@ -36,6 +38,7 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, Error {
         case .cancelled: "Interrupted"
         case .unreadableImage: "No readable text"
         case .photoUnavailable: "The screenshot couldn't be loaded"
+        case .deviceError: "Your device couldn't save this"
         }
     }
 
@@ -52,6 +55,7 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, Error {
         case .cancelled: "It will continue the next time you open Seddly."
         case .unreadableImage: "Try a sharper screenshot, or add the commitment by hand."
         case .photoUnavailable: "Check that it is still in Photos and that Seddly has access to it."
+        case .deviceError: "Unlock your device, make sure it has free storage, and try again."
         }
     }
 }
@@ -66,7 +70,7 @@ enum RetryPolicy {
         switch code {
         case .unauthorized: return .signedOut
         case .subscriptionRequired: return .subscriptionRequired
-        case .invalidRequest: return .invalidRequest
+        case .invalidRequest, .notFound, .methodNotAllowed: return .invalidRequest
         case .rateLimited: return .rateLimited
         case .aiUnavailable, .internal: return .serviceUnavailable
         case nil: break

@@ -34,6 +34,8 @@ struct CommitmentRecord: Codable, Equatable, Sendable {
         case createdAt = "created_at"
         case deletedAt = "deleted_at"
         case updatedAt = "updated_at"
+        case calendarEventID = "calendar_event_id"
+        case workflowID = "workflow_id"
     }
 }
 
@@ -80,6 +82,9 @@ extension CommitmentRecord {
         try c.encode(customStatusLabel, forKey: .customStatusLabel)
         try c.encode(WireDate.string(createdAt), forKey: .createdAt)
         try c.encode(deletedAt.map(WireDate.string), forKey: .deletedAt)
+        // Calendar events and workflows exist on one device only.
+        try c.encodeNil(forKey: .calendarEventID)
+        try c.encodeNil(forKey: .workflowID)
     }
 }
 
