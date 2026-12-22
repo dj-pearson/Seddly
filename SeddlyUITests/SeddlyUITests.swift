@@ -1,60 +1,161 @@
 import XCTest
 
+/// Drives the real app. `--uitesting` starts it with an empty store in memory
+/// and default settings, so tests don't depend on each other.
 final class SeddlyUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
     }
 
-    /// Launch arguments of the form `-key value` override stored settings.
     @MainActor
-    private func launch(onboarded: Bool) -> XCUIApplication {
+    private func launch(onboarded: Bool = true, samples: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-hasCompletedOnboarding", onboarded ? "YES" : "NO"]
+        app.launchArguments = ["--uitesting"]
+        if samples { app.launchArguments.append("--sample-data") }
+        // `-key value` overrides a stored setting. Without it, the app must be
+        // able to change the setting itself.
+        if onboarded { app.launchArguments += ["-hasCompletedOnboarding", "YES"] }
         app.launch()
         return app
     }
 
     @MainActor
-    func testFirstLaunchShowsOnboarding() {
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    @MainActor
+    private func row(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'ledger.row' AND label CONTAINS %@", text)).firstMatch
+    }
+
+    @MainActor
+    private func assertAppears(_ element: XCUIElement, _ message: String = "", line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), message, line: line)
+    }
+
+    @MainActor
+    func testOnboardingEndsInAnEmptyLedger() {
         let app = launch(onboarded: false)
-        XCTAssertTrue(app.staticTexts["Step 1 of 5"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Skip"].exists)
+        for _ in 1...3 {
+            assertAppears(app.buttons["onboarding.continue"])
+            app.buttons["onboarding.continue"].tap()
+        }
+        assertAppears(app.buttons["Choose photo access"])
+        app.buttons["onboarding.notNow"].tap()
+        assertAppears(app.buttons["Turn on reminders"])
+        app.buttons["onboarding.notNow"].tap()
+        assertAppears(element("ledger.empty.add", in: app))
     }
 
     @MainActor
     func testAddedCommitmentAppearsInLedger() {
-        let app = launch(onboarded: true)
-        let name = "Test \(UUID().uuidString.prefix(8))"
-
-        let add = app.buttons["Add commitment"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        let app = launch()
+        let add = element("ledger.empty.add", in: app)
+        assertAppears(add)
         add.tap()
 
-        let nameField = app.textFields["Person or company name"]
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.tap()
-        nameField.typeText(name)
-
-        // A text field that grows is a text view to the accessibility system.
-        let promise = app.descendants(matching: .any)["Describe the commitment"].firstMatch
-        XCTAssertTrue(promise.waitForExistence(timeout: 5))
+        let name = element("entry.name", in: app)
+        assertAppears(name)
+        name.tap()
+        name.typeText("Harbor Repairs")
+        let promise = element("entry.summary", in: app)
         promise.tap()
-        promise.typeText("Will refund the order")
+        promise.typeText("Refund the order")
+        app.buttons["entry.save"].tap()
 
-        app.buttons["Save"].tap()
-        let entry = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 10), "The saved commitment should appear in the ledger")
+        assertAppears(row("Harbor Repairs", in: app), "The saved commitment should be in the ledger")
+        XCTAssertTrue(row("Refund the order", in: app).exists)
+    }
+
+    @MainActor
+    func testFulfillingCanBeUndone() {
+        let app = launch(samples: true)
+        let heater = row("Fix the heater", in: app)
+        assertAppears(heater)
+        XCTAssertTrue(heater.label.contains("Overdue"))
+
+        heater.swipeRight()
+        app.buttons["Fulfilled"].firstMatch.tap()
+        let undo = app.buttons["Undo"]
+        assertAppears(undo)
+        XCTAssertFalse(row("Fix the heater", in: app).label.contains("Overdue"))
+
+        undo.tap()
+        let overdue = NSPredicate(format: "label CONTAINS 'Overdue'")
+        expectation(for: overdue, evaluatedWith: row("Fix the heater", in: app))
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    func testSearchNarrowsTheLedger() {
+        let app = launch(samples: true)
+        assertAppears(row("Fix the heater", in: app))
+        let search = app.searchFields.firstMatch
+        if !search.exists { app.swipeDown() }
+        assertAppears(search)
+        search.tap()
+        search.typeText("lease")
+        assertAppears(row("Send the signed lease", in: app))
+        XCTAssertFalse(row("Fix the heater", in: app).exists)
+        XCTAssertEqual(element("ledger.results", in: app).label, "Showing 1 of 3")
+    }
+
+    @MainActor
+    func testDetailLeadsToThePersonAndTheirScore() {
+        let app = launch(samples: true)
+        let heater = row("Fix the heater", in: app)
+        assertAppears(heater)
+        heater.tap()
+        assertAppears(app.buttons["detail.edit"])
+
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'From' AND label CONTAINS 'Northside Rentals'"))
+            .firstMatch.tap()
+        let score = element("person.score", in: app)
+        assertAppears(score)
+        XCTAssertTrue(score.label.contains("50%"), score.label)
+        XCTAssertTrue(score.label.contains("1 of 2 finished or missed commitments were fulfilled"), score.label)
+    }
+
+    @MainActor
+    func testFreePlanSaysWhatItHides() {
+        let app = launch(samples: true)
+        assertAppears(row("Fix the heater", in: app))
+        XCTAssertFalse(row("Refund the deposit", in: app).exists)
+        let hidden = element("ledger.hiddenItems", in: app)
+        if !hidden.exists { app.swipeUp() }
+        assertAppears(hidden)
+        app.buttons["See plans"].firstMatch.tap()
+        assertAppears(app.navigationBars["Plans"])
+    }
+
+    @MainActor
+    func testDeletingAllDataEmptiesTheLedger() {
+        let app = launch(samples: true)
+        assertAppears(row("Fix the heater", in: app))
+        app.tabBars.buttons["Settings"].tap()
+        // AI analysis comes with Pro, so its switches must not appear here.
+        assertAppears(element("settings.subscription", in: app))
+        XCTAssertFalse(element("settings.sendWithoutAsking", in: app).exists)
+
+        let delete = element("settings.delete", in: app)
+        for _ in 0..<6 where !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        app.alerts.buttons["Delete everything"].tap()
+        assertAppears(app.alerts["Everything is deleted"])
+        app.alerts.buttons["OK"].tap()
+        app.tabBars.buttons["Ledger"].tap()
+        assertAppears(element("ledger.empty.add", in: app))
     }
 
     @MainActor
     func testLinkToMissingItemExplainsItself() throws {
-        let app = launch(onboarded: true)
+        let app = launch()
         let link = try XCTUnwrap(URL(string: "seddly://commitment/00000000-0000-0000-0000-000000000000"))
         app.open(link)
-
         let alert = app.alerts["Can't open this link"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        assertAppears(alert)
         alert.buttons["OK"].tap()
         XCTAssertEqual(app.state, .runningForeground)
     }
