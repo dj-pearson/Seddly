@@ -1,6 +1,10 @@
 import Testing
 import Foundation
+#if canImport(SeddlyCore)
+@testable import SeddlyCore
+#else
 @testable import Seddly
+#endif
 
 @Suite("CommitmentTemplate Tests")
 struct CommitmentTemplateTests {

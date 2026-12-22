@@ -1,6 +1,6 @@
 import Foundation
 
-enum CommitmentCategory: String, Codable, CaseIterable, Identifiable {
+enum CommitmentCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     case housing
     case freelance
     case purchases

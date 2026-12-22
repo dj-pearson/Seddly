@@ -1,5 +1,9 @@
 import Testing
+#if canImport(SeddlyCore)
+@testable import SeddlyCore
+#else
 @testable import Seddly
+#endif
 
 @Suite("RuleFilterService Tests")
 struct RuleFilterServiceTests {

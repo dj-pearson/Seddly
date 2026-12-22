@@ -1,6 +1,7 @@
 import Foundation
 
-struct RuleFilterService {
+/// Scores how much a piece of text reads like a promise. Pure and on-device.
+enum RuleFilterService {
     private static let commitmentSignals = [
         "will", "guarantee", "promise", "by ", "no later than",
         "committed to", "scheduled for", "confirmed", "agreed",
@@ -13,6 +14,11 @@ struct RuleFilterService {
         "no guarantees", "can't promise", "not sure", "maybe",
         "we'll see", "depends on", "subject to"
     ]
+
+    static func isHedged(_ text: String) -> Bool {
+        let lowercased = text.lowercased()
+        return hedgingLanguage.contains { lowercased.contains($0) }
+    }
 
     static func score(text: String) -> Int {
         let lowercased = text.lowercased()

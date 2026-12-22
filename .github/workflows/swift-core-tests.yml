@@ -1,0 +1,32 @@
+name: Swift core tests
+
+# The parser, deadline rules, sync merge, contract types and entitlement rules
+# are Foundation-only, so they are compiled and tested on Linux on every push.
+# The iOS app itself is built by ci.yml on the Mac runner.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: swift test (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test SeddlyCore
+        run: swift test --parallel
+      - name: Syntax-check every Swift file
+        # Catches a broken file early even when the Mac runner is offline.
+        run: |
+          find Seddly SeddlyShareExtension SeddlyWidget SeddlyWatch SeddlyWatchComplication SeddlyTests SeddlyUITests \
+            -name '*.swift' -print0 \
+            | xargs -0 -n 1 swiftc -frontend -parse -swift-version 6 -enable-bare-slash-regex

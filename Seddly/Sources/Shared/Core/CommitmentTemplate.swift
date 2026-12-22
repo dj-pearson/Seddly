@@ -1,6 +1,6 @@
 import Foundation
 
-struct CommitmentTemplate: Identifiable {
+struct CommitmentTemplate: Identifiable, Sendable {
     let id = UUID()
     let name: String
     let icon: String
