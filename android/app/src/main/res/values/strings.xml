@@ -50,6 +50,8 @@
     <string name="notification_due_soon">Deadline coming up</string>
     <string name="notification_overdue">Deadline missed</string>
     <string name="notification_commitment_text">%1$s: %2$s</string>
+    <!-- Replaces the name and the promise while the app lock is on -->
+    <string name="notification_locked_text">Open Seddly to see the commitment.</string>
     <plurals name="notification_review_title">
         <item quantity="one">%1$d possible commitment to review</item>
         <item quantity="other">%1$d possible commitments to review</item>
@@ -123,6 +125,8 @@
 
     <!-- Ledger -->
     <string name="empty_ledger_title">No commitments yet</string>
+    <!-- Tablets: fills the space beside the list until a commitment is chosen -->
+    <string name="ledger_choose">Choose a commitment to see it here</string>
     <string name="ledger_no_matches">No commitments match your search or filter.</string>
     <string name="selection_close">Cancel selection</string>
     <string name="dismiss">Dismiss</string>
@@ -151,6 +155,8 @@
     <string name="paywall_unavailable">Plans could not be loaded from Google Play. Check that you are online and signed in to Google Play, then try again.</string>
     <string name="paywall_pending">Your payment is pending. Google Play will finish it, and your plan starts then.</string>
     <string name="paywall_completed">You are on %1$s. Thank you.</string>
+    <!-- %1$s is the plan name, such as Pro -->
+    <string name="paywall_scheduled">You will switch to %1$s at your next renewal. Your current plan stays until then.</string>
     <string name="paywall_failed">The purchase did not go through and you were not charged. Try again.</string>
     <string name="paywall_store_unavailable">Google Play is not available right now. Try again in a few minutes.</string>
     <string name="paywall_server_unavailable">Our server could not be reached, so no purchase was started. Check your connection and try again.</string>
@@ -519,7 +525,7 @@
     <!-- More settings -->
     <string name="settings_security">Security</string>
     <string name="settings_lock">App lock</string>
-    <string name="settings_lock_text">Asks for your fingerprint, face or screen lock 30 seconds after you leave Seddly. Also hides Seddly in recent apps and on the widget, and blocks screenshots of it.</string>
+    <string name="settings_lock_text">Asks for your fingerprint, face or screen lock 30 seconds after you leave Seddly. Also hides Seddly in recent apps, hides names and promises on the widget and in reminders, and blocks screenshots of it.</string>
     <string name="settings_lock_unavailable">Set up a screen lock on this phone first</string>
     <string name="settings_export_text">Save or share your commitments as CSV or JSON</string>
     <string name="settings_audit_text">What left this phone, and when</string>

@@ -126,6 +126,7 @@ private fun StatusMessage(state: PaywallUiState) {
             }
         )
         purchase == PurchaseState.Pending -> stringResource(R.string.paywall_pending)
+        purchase is PurchaseState.Scheduled -> stringResource(R.string.paywall_scheduled, tierName(purchase.tier))
         purchase is PurchaseState.Completed && purchase.tier != SubscriptionTier.FREE ->
             stringResource(R.string.paywall_completed, tierName(purchase.tier))
         state.restore == RestoreResult.FAILED -> stringResource(R.string.paywall_store_unavailable)

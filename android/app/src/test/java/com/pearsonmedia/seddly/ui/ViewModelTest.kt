@@ -2,6 +2,7 @@ package com.pearsonmedia.seddly.ui
 
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pearsonmedia.seddly.data.local.entity.CommitmentCategory
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
@@ -33,6 +34,8 @@ import com.pearsonmedia.seddly.ui.screens.ledger.LedgerViewModel
 import com.pearsonmedia.seddly.ui.screens.ledger.SortOption
 import com.pearsonmedia.seddly.ui.screens.manual.ManualEntryViewModel
 import com.pearsonmedia.seddly.ui.screens.people.PersonViewModel
+import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -45,8 +48,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class ViewModelTest {
@@ -318,5 +319,30 @@ class ViewModelTest {
         val state = capture(ApiResult.Success("x"), gone).uiState.first { !it.isReading }
         assertEquals(ServiceFailure.PHOTO_UNAVAILABLE, state.readFailure)
         assertNull(state.image)
+    }
+
+    @Test
+    fun `leaving right after Save keeps the commitment and its screenshot`() = runTimed {
+        val viewModel = capture(ApiResult.Success("Mike Landlord\nI will pay tomorrow."))
+        viewModel.uiState.first { !it.isReading }
+        val owner = ViewModelStore().apply { put("capture", viewModel) }
+        viewModel.save()
+        owner.clear()
+        val saved = storage.repository.observeAll().first { it.isNotEmpty() }.single()
+        kotlinx.coroutines.delay(300)
+        assertTrue(File(Uri.parse(saved.screenshotUri).path!!).exists())
+    }
+
+    @Test
+    fun `editing one field keeps what another device changed meanwhile`() = runTimed {
+        storage.repository.create(commitment(id = "a", summary = "Old").copy(notes = "Old", dollarAmount = 12.345))
+        val viewModel = EditCommitmentViewModel(storage.repository, detailId)
+        val form = checkNotNull(viewModel.form.first { it != null })
+        storage.repository.update("a") { it.copy(notes = "From the tablet", deadline = day(4)) }
+        viewModel.onFormChange(form.copy(summary = "New"))
+        viewModel.save()
+        viewModel.uiState.first { it.isDone }
+        val saved = checkNotNull(storage.repository.getById("a"))
+        assertEquals(listOf("New", "From the tablet", day(4), 12.345), saved.run { listOf(summary, notes, deadline, dollarAmount) })
     }
 }

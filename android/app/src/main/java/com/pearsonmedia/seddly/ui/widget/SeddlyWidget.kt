@@ -54,13 +54,16 @@ import kotlinx.coroutines.flow.first
 /** What the widget shows, worked out apart from how it is drawn. */
 data class WidgetState(val overdueCount: Int, val openCount: Int, val upcoming: List<WidgetRow>) {
     companion object {
-        /** [rows] come ordered by deadline, so the longest overdue is first. */
-        fun from(rows: List<WidgetRow>, now: Long = System.currentTimeMillis()) = WidgetState(
-            // Counted from the deadline, not the stored status, which may be a day behind.
-            overdueCount = rows.count { DeadlineRules.isOverdue(it.status, it.deadline, now) },
-            openCount = rows.size,
-            upcoming = rows
-        )
+        /** [all] come ordered by deadline, so the longest overdue is first. Snoozed ones are left out, as in the ledger. */
+        fun from(all: List<WidgetRow>, now: Long = System.currentTimeMillis()): WidgetState {
+            val rows = all.filter { it.snoozedUntil == null || it.snoozedUntil <= now }
+            return WidgetState(
+                // Counted from the deadline, not the stored status, which may be a day behind.
+                overdueCount = rows.count { DeadlineRules.isOverdue(it.status, it.deadline, now) },
+                openCount = rows.size,
+                upcoming = rows
+            )
+        }
     }
 }
 

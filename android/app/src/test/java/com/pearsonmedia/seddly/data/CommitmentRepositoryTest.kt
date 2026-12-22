@@ -3,6 +3,7 @@ package com.pearsonmedia.seddly.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.data.local.entity.EntityProfile
+import com.pearsonmedia.seddly.data.local.entity.SyncCursor
 import com.pearsonmedia.seddly.data.repository.SaveResult
 import com.pearsonmedia.seddly.domain.PersonSummary
 import com.pearsonmedia.seddly.domain.SubscriptionTier
@@ -11,7 +12,12 @@ import com.pearsonmedia.seddly.support.TestStorage
 import com.pearsonmedia.seddly.support.commitment
 import com.pearsonmedia.seddly.support.day
 import com.pearsonmedia.seddly.support.runTimed
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,7 +26,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class CommitmentRepositoryTest {
@@ -152,5 +157,25 @@ class CommitmentRepositoryTest {
         assertEquals("Acme Plumbing", repository.getById("b")?.entityName)
         assertEquals(listOf("Acme Plumbing", "Zed Rentals"), storage.database.entityDao().getAll().map(EntityProfile::name))
         assertFalse(merging.merge(first.id, second.id))
+    }
+
+    @Test
+    fun `a deletion waits for the server while this phone syncs`() = runTimed {
+        storage.database.syncCursorDao().put(SyncCursor("commitments", "user", 0))
+        repository.create(commitment(id = "sent"))
+        // The server may have stored it even if its answer never arrived.
+        repository.delete("sent")
+        repository.purgeTombstones(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(2))
+        assertNotNull(dao.getForSync("sent"))
+    }
+
+    @Test
+    fun `leaving the screen does not cut a save in half`() = runTimed {
+        coroutineScope {
+            val job = launch(Dispatchers.Unconfined) { repository.create(commitment(id = "a", deadline = day(3))) }
+            job.cancelAndJoin()
+        }
+        assertNotNull(dao.getById("a"))
+        assertNotNull(storage.reminders.scheduled["a"])
     }
 }

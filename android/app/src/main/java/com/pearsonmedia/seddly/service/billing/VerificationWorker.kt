@@ -17,7 +17,7 @@ import java.time.Duration
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Tells the server about a purchase it could not be told about earlier. */
+/** Tells the server, and Google Play, about a purchase they could not be told about earlier. */
 @HiltWorker
 class VerificationWorker @AssistedInject constructor(
     @Assisted appContext: Context,
@@ -28,7 +28,8 @@ class VerificationWorker @AssistedInject constructor(
         if (!billing.refresh()) return Result.retry()
         billing.verify()
         val state = billing.verification.value
-        return if (state is VerificationState.Failed && state.reason.retriesAutomatically) Result.retry() else Result.success()
+        val isUnverified = state is VerificationState.Failed && state.reason.retriesAutomatically
+        return if (isUnverified || !billing.isAcknowledged) Result.retry() else Result.success()
     }
 }
 

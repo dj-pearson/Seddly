@@ -18,6 +18,7 @@ import com.pearsonmedia.seddly.domain.TierProvider
 import com.pearsonmedia.seddly.service.auth.AuthService
 import com.pearsonmedia.seddly.service.auth.SecureStore
 import com.pearsonmedia.seddly.service.auth.Session
+import com.pearsonmedia.seddly.service.billing.BillingFailure
 import com.pearsonmedia.seddly.service.billing.BillingGateway
 import com.pearsonmedia.seddly.service.billing.BillingOutcome
 import com.pearsonmedia.seddly.service.billing.OwnedPurchase
@@ -105,12 +106,16 @@ class FakeGateway(
     override val updates = MutableSharedFlow<BillingOutcome<List<OwnedPurchase>>>(extraBufferCapacity = 8)
     val launches = mutableListOf<Launch>()
     val acknowledged = CopyOnWriteArrayList<String>()
+    var isReachable = true
+    var acceptsAcknowledgement = true
 
     override suspend fun offers() = plans
-    override suspend fun purchases() = BillingOutcome.Success(owned)
+    override suspend fun purchases() =
+        if (isReachable) BillingOutcome.Success(owned) else BillingOutcome.Failure(BillingFailure.UNAVAILABLE)
+
     override suspend fun acknowledge(token: String): Boolean {
         acknowledged += token
-        return true
+        return acceptsAcknowledgement
     }
 
     override suspend fun launch(activity: Activity, offer: PlanOffer, accountId: String, replacing: Replacement?): BillingOutcome<Unit> {

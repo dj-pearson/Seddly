@@ -64,14 +64,17 @@ data class CommitmentFormState(
     /** Null when empty. Check [isAmountValid] first: null must never hide a typing error. */
     val dollarAmount: Double? get() = if (amount.isBlank()) null else MoneyParser.parse(amount)?.toDouble()
 
-    /** Writes the form into an existing commitment and leaves everything else as it is. */
-    fun applyTo(commitment: CommitmentEntity): CommitmentEntity = commitment.copy(
-        entityName = entityName.trim(),
-        summary = summary.trim(),
-        category = category.value,
-        deadline = deadline,
-        dollarAmount = dollarAmount,
-        notes = notes.trim().ifEmpty { null }
+    /**
+     * Writes what was changed since [original] into a commitment. Everything
+     * else stays, because a sync may have updated it while the form was open.
+     */
+    fun applyTo(commitment: CommitmentEntity, original: CommitmentFormState): CommitmentEntity = commitment.copy(
+        entityName = if (entityName == original.entityName) commitment.entityName else entityName.trim(),
+        summary = if (summary == original.summary) commitment.summary else summary.trim(),
+        category = if (category == original.category) commitment.category else category.value,
+        deadline = if (deadline == original.deadline) commitment.deadline else deadline,
+        dollarAmount = if (amount == original.amount) commitment.dollarAmount else dollarAmount,
+        notes = if (notes == original.notes) commitment.notes else notes.trim().ifEmpty { null }
     )
 
     companion object {

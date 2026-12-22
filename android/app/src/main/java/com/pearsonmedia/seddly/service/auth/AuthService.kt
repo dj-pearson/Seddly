@@ -87,23 +87,41 @@ class AuthService @Inject constructor(
     /**
      * Sends a request as the current user. A 401 refreshes the token once and
      * retries; every other failure is returned as it is.
+     *
+     * With [userId], only as that user: when someone else signs in meanwhile,
+     * nothing more is sent, and an answer that still arrives is not handed on.
      */
-    suspend fun authorized(send: suspend (token: String) -> ApiResult<ApiResponse>): ApiResult<ApiResponse> {
-        val token = when (val result = accessToken()) {
+    suspend fun authorized(
+        userId: String? = null,
+        send: suspend (token: String) -> ApiResult<ApiResponse>
+    ): ApiResult<ApiResponse> {
+        val result = authorizedAs(userId, send)
+        return if (isStill(userId)) result else ApiResult.Failure(ServiceFailure.SIGNED_OUT)
+    }
+
+    /** Whether [userId] is still the one signed in. True without one. */
+    fun isStill(userId: String?): Boolean = userId == null || _session.value?.userId == userId
+
+    private suspend fun authorizedAs(
+        userId: String?,
+        send: suspend (token: String) -> ApiResult<ApiResponse>
+    ): ApiResult<ApiResponse> {
+        val token = when (val result = accessToken(userId)) {
             is ApiResult.Success -> result.value
             is ApiResult.Failure -> return result
         }
         val first = send(token)
         if (first !is ApiResult.Failure || first.reason != ServiceFailure.SIGNED_OUT) return first
-        return when (val refreshed = accessToken(rejected = token)) {
+        return when (val refreshed = accessToken(userId, rejected = token)) {
             is ApiResult.Success -> send(refreshed.value)
             is ApiResult.Failure -> refreshed
         }
     }
 
-    private suspend fun accessToken(rejected: String? = null): ApiResult<String> = mutex.withLock {
+    private suspend fun accessToken(userId: String?, rejected: String? = null): ApiResult<String> = mutex.withLock {
         if (!client.isConfigured) return ApiResult.Failure(ServiceFailure.NOT_CONFIGURED)
         val current = loadLocked() ?: return ApiResult.Failure(ServiceFailure.SIGNED_OUT)
+        if (!isStill(userId)) return ApiResult.Failure(ServiceFailure.SIGNED_OUT)
         // Another caller may have refreshed while this one waited for the lock.
         val stillValid = current.expiresAt - System.currentTimeMillis() > REFRESH_BUFFER_MS
         if (stillValid && current.accessToken != rejected) return ApiResult.Success(current.accessToken)
@@ -112,9 +130,7 @@ class AuthService @Inject constructor(
         val response = client.send(
             "POST", "auth/v1/token", token = null, body = body, query = listOf("grant_type" to "refresh_token")
         )
-        if (response is ApiResult.Failure &&
-            (response.reason == ServiceFailure.SIGNED_OUT || response.reason == ServiceFailure.INVALID_REQUEST)
-        ) {
+        if (response is ApiResult.Failure && (response.status == 400 || response.status == 401)) {
             clearLocked()
             return ApiResult.Failure(ServiceFailure.SIGNED_OUT)
         }

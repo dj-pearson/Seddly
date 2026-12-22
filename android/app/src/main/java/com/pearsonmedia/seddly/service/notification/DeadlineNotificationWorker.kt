@@ -27,12 +27,13 @@ class DeadlineNotificationWorker @AssistedInject constructor(
         repository.refreshOverdue()
         val commitment = repository.getById(id) ?: return Result.success()
         val deadline = commitment.deadline ?: return Result.success()
-        if (!DeadlineRules.isOpen(commitment.status) || !settings.current().remindersEnabled) return Result.success()
+        val current = settings.current()
+        if (!DeadlineRules.isOpen(commitment.status) || !current.remindersEnabled) return Result.success()
 
         val isPast = DeadlineRules.isPast(deadline)
         when (type) {
-            ReminderType.APPROACHING -> if (!isPast) notifications.showDeadlineReminder(commitment)
-            ReminderType.OVERDUE -> if (isPast) notifications.showOverdue(commitment)
+            ReminderType.APPROACHING -> if (!isPast) notifications.showDeadlineReminder(commitment, current.appLockEnabled)
+            ReminderType.OVERDUE -> if (isPast) notifications.showOverdue(commitment, current.appLockEnabled)
         }
         return Result.success()
     }

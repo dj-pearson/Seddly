@@ -10,6 +10,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,6 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +50,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -59,6 +63,7 @@ import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.service.HapticsService
 import com.pearsonmedia.seddly.ui.AppViewModel
 import com.pearsonmedia.seddly.ui.UserMessage
+import com.pearsonmedia.seddly.ui.components.EmptyState
 import com.pearsonmedia.seddly.ui.components.Rule
 import com.pearsonmedia.seddly.ui.screens.audit.AuditLogScreen
 import com.pearsonmedia.seddly.ui.screens.capture.CaptureReviewScreen
@@ -82,6 +87,7 @@ import kotlinx.coroutines.flow.collectLatest
 
 private object Routes {
     const val LEDGER = "ledger"
+    const val NOTHING_OPEN = "nothing_open"
     const val PEOPLE = "people"
     const val SETTINGS = "settings"
     const val DETAIL = "commitment/{${CommitmentDetailViewModel.ARG_ID}}"
@@ -111,12 +117,16 @@ internal enum class Tab(val route: String, @param:StringRes val label: Int, val 
 
 private const val FADE_MS = 180
 
+/** How much of a wide window the list takes beside an open commitment. */
+private const val LIST_SHARE = 0.44f
+
 @Composable
 fun SeddlyNavHost(launchTarget: LaunchTarget?, onLaunchTargetHandled: () -> Unit, viewModel: AppViewModel) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val openPaywall = { nav.open(Routes.PAYWALL) }
-    val back: () -> Unit = { nav.popBackStack() }
+    // Only the screen in front may close, so a second tap while it fades out does nothing.
+    val leave: (NavBackStackEntry) -> Unit = { if (nav.currentBackStackEntry?.id == it.id) nav.popBackStack() }
     val showPrompt by viewModel.showReminderPrompt.collectAsStateWithLifecycle()
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { nav.navigate(Routes.image(it)) }
@@ -141,9 +151,11 @@ fun SeddlyNavHost(launchTarget: LaunchTarget?, onLaunchTargetHandled: () -> Unit
 
     if (showPrompt) ReminderPrompt(viewModel::onReminderPromptAnswered)
 
-    val entry by nav.currentBackStackEntryAsState()
-    val tab = Tab.entries.find { it.route == entry?.destination?.route }
-    val isWide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
+    val top by nav.currentBackStackEntryAsState()
+    val tab = Tab.entries.find { it.route == top?.destination?.route }
+    val width = LocalWindowInfo.current.containerDpSize.width
+    val isWide = width >= 600.dp
+    val hasDetailPane = width >= 840.dp
     Row {
         if (tab != null && isWide) SideTabs(tab, nav::openTab)
         Scaffold(
@@ -167,13 +179,35 @@ fun SeddlyNavHost(launchTarget: LaunchTarget?, onLaunchTargetHandled: () -> Unit
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             ) {
                 composable(Routes.LEDGER) {
-                    LedgerScreen(
-                        onCommitmentClick = { nav.navigate(Routes.detail(it)) },
-                        onAddManualClick = { nav.open(Routes.MANUAL) },
-                        onImportClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        onReviewClick = { nav.open(Routes.REVIEW) },
-                        onSeePlans = openPaywall
-                    )
+                    val pane = rememberNavController()
+                    val open by pane.currentBackStackEntryAsState()
+                    Row {
+                        Box(Modifier.weight(LIST_SHARE)) {
+                            LedgerScreen(
+                                onCommitmentClick = {
+                                    if (hasDetailPane) pane.navigate(Routes.detail(it)) { popUpTo(Routes.NOTHING_OPEN) }
+                                    else nav.navigate(Routes.detail(it))
+                                },
+                                onAddManualClick = { nav.open(Routes.MANUAL) },
+                                onImportClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                onReviewClick = { nav.open(Routes.REVIEW) },
+                                onSeePlans = openPaywall,
+                                openId = if (hasDetailPane) open?.arguments?.getString(CommitmentDetailViewModel.ARG_ID) else null
+                            )
+                        }
+                        if (hasDetailPane) {
+                            VerticalDivider(color = SeddlyTheme.colors.rule)
+                            Box(Modifier.weight(1f - LIST_SHARE)) {
+                                // Editing takes the whole window, so choosing another row cannot drop what was typed.
+                                DetailPane(
+                                    pane,
+                                    onEdit = { nav.open("${Routes.detail(it)}/edit") },
+                                    onOpenPerson = { nav.navigate(Routes.person(it)) },
+                                    onSeePlans = openPaywall
+                                )
+                            }
+                        }
+                    }
                 }
                 composable(Routes.PEOPLE) { PeopleScreen(onOpen = { nav.navigate(Routes.person(it)) }) }
                 composable(Routes.SETTINGS) {
@@ -183,38 +217,38 @@ fun SeddlyNavHost(launchTarget: LaunchTarget?, onLaunchTargetHandled: () -> Unit
                         onExport = { nav.open(Routes.EXPORT) }
                     )
                 }
-                composable(Routes.DETAIL) {
+                composable(Routes.DETAIL) { entry ->
                     CommitmentDetailScreen(
-                        onBack = back,
+                        onBack = { leave(entry) },
                         onEdit = { nav.open("${Routes.detail(it)}/edit") },
                         onOpenPerson = { nav.navigate(Routes.person(it)) },
                         onSeePlans = openPaywall
                     )
                 }
-                composable(Routes.EDIT) {
+                composable(Routes.EDIT) { entry ->
                     EditCommitmentScreen(onClose = { deadlineChanged ->
-                        back()
+                        leave(entry)
                         if (deadlineChanged) viewModel.onDeadlineSaved()
                     })
                 }
-                composable(Routes.PERSON) {
+                composable(Routes.PERSON) { entry ->
                     PersonScreen(
-                        onBack = back,
+                        onBack = { leave(entry) },
                         onOpenCommitment = { nav.navigate(Routes.detail(it)) },
                         onDispute = { nav.open("${Routes.person(it)}/dispute") },
                         onLetter = { nav.open("${Routes.person(it)}/letter") },
                         onSeePlans = openPaywall
                     )
                 }
-                composable(Routes.DISPUTE) { DisputeSummaryScreen(onBack = back, onSeePlans = openPaywall) }
-                composable(Routes.LETTER) { LetterScreen(onBack = back, onSeePlans = openPaywall) }
-                composable(Routes.AUDIT) { AuditLogScreen(onBack = back) }
-                composable(Routes.EXPORT) { ExportScreen(onBack = back) }
-                composable(Routes.MANUAL) {
+                composable(Routes.DISPUTE) { entry -> DisputeSummaryScreen(onBack = { leave(entry) }, onSeePlans = openPaywall) }
+                composable(Routes.LETTER) { entry -> LetterScreen(onBack = { leave(entry) }, onSeePlans = openPaywall) }
+                composable(Routes.AUDIT) { entry -> AuditLogScreen(onBack = { leave(entry) }) }
+                composable(Routes.EXPORT) { entry -> ExportScreen(onBack = { leave(entry) }) }
+                composable(Routes.MANUAL) { entry ->
                     ManualEntryScreen(
-                        onBack = back,
+                        onBack = { leave(entry) },
                         onSaved = { hasDeadline ->
-                            back()
+                            leave(entry)
                             if (hasDeadline) viewModel.onDeadlineSaved()
                         },
                         onSeePlans = openPaywall
@@ -228,26 +262,47 @@ fun SeddlyNavHost(launchTarget: LaunchTarget?, onLaunchTargetHandled: () -> Unit
                             nullable = true
                         }
                     }
-                ) {
+                ) { entry ->
                     CaptureReviewScreen(
-                        onClose = back,
+                        onClose = { leave(entry) },
                         onSaved = { hasDeadline ->
-                            back()
+                            leave(entry)
                             if (hasDeadline) viewModel.onDeadlineSaved()
                         },
                         onSeePlans = openPaywall
                     )
                 }
-                composable(Routes.REVIEW) {
+                composable(Routes.REVIEW) { entry ->
                     ReviewQueueScreen(
-                        onBack = back,
+                        onBack = { leave(entry) },
                         onReviewScreenshot = { nav.navigate(Routes.queueItem(it)) },
                         onOpenCommitment = { nav.navigate(Routes.detail(it)) },
                         onSeePlans = openPaywall
                     )
                 }
-                composable(Routes.PAYWALL) { PaywallScreen(onClose = back) }
+                composable(Routes.PAYWALL) { entry -> PaywallScreen(onClose = { leave(entry) }) }
             }
+        }
+    }
+}
+
+/** The commitment chosen in the list beside it. */
+@Composable
+private fun DetailPane(pane: NavHostController, onEdit: (String) -> Unit, onOpenPerson: (String) -> Unit, onSeePlans: () -> Unit) {
+    NavHost(
+        navController = pane,
+        startDestination = Routes.NOTHING_OPEN,
+        enterTransition = { fadeIn(tween(FADE_MS)) },
+        exitTransition = { fadeOut(tween(FADE_MS)) }
+    ) {
+        composable(Routes.NOTHING_OPEN) { EmptyState(stringResource(R.string.ledger_choose), null) }
+        composable(Routes.DETAIL) {
+            CommitmentDetailScreen(
+                onBack = { pane.popBackStack(Routes.NOTHING_OPEN, inclusive = false) },
+                onEdit = onEdit,
+                onOpenPerson = onOpenPerson,
+                onSeePlans = onSeePlans
+            )
         }
     }
 }

@@ -39,7 +39,8 @@ class CaptureStore @Inject constructor(@ApplicationContext private val context: 
         } catch (_: IOException) {
             target.delete()
             ApiResult.Failure(ServiceFailure.PHOTO_UNAVAILABLE)
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
+            // The other app answers here, and whatever it throws arrives as it is.
             target.delete()
             ApiResult.Failure(ServiceFailure.PHOTO_UNAVAILABLE)
         }

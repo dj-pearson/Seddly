@@ -9,7 +9,9 @@ import com.pearsonmedia.seddly.domain.DeadlineRules
 import com.pearsonmedia.seddly.domain.EntityMatcher
 import com.pearsonmedia.seddly.domain.SubscriptionTier
 import com.pearsonmedia.seddly.domain.TierProvider
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,7 +59,9 @@ class CommitmentRepository @Inject constructor(
     suspend fun create(commitment: CommitmentEntity): SaveResult = create(listOf(commitment))
 
     /** Saves all or none. Items flagged for review do not count towards the free limit yet. */
-    suspend fun create(commitments: List<CommitmentEntity>): SaveResult {
+    suspend fun create(commitments: List<CommitmentEntity>): SaveResult = whole { insertAll(commitments) }
+
+    private suspend fun insertAll(commitments: List<CommitmentEntity>): SaveResult {
         val limit = tierProvider.load().maxActiveCommitments
         val saved = database.withTransaction {
             val adding = commitments.count { !it.needsReview }
@@ -76,7 +80,9 @@ class CommitmentRepository @Inject constructor(
     }
 
     /** Applies [change] to the row as it is now, so a stale screen cannot overwrite newer fields. */
-    suspend fun update(id: String, change: (CommitmentEntity) -> CommitmentEntity): Boolean {
+    suspend fun update(id: String, change: (CommitmentEntity) -> CommitmentEntity): Boolean = whole { change(id, change) }
+
+    private suspend fun change(id: String, change: (CommitmentEntity) -> CommitmentEntity): Boolean {
         val updated = database.withTransaction {
             val current = dao.getById(id) ?: return@withTransaction null
             val changed = change(current)
@@ -131,7 +137,7 @@ class CommitmentRepository @Inject constructor(
         return SaveResult.Saved(listOf(id))
     }
 
-    suspend fun delete(id: String) {
+    suspend fun delete(id: String) = whole {
         val deleted = database.withTransaction {
             val current = dao.getById(id) ?: return@withTransaction false
             val now = nextVersion(current.updatedAt)
@@ -139,17 +145,20 @@ class CommitmentRepository @Inject constructor(
             dao.update(current.copy(deletedAt = now, updatedAt = now, needsSync = true, needsReview = false))
             true
         }
-        if (!deleted) return
-        reminders.cancel(id)
-        sync.requestSync()
+        if (deleted) {
+            reminders.cancel(id)
+            sync.requestSync()
+        }
     }
 
     /** Undoes a recent delete. False once the deletion has reached the server. */
-    suspend fun restore(id: String): Boolean {
-        if (dao.restore(id, System.currentTimeMillis()) == 0) return false
-        dao.getById(id)?.let { reminders.reconcile(it) }
-        sync.requestSync()
-        return true
+    suspend fun restore(id: String): Boolean = whole {
+        val isRestored = dao.restore(id, System.currentTimeMillis()) > 0
+        if (isRestored) {
+            dao.getById(id)?.let { reminders.reconcile(it) }
+            sync.requestSync()
+        }
+        isRestored
     }
 
     suspend fun refreshOverdue(): Int = dao.markOverdue(DeadlineRules.overdueCutoff())
@@ -157,8 +166,10 @@ class CommitmentRepository @Inject constructor(
     suspend fun purgeTombstones(now: Long = System.currentTimeMillis()) {
         val day = now - TimeUnit.DAYS.toMillis(1)
         val month = now - TimeUnit.DAYS.toMillis(30)
-        dao.purgeTombstones(day, month)
-        entityDao.purgeTombstones(day, month)
+        // For someone who syncs, "never sent" may only mean that the answer got lost.
+        val neverSent = if (database.syncCursorDao().lastUserId() == null) day else month
+        dao.purgeTombstones(neverSent, month)
+        entityDao.purgeTombstones(neverSent, month)
     }
 
     /** Name of the matching profile, creating it when there is none. */
@@ -169,6 +180,9 @@ class CommitmentRepository @Inject constructor(
         entityDao.insert(EntityProfile(name = trimmed))
         return trimmed
     }
+
+    /** A write that has begun finishes with its reminders, even if the screen that asked for it closes. */
+    private suspend fun <T> whole(write: suspend () -> T): T = withContext(NonCancellable) { write() }
 
     private fun isActive(status: String) =
         status != CommitmentStatus.FULFILLED.value && status != CommitmentStatus.DISMISSED.value

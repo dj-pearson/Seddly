@@ -132,7 +132,7 @@ class ContractTest {
             backend.on("GET /x") {
                 FakeBackend.json(error["body"].toString(), status).apply { retryAfter?.let { setHeader("Retry-After", it) } }
             }
-            assertEquals(ApiResult.Failure(expected.getValue(status), retryAfter?.toLong()), backend.client.send("GET", "x", "token"))
+            assertEquals(ApiResult.Failure(expected.getValue(status), retryAfter?.toLong(), status = status), backend.client.send("GET", "x", "token"))
         }
     }
 

@@ -70,13 +70,14 @@ class EditCommitmentViewModel @Inject constructor(
 
     fun save() {
         val current = form.value ?: return
+        val before = original.value ?: return
         if (!current.isValid) return _uiState.update { it.copy(showMissing = true) }
         if (_uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
-            if (hasChanges) repository.update(id, current::applyTo)
+            if (hasChanges) repository.update(id) { current.applyTo(it, before) }
             _uiState.update {
-                it.copy(isSaving = false, isDone = true, isDeadlineNew = current.deadline != null && current.deadline != original.value?.deadline)
+                it.copy(isSaving = false, isDone = true, isDeadlineNew = current.deadline != null && current.deadline != before.deadline)
             }
         }
     }

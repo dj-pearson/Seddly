@@ -58,4 +58,16 @@ class WidgetTest {
     fun `shows nothing while the app lock is on`() = render(null) {
         onNode(hasText(context.getString(com.pearsonmedia.seddly.R.string.widget_locked))).assertExists()
     }
+
+    @Test
+    fun `leaves out what is snoozed, as the ledger does`() = runTimed {
+        storage.repository.create(commitment(id = "a", deadline = day(-1)))
+        storage.repository.create(commitment(id = "b", deadline = day(-1)))
+        val until = System.currentTimeMillis() + 60_000
+        storage.repository.snooze("a", until)
+        val rows = storage.database.commitmentDao().observeOpenForWidget().first()
+        assertEquals(listOf("b"), WidgetState.from(rows).upcoming.map { it.id })
+        assertEquals(1, WidgetState.from(rows).overdueCount)
+        assertEquals(2, WidgetState.from(rows, now = until + 1).openCount)
+    }
 }

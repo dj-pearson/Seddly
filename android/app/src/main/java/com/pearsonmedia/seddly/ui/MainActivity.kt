@@ -26,7 +26,6 @@ import com.pearsonmedia.seddly.ui.screens.lock.LockScreen
 import com.pearsonmedia.seddly.ui.screens.onboarding.OnboardingScreen
 import com.pearsonmedia.seddly.ui.theme.SeddlyTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 
 /** A FragmentActivity because the system's unlock prompt needs one. */
@@ -36,9 +35,6 @@ class MainActivity : FragmentActivity() {
     lateinit var appLock: AppLock
 
     private val viewModel: AppViewModel by viewModels()
-
-    /** Set by an intent and cleared once the app has gone there. */
-    private val pendingTarget = MutableStateFlow<LaunchTarget?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -50,10 +46,10 @@ class MainActivity : FragmentActivity() {
         // A recreated activity, or one reopened from Recents, still holds its
         // old intent and must not repeat it.
         val isReplay = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (!isReplay) pendingTarget.value = LaunchTarget.from(intent, packageName)
+        if (isReplay) forgetIntent() else open(intent)
 
         setContent {
-            val target by pendingTarget.collectAsStateWithLifecycle()
+            val target by viewModel.launchTarget.collectAsStateWithLifecycle()
             val gate by viewModel.gate.collectAsStateWithLifecycle()
             val isPrivate by viewModel.isLockEnabled.collectAsStateWithLifecycle()
             // Blanks the picture in Recents and blocks screenshots. Dialogs inherit it.
@@ -75,7 +71,7 @@ class MainActivity : FragmentActivity() {
                         }
                         // Removed while locked, not covered, so that no dialog stays on top.
                         Gate.OPEN -> states.SaveableStateProvider("app") {
-                            SeddlyNavHost(launchTarget = target, onLaunchTargetHandled = { pendingTarget.value = null }, viewModel = viewModel)
+                            SeddlyNavHost(launchTarget = target, onLaunchTargetHandled = viewModel::onTargetHandled, viewModel = viewModel)
                         }
                     }
                 }
@@ -95,7 +91,22 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        LaunchTarget.from(intent, packageName)?.let { pendingTarget.value = it }
+        open(intent)
+    }
+
+    private fun open(intent: Intent) {
+        LaunchTarget.from(intent, packageName)?.let(viewModel::openTarget)
+        forgetIntent()
+    }
+
+    /**
+     * The navigation library follows certain extras in the activity's intent to
+     * any screen, with any arguments. It must not see them: any app can send
+     * them, and only [LaunchTarget] knows what is allowed.
+     */
+    private fun forgetIntent() {
+        val bare = Intent(intent.action).setComponent(componentName)
+        intent.categories?.forEach(bare::addCategory)
+        intent = bare
     }
 }

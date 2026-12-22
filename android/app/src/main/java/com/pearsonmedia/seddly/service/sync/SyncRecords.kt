@@ -13,6 +13,11 @@ import kotlinx.serialization.Serializable
 /** Anything the server puts its own time on. */
 interface ServerStamped {
     val serverUpdatedAt: Long
+
+    /** Throws IllegalArgumentException when a date cannot be read. */
+    fun checkDates() {
+        serverUpdatedAt
+    }
 }
 
 /** One entry of `/rest/v1/purged_ids`. */
@@ -61,6 +66,11 @@ data class CommitmentRecord(
     @SerialName("deleted_at") override val deletedAt: String?,
     @SerialName("updated_at") override val updatedAt: String? = null
 ) : SyncRecord {
+
+    override fun checkDates() {
+        super.checkDates()
+        listOfNotNull(createdAt, deadline, screenshotDate).forEach(WireDate::parse)
+    }
 
     fun toEntity(): CommitmentEntity = applyTo(
         CommitmentEntity(id = id, entityName = entityName, summary = summary, createdAt = WireDate.parse(createdAt))
@@ -123,6 +133,11 @@ data class EntityRecord(
     @SerialName("deleted_at") override val deletedAt: String?,
     @SerialName("updated_at") override val updatedAt: String? = null
 ) : SyncRecord {
+    override fun checkDates() {
+        super.checkDates()
+        WireDate.parse(createdAt)
+    }
+
     fun toEntity() = EntityProfile(
         id = id,
         name = name,

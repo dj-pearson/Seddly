@@ -148,7 +148,7 @@ fun CommitmentRow(
                 )
                 .semantics {
                     customActions = actions
-                    if (isSelectionMode) selected = isSelected
+                    if (isSelectionMode || isSelected) selected = isSelected
                 }
                 .padding(horizontal = 20.dp)
         ) {

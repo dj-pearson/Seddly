@@ -41,6 +41,9 @@ sealed interface PurchaseState {
 
     /** The payment method needs more time. Google Play finishes it later. */
     data object Pending : PurchaseState
+
+    /** Accepted by Google Play, but the running plan stays until its next renewal. */
+    data class Scheduled(val tier: SubscriptionTier) : PurchaseState
     data class Completed(val tier: SubscriptionTier) : PurchaseState
     data class Failed(val reason: BillingFailure) : PurchaseState
 }
@@ -96,6 +99,13 @@ class BillingService @Inject constructor(
     private var loaded = false
     private var owned: List<OwnedPurchase> = emptyList()
     private var verified: VerifiedPurchase? = null
+
+    /** The lower plan the user is moving to, which starts only when the current one renews. */
+    private var plannedTier: SubscriptionTier? = null
+
+    /** False while Google Play still has to be told that a purchase arrived. It refunds one after three days without. */
+    var isAcknowledged = true
+        private set
 
     private val _currentTier = MutableStateFlow(SubscriptionTier.FREE)
     override val currentTier: StateFlow<SubscriptionTier> = _currentTier.asStateFlow()
@@ -160,12 +170,17 @@ class BillingService @Inject constructor(
                 return
             }
         }
-        // Fresh, so an upgrade replaces the plan that is really running.
-        refresh()
+        // Fresh, so an upgrade replaces the plan that is really running. Without
+        // an answer it could start a second subscription beside the first.
+        if (!refresh()) {
+            _purchaseState.value = PurchaseState.Failed(BillingFailure.UNAVAILABLE)
+            return
+        }
         val current = owned.filter { it.isPurchased }.maxByOrNull { it.tier }
         val replacement = current?.takeIf { offer.productId !in it.productIds }?.let {
             Replacement(oldToken = it.token, immediate = offer.tier >= it.tier)
         }
+        plannedTier = offer.tier.takeIf { replacement?.immediate == false }
         val outcome = gateway.launch(activity, offer, session.userId, replacement)
         if (outcome is BillingOutcome.Failure) {
             _purchaseState.value =
@@ -201,7 +216,7 @@ class BillingService @Inject constructor(
         }
         val known = mutex.withLock { loadLocked(); verified }
         if (!force && known != null && known.token == best.token && known.userId == session.userId &&
-            System.currentTimeMillis() - known.at < REVERIFY_AFTER_MS
+            System.currentTimeMillis() - known.at < known.validFor(best.tier)
         ) {
             _verification.value = VerificationState.Verified(_currentTier.value)
             return
@@ -213,7 +228,7 @@ class BillingService @Inject constructor(
             put("product_id", productId)
             put("purchase_token", best.token)
         }.toString()
-        val response = auth.authorized { client.send("POST", "functions/v1/verify-purchase", it, body) }
+        val response = auth.authorized(session.userId) { client.send("POST", "functions/v1/verify-purchase", it, body) }
         val tier = when (response) {
             is ApiResult.Failure -> response
             is ApiResult.Success -> SupabaseClient.decode(response.value) { decodeFromString<VerifyResponse>(it).effectiveTier }
@@ -222,8 +237,7 @@ class BillingService @Inject constructor(
             is ApiResult.Failure -> verificationFailed(tier.reason)
             is ApiResult.Success -> {
                 mutex.withLock {
-                    val userId = auth.session.value?.userId ?: session.userId
-                    verified = VerifiedPurchase(best.token, userId, tier.value.value, System.currentTimeMillis()).also {
+                    verified = VerifiedPurchase(best.token, session.userId, tier.value.value, System.currentTimeMillis()).also {
                         persist(KEY_VERIFIED, SupabaseClient.json.encodeToString(it))
                     }
                     publishLocked()
@@ -241,10 +255,12 @@ class BillingService @Inject constructor(
     private suspend fun onPurchased(purchases: List<OwnedPurchase>) {
         // The update holds only the new purchase, so read the full list back.
         if (!refresh()) accept(owned.filterNot { old -> purchases.any { it.token == old.token } } + purchases)
-        _purchaseState.value = if (purchases.isNotEmpty() && purchases.none { it.isPurchased }) {
-            PurchaseState.Pending
-        } else {
-            PurchaseState.Completed(load())
+        val planned = plannedTier
+        plannedTier = null
+        _purchaseState.value = when {
+            purchases.isNotEmpty() && purchases.none { it.isPurchased } -> PurchaseState.Pending
+            planned != null && load() > planned -> PurchaseState.Scheduled(planned)
+            else -> PurchaseState.Completed(load())
         }
     }
 
@@ -255,9 +271,8 @@ class BillingService @Inject constructor(
             _activeProductId.value = purchases.filter { it.isPurchased }.maxByOrNull { it.tier }?.productId
             publishLocked()
         }
-        // Google refunds a purchase that stays unacknowledged for three days.
-        // A failure here is retried by the next refresh.
-        purchases.filter { it.isPurchased && !it.isAcknowledged }.forEach { gateway.acknowledge(it.token) }
+        isAcknowledged = purchases.filter { it.isPurchased && !it.isAcknowledged }.map { gateway.acknowledge(it.token) }.all { it }
+        if (!isAcknowledged) retry.schedule()
         scope.launch { verify() }
     }
 
@@ -288,15 +303,22 @@ class BillingService @Inject constructor(
     suspend fun reset() {
         mutex.withLock {
             verified = null
+            owned = emptyList()
+            _activeProductId.value = null
             loaded = true
             _currentTier.value = SubscriptionTier.FREE
         }
         refresh()
     }
 
+    /** A lower plan than Google Play reports may be a payment that was fixed since, so it is asked about again soon. */
+    private fun VerifiedPurchase.validFor(played: SubscriptionTier): Long =
+        if ((SubscriptionTier.fromValue(tier) ?: SubscriptionTier.FREE) < played) RECHECK_LOWERED_MS else REVERIFY_AFTER_MS
+
     private companion object {
         const val KEY_TIER = "subscription_tier"
         const val KEY_VERIFIED = "verified_purchase"
         val REVERIFY_AFTER_MS = TimeUnit.DAYS.toMillis(1)
+        val RECHECK_LOWERED_MS = TimeUnit.MINUTES.toMillis(10)
     }
 }

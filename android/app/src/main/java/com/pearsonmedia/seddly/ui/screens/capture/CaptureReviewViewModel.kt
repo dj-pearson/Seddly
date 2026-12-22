@@ -22,11 +22,13 @@ import com.pearsonmedia.seddly.service.ocr.TextReader
 import com.pearsonmedia.seddly.ui.components.CommitmentFormState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.RoundingMode
 import javax.inject.Inject
@@ -191,24 +193,27 @@ class CaptureReviewViewModel @Inject constructor(
             return
         }
         _uiState.update { it.copy(isSaving = true) }
+        // Finishes even if the screen closes, or the screenshot and the queue would be left as if nothing was saved.
         viewModelScope.launch {
-            val commitments = state.items.map { (draft, form) ->
-                // The user has checked it, so it does not go to the review queue.
-                draft.copy(
-                    entityName = form.entityName.trim(),
-                    summary = form.summary.trim(),
-                    deadline = form.deadline,
-                    dollarAmount = form.dollarAmount,
-                    category = form.category,
-                    needsReview = false
-                ).toCommitment(source, state.image?.toString(), capturedAt, fallbackName = form.entityName.trim())
-                    .copy(notes = form.notes.trim().ifEmpty { null })
-            }
-            when (repository.create(commitments)) {
-                is SaveResult.LimitReached -> _uiState.update { it.copy(isSaving = false, limitReached = true) }
-                is SaveResult.Saved -> {
-                    queueId?.let { queue.updateStatus(it, ProcessingStatus.COMPLETED.value) }
-                    _uiState.update { it.copy(isSaving = false, isSaved = true) }
+            withContext(NonCancellable) {
+                val commitments = state.items.map { (draft, form) ->
+                    // The user has checked it, so it does not go to the review queue.
+                    draft.copy(
+                        entityName = form.entityName.trim(),
+                        summary = form.summary.trim(),
+                        deadline = form.deadline,
+                        dollarAmount = form.dollarAmount,
+                        category = form.category,
+                        needsReview = false
+                    ).toCommitment(source, state.image?.toString(), capturedAt, fallbackName = form.entityName.trim())
+                        .copy(notes = form.notes.trim().ifEmpty { null })
+                }
+                when (repository.create(commitments)) {
+                    is SaveResult.LimitReached -> _uiState.update { it.copy(isSaving = false, limitReached = true) }
+                    is SaveResult.Saved -> {
+                        queueId?.let { queue.updateStatus(it, ProcessingStatus.COMPLETED.value) }
+                        _uiState.update { it.copy(isSaving = false, isSaved = true) }
+                    }
                 }
             }
         }
@@ -216,10 +221,15 @@ class CaptureReviewViewModel @Inject constructor(
 
     fun onLimitDismissed() = _uiState.update { it.copy(limitReached = false) }
 
-    /** Leaving without saving removes the private copy; a scanned item stays in the queue. */
+    /**
+     * Leaving without saving removes the private copy; a scanned item stays in
+     * the queue. A save still running keeps it, and daily upkeep removes it if
+     * the save was refused.
+     */
     override fun onCleared() {
         val copy: String? = savedState[KEY_COPY]
-        if (copy != null && !_uiState.value.isSaved) appScope.launch { captures.delete(copy.toUri()) }
+        val state = _uiState.value
+        if (copy != null && !state.isSaved && !state.isSaving) appScope.launch { captures.delete(copy.toUri()) }
     }
 
     companion object {

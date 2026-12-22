@@ -8,7 +8,9 @@ import com.pearsonmedia.seddly.data.repository.CommitmentRepository
 import com.pearsonmedia.seddly.data.settings.AppSettings
 import com.pearsonmedia.seddly.service.notification.NotificationService
 import com.pearsonmedia.seddly.service.security.AppLock
+import com.pearsonmedia.seddly.ui.navigation.LaunchTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,7 +19,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** What stands between the user and the ledger. */
 enum class Gate { LOCKED, ONBOARDING, OPEN }
@@ -31,6 +32,18 @@ class AppViewModel @Inject constructor(
     lock: AppLock,
     private val userMessages: UserMessages
 ) : ViewModel() {
+
+    /** Set by an intent and cleared once the app has gone there. Kept here, so it outlives a turned phone and the lock. */
+    private val _launchTarget = MutableStateFlow<LaunchTarget?>(null)
+    val launchTarget: StateFlow<LaunchTarget?> = _launchTarget.asStateFlow()
+
+    fun openTarget(target: LaunchTarget) {
+        _launchTarget.value = target
+    }
+
+    fun onTargetHandled() {
+        _launchTarget.value = null
+    }
 
     val messages: Flow<UserMessage> = userMessages.messages
 

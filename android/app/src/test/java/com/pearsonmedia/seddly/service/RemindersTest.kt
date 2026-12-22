@@ -12,6 +12,7 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
+import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.data.repository.CommitmentRepository
 import com.pearsonmedia.seddly.domain.DeadlineRules
@@ -111,5 +112,22 @@ class RemindersTest {
         val declared = info.requestedPermissions.orEmpty().toList()
         assertTrue(Manifest.permission.POST_NOTIFICATIONS in declared)
         assertFalse(declared.any { "EXACT_ALARM" in it })
+    }
+
+    @Test
+    fun `with the app lock on a reminder names nobody`() = runTimed {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        repository.create(commitment(id = "a", entityName = "Priya", summary = "Pay it back", deadline = day(1)))
+        fire("a", "APPROACHING")
+        assertTrue("Priya" in shown.single().extras.getCharSequence("android.text").toString())
+        context.getSystemService(NotificationManager::class.java).cancelAll()
+
+        storage.settings.setAppLockEnabled(true)
+        fire("a", "APPROACHING")
+        val hidden = shown.single().extras
+        assertEquals(context.getString(R.string.notification_due_tomorrow), hidden.getCharSequence("android.title").toString())
+        listOf("android.text", "android.bigText").forEach {
+            assertEquals(context.getString(R.string.notification_locked_text), hidden.getCharSequence(it).toString())
+        }
     }
 }

@@ -18,8 +18,10 @@ import com.pearsonmedia.seddly.domain.DeadlineRules
 import com.pearsonmedia.seddly.domain.EntityMatcher
 import com.pearsonmedia.seddly.domain.TierProvider
 import com.pearsonmedia.seddly.service.auth.AuthService
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
@@ -100,18 +102,23 @@ class SyncService @Inject constructor(
             pull(entitySync, user.userId) { merged += it }
             // After the rows, or one purged in between would be missed.
             merged += pullPurged(listOf(commitmentSync, entitySync), user.userId)
-            pushDeletions(commitmentSync) { pushed += it }
-            pushDeletions(entitySync) { pushed += it }
-            push(commitmentSync) { pushed += it }
-            push(entitySync) { pushed += it }
+            pushDeletions(commitmentSync, user.userId) { pushed += it }
+            pushDeletions(entitySync, user.userId) { pushed += it }
+            push(commitmentSync, user.userId) { pushed += it }
+            push(entitySync, user.userId) { pushed += it }
             settings.setLastSyncAt(System.currentTimeMillis())
             SyncResult.Success(merged, pushed)
         } catch (stop: Stop) {
             SyncResult.Failed(stop.failure.reason, stop.failure.retryAfterSeconds, merged, pushed)
-        }
-        commitments.markOverdue(DeadlineRules.overdueCutoff())
-        commitmentSync.changedIds.forEach { id ->
-            commitments.getById(id)?.let { reminders.reconcile(it) } ?: reminders.cancel(id)
+        } finally {
+            // Also when a newer request replaces this one: the cursor has moved
+            // on, so the next sync would not see these rows as changed again.
+            withContext(NonCancellable) {
+                commitments.markOverdue(DeadlineRules.overdueCutoff())
+                commitmentSync.changedIds.forEach { id ->
+                    commitments.getById(id)?.let { reminders.reconcile(it) } ?: reminders.cancel(id)
+                }
+            }
         }
         outcome
     }
@@ -125,8 +132,8 @@ class SyncService @Inject constructor(
         if (cursors.lastUserId() != userId) return SyncResult.NotEligible
         var pushed = 0
         return try {
-            pushDeletions(CommitmentSync()) { pushed += it }
-            pushDeletions(EntitySync()) { pushed += it }
+            pushDeletions(CommitmentSync(), userId) { pushed += it }
+            pushDeletions(EntitySync(), userId) { pushed += it }
             if (pushed == 0) SyncResult.NotEligible else SyncResult.Success(merged = 0, pushed = pushed)
         } catch (stop: Stop) {
             SyncResult.Failed(stop.failure.reason, stop.failure.retryAfterSeconds, merged = 0, pushed = pushed)
@@ -189,10 +196,10 @@ class SyncService @Inject constructor(
                     add("updated_at" to "gt.${WireDate.format(start - CURSOR_OVERLAP_MS)}")
                 }
             }
-            val page = request(table.name, table.serializer, "GET", query)
+            val page = request(userId, table.name, table.serializer, "GET", query)
             if (page.isNotEmpty()) {
                 onMerged(
-                    database.withTransaction {
+                    storeAs(userId) {
                         val changed = page.count { table.merge(it) }
                         val newest = page.maxOf { it.serverUpdatedAt }
                         cursors.put(SyncCursor(table.name, userId, maxOf(start ?: newest, newest)))
@@ -228,8 +235,8 @@ class SyncService @Inject constructor(
                     add("deleted_at" to "gt.${WireDate.format(start - CURSOR_OVERLAP_MS)}")
                 }
             }
-            val page = request(PURGED, PurgedId.serializer(), "GET", query)
-            deleted += database.withTransaction { page.count { gone -> tables.first { it.name == gone.kind }.purge(gone.id) } }
+            val page = request(userId, PURGED, PurgedId.serializer(), "GET", query)
+            deleted += storeAs(userId) { page.count { gone -> tables.first { it.name == gone.kind }.purge(gone.id) } }
             after = page.lastOrNull()
         } while (page.size == PAGE_SIZE)
         // Everything deleted up to here has now been seen, either as a tombstone or as a purged id.
@@ -238,24 +245,24 @@ class SyncService @Inject constructor(
         return deleted
     }
 
-    private suspend fun <L : Any, R : SyncRecord> push(table: TableSync<L, R>, onPushed: (Int) -> Unit) {
+    private suspend fun <L : Any, R : SyncRecord> push(table: TableSync<L, R>, userId: String, onPushed: (Int) -> Unit) {
         while (true) {
             val batch = table.dirty(PUSH_BATCH_SIZE).associateBy { table.id(it) }
             if (batch.isEmpty()) return
             val body = table.encode(batch.values)
             val saved = try {
                 request(
-                    table.name, table.serializer, "POST",
+                    userId, table.name, table.serializer, "POST",
                     query = listOf("on_conflict" to "id"),
                     body = body,
                     headers = mapOf("Prefer" to "resolution=merge-duplicates,return=representation")
                 )
             } catch (stop: Stop) {
                 val taken = stop.failure.takenId?.takeIf { it in batch } ?: throw stop
-                database.withTransaction { table.renew(taken) }
+                storeAs(userId) { table.renew(taken) }
                 continue
             }.filter { it.id in batch }.associateBy { it.id }
-            database.withTransaction {
+            storeAs(userId) {
                 batch.forEach { (id, row) ->
                     // The server leaves out an id it has already purged.
                     saved[id]?.let { table.settle(row, it) } ?: table.purge(id)
@@ -267,19 +274,19 @@ class SyncService @Inject constructor(
     }
 
     /** Deletions go on their own, because an upsert is refused once Pro+ has ended. */
-    private suspend fun <L : Any, R : SyncRecord> pushDeletions(table: TableSync<L, R>, onPushed: (Int) -> Unit) {
+    private suspend fun <L : Any, R : SyncRecord> pushDeletions(table: TableSync<L, R>, userId: String, onPushed: (Int) -> Unit) {
         while (true) {
             val batch = table.tombstones(PUSH_BATCH_SIZE)
             if (batch.isEmpty()) return
             // The server stamps its own time, so one value serves the whole batch.
             val body = buildJsonObject { put("deleted_at", WireDate.format(System.currentTimeMillis())) }.toString()
             val deleted = request(
-                table.name, table.serializer, "PATCH",
+                userId, table.name, table.serializer, "PATCH",
                 query = listOf("id" to batch.joinToString(",", "in.(", ")") { table.id(it) }),
                 body = body,
                 headers = mapOf("Prefer" to "return=representation")
             ).associateBy { it.id }
-            database.withTransaction {
+            storeAs(userId) {
                 batch.forEach { row ->
                     // A row the server does not return was never there or is purged, so nothing is left to delete.
                     deleted[table.id(row)]?.let { table.settle(row, it) } ?: table.purge(table.id(row))
@@ -299,7 +306,18 @@ class SyncService @Inject constructor(
         )
     )
 
+    /**
+     * Keeps what the server answered only while [userId] is signed in. "Delete All
+     * Data" and a new account both change that before they touch the rows, so an
+     * answer still on its way cannot bring anything back.
+     */
+    private suspend fun <T> storeAs(userId: String, store: suspend () -> T): T = database.withTransaction {
+        if (!auth.isStill(userId)) throw Stop(ApiResult.Failure(ServiceFailure.SIGNED_OUT))
+        store()
+    }
+
     private suspend fun <T : ServerStamped> request(
+        userId: String,
         table: String,
         serializer: KSerializer<T>,
         method: String,
@@ -307,14 +325,14 @@ class SyncService @Inject constructor(
         body: String? = null,
         headers: Map<String, String> = emptyMap()
     ): List<T> {
-        val response = auth.authorized { token ->
+        val response = auth.authorized(userId) { token ->
             client.send(method, "rest/v1/$table", token, body, query, headers)
         }
         val records = when (response) {
             is ApiResult.Failure -> response
             is ApiResult.Success -> SupabaseClient.decode(response.value) { text ->
-                // Reading the stamp here turns a row without one into a clear failure.
-                decodeFromString(ListSerializer(serializer), text).onEach { it.serverUpdatedAt }
+                // Checked here, so a row with a missing or broken date is a clear failure.
+                decodeFromString(ListSerializer(serializer), text).onEach { it.checkDates() }
             }
         }
         return when (records) {

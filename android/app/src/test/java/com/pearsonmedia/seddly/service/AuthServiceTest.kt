@@ -78,7 +78,7 @@ class AuthServiceTest {
         backend.signIn(expiresInMs = 0)
         backend.reply("POST /auth/v1/token", "{}", 503)
         assertEquals(
-            ApiResult.Failure(ServiceFailure.SERVICE_UNAVAILABLE),
+            ApiResult.Failure(ServiceFailure.SERVICE_UNAVAILABLE, status = 503),
             auth.authorized { error("must not be sent") }
         )
         assertNotNull(auth.session.value)
@@ -102,5 +102,15 @@ class AuthServiceTest {
         val blank = AuthService(SupabaseClient(BackendConfig("", "", ""), OkHttpClient()), MemoryStore())
         assertEquals(ApiResult.Failure(ServiceFailure.NOT_CONFIGURED), blank.ensureIdentity())
         assertEquals(ApiResult.Failure(ServiceFailure.NOT_CONFIGURED), blank.authorized { error("must not be sent") })
+    }
+
+    @Test
+    fun `an answer that is not a refusal keeps the session`() = runTimed {
+        backend.signIn(expiresInMs = 0)
+        listOf(403, 404, 405, 422).forEach { status ->
+            backend.reply("POST /auth/v1/token", "{}", status)
+            assertTrue(auth.authorized { error("must not be sent") } is ApiResult.Failure)
+            assertNotNull("Status $status", auth.session.value)
+        }
     }
 }

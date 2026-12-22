@@ -85,7 +85,9 @@ fun LedgerScreen(
     onImportClick: () -> Unit,
     onReviewClick: () -> Unit,
     onSeePlans: () -> Unit,
-    viewModel: LedgerViewModel = hiltViewModel()
+    viewModel: LedgerViewModel = hiltViewModel(),
+    /** The commitment shown beside the list on a wide window. */
+    openId: String? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var isSearching by rememberSaveable { mutableStateOf(false) }
@@ -122,7 +124,7 @@ fun LedgerScreen(
                     items(state.commitments, key = { it.id }) { commitment ->
                         CommitmentRow(
                             commitment = commitment,
-                            isSelected = commitment.id in state.selectedIds,
+                            isSelected = if (state.isSelectionMode) commitment.id in state.selectedIds else commitment.id == openId,
                             isSelectionMode = state.isSelectionMode,
                             onClick = {
                                 if (state.isSelectionMode) viewModel.toggleSelection(commitment.id) else onCommitmentClick(commitment.id)

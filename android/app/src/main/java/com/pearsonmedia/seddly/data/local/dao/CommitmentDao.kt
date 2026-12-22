@@ -15,7 +15,8 @@ data class WidgetRow(
     @ColumnInfo(name = "entity_name") val entityName: String,
     val summary: String,
     val status: String,
-    val deadline: Long?
+    val deadline: Long?,
+    @ColumnInfo(name = "snoozed_until") val snoozedUntil: Long? = null
 )
 
 /**
@@ -63,7 +64,7 @@ interface CommitmentDao {
     /** Overdue first, then the nearest deadline, then those without one. */
     @Query(
         """
-        SELECT id, entity_name, summary, status, deadline FROM commitments
+        SELECT id, entity_name, summary, status, deadline, snoozed_until FROM commitments
         WHERE deleted_at IS NULL AND needs_review = 0 AND status IN ('pending', 'overdue')
         ORDER BY CASE WHEN deadline IS NULL THEN 1 ELSE 0 END, deadline ASC, created_at DESC
         """

@@ -81,7 +81,8 @@ class SupabaseClient @Inject constructor(
             ApiResult.Failure(
                 ServiceFailure.fromResponse(response.status, field(response.body, "error")),
                 response.retryAfterSeconds,
-                takenId = if (field(response.body, "message") == "id_taken") field(response.body, "details") else null
+                takenId = if (field(response.body, "message") == "id_taken") field(response.body, "details") else null,
+                status = response.status
             )
         }
     }

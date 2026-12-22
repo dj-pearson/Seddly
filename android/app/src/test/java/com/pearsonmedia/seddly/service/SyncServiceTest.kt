@@ -13,6 +13,13 @@ import com.pearsonmedia.seddly.support.commitment
 import com.pearsonmedia.seddly.support.day
 import com.pearsonmedia.seddly.support.fixture
 import com.pearsonmedia.seddly.support.runTimed
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -30,7 +37,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class SyncServiceTest {
@@ -345,5 +351,57 @@ class SyncServiceTest {
         val sent = pushed("commitments").single()
         assertEquals("Edited", sent.getValue("summary").jsonPrimitive.content)
         assertFalse(sent.getValue("id").jsonPrimitive.content == "shared")
+    }
+
+    private fun switchAccount(userId: String) = runBlocking {
+        backend.reply("POST /auth/v1/token", FakeBackend.session(userId = userId, isAnonymous = false, access = "second"))
+        backend.auth.signInWithGoogle("t", "n")
+    }
+
+    @Test
+    fun `rows of one account never reach another that signs in during a sync`() = runTimed {
+        dao.insert(commitment(id = "mine"))
+        backend.on("GET /rest/v1/commitments") {
+            switchAccount("second-user")
+            FakeBackend.json("[${row("theirs", "x", stamp(-50))}]")
+        }
+        assertEquals(ServiceFailure.SIGNED_OUT, (sync.sync() as SyncResult.Failed).reason)
+        assertNull("Read as the first account, so not stored for the second", dao.getForSync("theirs"))
+        assertTrue("Sent as the second account", backend.requests.none { it.getHeader("Authorization") == "Bearer second" })
+        assertEquals(true, dao.getForSync("mine")?.needsSync)
+    }
+
+    @Test
+    fun `an answer that arrives after signing out is dropped`() = runTimed {
+        backend.on("GET /rest/v1/commitments") {
+            runBlocking { backend.auth.signOut() }
+            FakeBackend.json("[${row("late", "x", stamp(-50))}]")
+        }
+        assertTrue(sync.sync() is SyncResult.Failed)
+        assertNull(dao.getForSync("late"))
+    }
+
+    @Test
+    fun `a sync that is cut off still sets the reminders of what it stored`() = runTimed {
+        val reached = CompletableDeferred<Unit>()
+        backend.reply("GET /rest/v1/commitments", "[${row("r1", "x", stamp(-60), deadline = WireDate.format(day(4)))}]")
+        backend.on("GET /rest/v1/entities") {
+            reached.complete(Unit)
+            FakeBackend.json("[]").setHeadersDelay(2, TimeUnit.SECONDS)
+        }
+        coroutineScope {
+            val job = launch(Dispatchers.Default) { sync.sync() }
+            reached.await()
+            job.cancelAndJoin()
+        }
+        assertNotNull(dao.getById("r1"))
+        assertEquals(day(4), storage.reminders.scheduled["r1"]?.deadline)
+    }
+
+    @Test
+    fun `a row with a broken date fails the sync instead of the app`() = runTimed {
+        backend.reply("GET /rest/v1/commitments", "[${row("r1", "x", stamp(-60), deadline = "soon")}]")
+        assertEquals(ServiceFailure.BAD_RESPONSE, (sync.sync() as SyncResult.Failed).reason)
+        assertNull(dao.getForSync("r1"))
     }
 }

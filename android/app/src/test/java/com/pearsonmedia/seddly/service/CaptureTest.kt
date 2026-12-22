@@ -23,6 +23,8 @@ import com.pearsonmedia.seddly.support.TestStorage
 import com.pearsonmedia.seddly.support.context
 import com.pearsonmedia.seddly.support.fixture
 import com.pearsonmedia.seddly.support.runTimed
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -35,8 +37,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.io.File
-import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class CaptureTest {
@@ -197,5 +197,17 @@ class CaptureTest {
         assertFalse(store.delete(Uri.fromFile(other)))
         assertTrue(store.delete(copy))
         assertEquals(ApiResult.Failure(ServiceFailure.PHOTO_UNAVAILABLE), store.import(Uri.fromFile(source)))
+    }
+
+    @Test
+    fun `an app that shares a broken image cannot crash the import`() = runTimed {
+        val uri = "content://hostile/1".toUri()
+        shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { throw IllegalStateException("hostile") }
+        assertEquals(ApiResult.Failure(ServiceFailure.PHOTO_UNAVAILABLE), CaptureStore(context).import(uri))
+        val reading = "content://hostile/2".toUri()
+        shadowOf(context.contentResolver).registerInputStream(reading, object : java.io.InputStream() {
+            override fun read(): Int = throw UnsupportedOperationException()
+        })
+        assertEquals(ApiResult.Failure(ServiceFailure.PHOTO_UNAVAILABLE), CaptureStore(context).import(reading))
     }
 }

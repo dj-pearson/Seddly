@@ -50,17 +50,19 @@ class NotificationService @Inject constructor(
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
-    fun showDeadlineReminder(commitment: CommitmentEntity) {
+    /** [isPrivate] leaves out names and promises, for people who lock the app. */
+    fun showDeadlineReminder(commitment: CommitmentEntity, isPrivate: Boolean) {
         val days = commitment.deadline?.let { DeadlineRules.daysUntil(it) } ?: return
         val title = when (days) {
             0L -> R.string.notification_due_today
             1L -> R.string.notification_due_tomorrow
             else -> R.string.notification_due_soon
         }
-        showCommitment(commitment, title)
+        showCommitment(commitment, title, isPrivate)
     }
 
-    fun showOverdue(commitment: CommitmentEntity) = showCommitment(commitment, R.string.notification_overdue)
+    fun showOverdue(commitment: CommitmentEntity, isPrivate: Boolean) =
+        showCommitment(commitment, R.string.notification_overdue, isPrivate)
 
     fun showReviewReady(count: Int) {
         if (count <= 0) return
@@ -74,11 +76,12 @@ class NotificationService @Inject constructor(
 
     fun cancelAll() = manager.cancelAll()
 
-    private fun showCommitment(commitment: CommitmentEntity, title: Int) = post(
+    private fun showCommitment(commitment: CommitmentEntity, title: Int, isPrivate: Boolean) = post(
         tag = commitment.id,
         channel = CHANNEL_DEADLINES,
         title = context.getString(title),
-        text = context.getString(R.string.notification_commitment_text, commitment.entityName, commitment.summary),
+        text = if (isPrivate) context.getString(R.string.notification_locked_text)
+        else context.getString(R.string.notification_commitment_text, commitment.entityName, commitment.summary),
         link = "seddly://commitment/${commitment.id}"
     )
 

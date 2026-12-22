@@ -25,7 +25,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
@@ -192,5 +194,80 @@ class BillingServiceTest {
         assertEquals(33, state(40_000_000).yearlySavingPercent)
         assertNull(state(60_000_000).yearlySavingPercent)
         assertNull(PaywallUiState().yearlySavingPercent)
+    }
+
+    @Test
+    fun `no purchase starts while the running plan is unknown`() = runTimed {
+        backend.signIn()
+        gateway.owned = listOf(owned(Products.PRO_MONTHLY))
+        gateway.isReachable = false
+        billing.buy(activity, offer(Products.PRO_PLUS_MONTHLY))
+        assertTrue("Would run beside the old plan, and be paid twice", gateway.launches.isEmpty())
+        assertEquals(PurchaseState.Failed(BillingFailure.UNAVAILABLE), billing.purchaseState.value)
+    }
+
+    @Test
+    fun `a plan the server had ended is asked about again soon`() = runTimed {
+        backend.signIn()
+        val anHourAgo = System.currentTimeMillis() - 3_600_000
+        backend.store.putString("verified_purchase", """{"token":"t","userId":"${FakeBackend.USER_ID}","tier":"free","at":$anHourAgo}""")
+        backend.reply("POST /functions/v1/verify-purchase", answer("active"))
+        gateway.owned = listOf(owned(Products.PRO_PLUS_MONTHLY, token = "t"))
+        billing.refresh()
+        billing.verify()
+        assertEquals(SubscriptionTier.PRO_PLUS, billing.load())
+    }
+
+    @Test
+    fun `a check that ends under another identity does not count for it`() = runTimed {
+        backend.signIn(isAnonymous = true)
+        backend.reply("POST /auth/v1/token", FakeBackend.session(userId = "second", isAnonymous = false, access = "google"))
+        backend.on("POST /functions/v1/verify-purchase") {
+            if (it.getHeader("Authorization") != "Bearer google") runBlocking { backend.auth.signInWithGoogle("t", "n") }
+            FakeBackend.json(answer("active"))
+        }
+        gateway.owned = listOf(owned(Products.PRO_PLUS_MONTHLY, token = "t"))
+        billing.refresh()
+        while (backend.sent("POST /functions/v1/verify-purchase").isEmpty()) delay(10)
+        backend.auth.session.first { it?.userId == "second" }
+        delay(200)
+        billing.verify()
+        assertTrue(
+            "The new account never presented the purchase",
+            backend.sent("POST /functions/v1/verify-purchase").any { it.getHeader("Authorization") == "Bearer google" }
+        )
+    }
+
+    @Test
+    fun `an acknowledgement that failed is tried again without opening the app`() = runTimed {
+        backend.signIn()
+        backend.reply("POST /functions/v1/verify-purchase", answer("active"))
+        gateway.acceptsAcknowledgement = false
+        gateway.owned = listOf(owned(Products.PRO_PLUS_MONTHLY, acknowledged = false))
+        billing.refresh()
+        assertTrue("Google refunds it after three days", retries > 0)
+    }
+
+    @Test
+    fun `a change at the next renewal is not announced as done`() = runTimed {
+        backend.signIn()
+        backend.reply("POST /functions/v1/verify-purchase", answer("active"))
+        billing.start()
+        gateway.updates.subscriptionCount.first { it > 0 }
+        gateway.owned = listOf(owned(Products.PRO_PLUS_MONTHLY))
+        billing.buy(activity, offer(Products.PRO_MONTHLY))
+        gateway.updates.emit(BillingOutcome.Success(gateway.owned))
+        assertEquals(PurchaseState.Scheduled(SubscriptionTier.PRO), billing.purchaseState.first { it != PurchaseState.InProgress })
+    }
+
+    @Test
+    fun `after everything was deleted an old purchase is not remembered`() = runTimed {
+        backend.signIn()
+        gateway.owned = listOf(owned(Products.PRO_MONTHLY))
+        billing.refresh()
+        gateway.isReachable = false
+        billing.reset()
+        assertNull(billing.activeProductId.value)
+        assertEquals(SubscriptionTier.FREE, billing.load())
     }
 }

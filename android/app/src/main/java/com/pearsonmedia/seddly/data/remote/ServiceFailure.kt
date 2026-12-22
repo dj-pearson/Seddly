@@ -51,7 +51,9 @@ sealed interface ApiResult<out T> {
         val reason: ServiceFailure,
         val retryAfterSeconds: Long? = null,
         /** The pushed row whose id belongs to another account. It needs a new id. */
-        val takenId: String? = null
+        val takenId: String? = null,
+        /** The HTTP status, or null when no answer arrived. */
+        val status: Int? = null
     ) : ApiResult<Nothing>
 }
 
