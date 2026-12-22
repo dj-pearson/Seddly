@@ -11,7 +11,7 @@ struct PipelineIntegrationTests {
     func screenshotToCommitment() async throws {
         let context = try TestStore.context()
         let service = ScreenshotProcessingService(
-            store: CommitmentStore(),
+            store: CommitmentStore { nil },
             destination: "api.example.com",
             extract: { _ in
                 Issue.record("The free plan must not send text")

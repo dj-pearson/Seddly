@@ -46,8 +46,8 @@ struct LedgerViewModelHistoryTests {
         #expect(result.count == 2)
     }
 
-    @Test("bulkUpdateStatus updates selected commitments")
-    func bulkUpdateStatus() {
+    @Test("finishSelected updates selected commitments")
+    func finishSelected() {
         let vm = LedgerViewModel()
         let c1 = LocalCommitment(entityName: "A", summary: "One", fullText: "t")
         let c2 = LocalCommitment(entityName: "B", summary: "Two", fullText: "t")
@@ -56,7 +56,7 @@ struct LedgerViewModelHistoryTests {
         vm.isSelecting = true
         vm.selectedCommitments = [c1.id, c3.id]
 
-        vm.bulkUpdateStatus(.fulfilled, in: [c1, c2, c3])
+        vm.finishSelected(in: [c1, c2, c3], as: .fulfilled)
         #expect(c1.status == .fulfilled)
         #expect(c2.status == .pending)
         #expect(c3.status == .fulfilled)
@@ -87,7 +87,7 @@ struct LedgerViewModelHistoryTests {
 
         vm.selectedCommitments = [pending.id, disputed.id]
         vm.performUndoably("Marked as fulfilled", on: vm.selected(in: [pending, disputed])) {
-            vm.bulkUpdateStatus(.fulfilled, in: [pending, disputed])
+            vm.finishSelected(in: [pending, disputed], as: .fulfilled)
         }
         #expect(pending.status == .fulfilled)
         #expect(vm.undo?.message == "Marked as fulfilled")

@@ -19,6 +19,8 @@ final class ShareViewController: UIViewController {
     private struct Outcome {
         var saved = 0
         var queued = 0
+        /// Kept for review, because the Free plan has no slot left.
+        var held = 0
         /// Images without any readable text.
         var unreadable = 0
         /// Items to try again.
@@ -84,7 +86,7 @@ final class ShareViewController: UIViewController {
             if Task.isCancelled { return }
         }
         show(.finished(total))
-        guard total.remaining.isEmpty, total.unreadable == 0 else { return }
+        guard total.remaining.isEmpty, total.unreadable == 0, total.held == 0 else { return }
         try? await Task.sleep(for: .seconds(2))
         if !Task.isCancelled { close() }
     }
@@ -152,8 +154,14 @@ final class ShareViewController: UIViewController {
         )
         row.processingStatus = .completed
         context.insert(row)
-        try CommitmentStore.shared.add(draft, in: context)
-        if draft.needsReview { total.queued += 1 } else { total.saved += 1 }
+        let commitment = try CommitmentStore.shared.add(draft, in: context)
+        if commitment.isHeldByPlan {
+            total.held += 1
+        } else if commitment.needsAIProcessing {
+            total.queued += 1
+        } else {
+            total.saved += 1
+        }
     }
 
     // MARK: - Interface
@@ -204,7 +212,7 @@ final class ShareViewController: UIViewController {
             retryButton.isHidden = true
         case .finished(let result):
             spinner.stopAnimating()
-            titleLabel.text = result.saved + result.queued > 0
+            titleLabel.text = result.saved + result.queued + result.held > 0
                 ? String(localized: "Saved to Seddly") : String(localized: "Nothing was saved")
             detailLabel.text = Self.details(result)
             doneButton.isHidden = false
@@ -223,6 +231,11 @@ final class ShareViewController: UIViewController {
         var lines: [String] = []
         if result.saved > 0 { lines.append(String(localized: "\(result.saved) added to your ledger.")) }
         if result.queued > 0 { lines.append(String(localized: "\(result.queued) waiting in Seddly. Open the app to continue.")) }
+        if result.held > 0 {
+            lines.append(String(
+                localized: "Waiting for review in Seddly: \(result.held). The Free plan tracks \(AppConstants.maxFreeCommitments) active promises. Finish one or upgrade to keep more."
+            ))
+        }
         if result.unreadable > 0 { lines.append(String(localized: "\(result.unreadable) had no readable text.")) }
         if !result.remaining.isEmpty {
             let reason = result.problem ?? String(localized: "Unknown error")

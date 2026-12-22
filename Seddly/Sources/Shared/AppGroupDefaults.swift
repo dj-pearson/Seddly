@@ -16,6 +16,7 @@ enum AppGroupDefaults {
         static let offlineMode = "offlineMode"
         static let mutedReminders = "mutedReminders"
         static let appLock = "appLock"
+        static let liveActivity = "liveActivity"
         /// Seconds since the reference date, for `@AppStorage`.
         static let lastViewed = "ledgerLastViewed"
     }
@@ -54,6 +55,14 @@ enum AppGroupDefaults {
     static var mutedReminders: Set<String> {
         get { Set(store.stringArray(forKey: Key.mutedReminders) ?? []) }
         set { store.set(newValue.sorted(), forKey: Key.mutedReminders) }
+    }
+
+    static var liveActivity: LiveActivityRecord {
+        get {
+            store.data(forKey: Key.liveActivity)
+                .flatMap { try? JSONDecoder().decode(LiveActivityRecord.self, from: $0) } ?? LiveActivityRecord()
+        }
+        set { store.set(try? JSONEncoder().encode(newValue), forKey: Key.liveActivity) }
     }
 
     static var scanCursor: Date? {

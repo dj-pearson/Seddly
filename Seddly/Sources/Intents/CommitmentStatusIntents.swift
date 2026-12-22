@@ -20,7 +20,7 @@ struct FulfillCommitmentIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        try CommitmentLookup.setStatus(.fulfilled, forID: commitmentID)
+        try CommitmentLookup.finish(as: .fulfilled, forID: commitmentID)
         return .result()
     }
 }
@@ -39,14 +39,14 @@ struct DismissCommitmentIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        try CommitmentLookup.setStatus(.dismissed, forID: commitmentID)
+        try CommitmentLookup.finish(as: .dismissed, forID: commitmentID)
         return .result()
     }
 }
 
 @MainActor
 private enum CommitmentLookup {
-    static func setStatus(_ status: CommitmentStatus, forID rawID: String) throws {
+    static func finish(as status: CommitmentStatus, forID rawID: String) throws {
         guard let id = UUID(uuidString: rawID) else { return }
         let context = try SharedModelContainer.shared.get().mainContext
         let descriptor = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.id == id })
@@ -55,6 +55,6 @@ private enum CommitmentLookup {
             CommitmentStore.shared.publish(context, change: .derived)
             return
         }
-        CommitmentStore.shared.setStatus(status, for: commitment)
+        CommitmentStore.shared.finish([commitment], as: status)
     }
 }

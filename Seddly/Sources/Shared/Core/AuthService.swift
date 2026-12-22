@@ -12,6 +12,20 @@ protocol SecretStore: Sendable {
     func delete(_ key: String) throws
 }
 
+/// Remembers a sign-out outside the Keychain, for when a leftover session can't
+/// be deleted there.
+protocol SignedOutMarker: Sendable {
+    var isSet: Bool { get }
+    func set(_ isSet: Bool)
+}
+
+struct DefaultsSignedOutMarker: SignedOutMarker {
+    private static let key = "isSignedOut"
+
+    var isSet: Bool { UserDefaults.standard.bool(forKey: Self.key) }
+    func set(_ isSet: Bool) { UserDefaults.standard.set(isSet, forKey: Self.key) }
+}
+
 struct AuthIdentity: Codable, Equatable, Sendable {
     enum Kind: String, Codable, Sendable {
         /// Created silently for Pro. Enough for AI, tied to this install.
@@ -44,6 +58,7 @@ actor AuthService {
     private let configuration: BackendConfiguration?
     private let secrets: any SecretStore
     private let transport: any HTTPTransport
+    private let signedOut: any SignedOutMarker
 
     private var session: Session?
     private var isLoaded = false
@@ -53,11 +68,13 @@ actor AuthService {
     init(
         configuration: BackendConfiguration?,
         secrets: any SecretStore,
-        transport: any HTTPTransport = URLSessionTransport()
+        transport: any HTTPTransport = URLSessionTransport(),
+        signedOut: any SignedOutMarker = DefaultsSignedOutMarker()
     ) {
         self.configuration = configuration
         self.secrets = secrets
         self.transport = transport
+        self.signedOut = signedOut
     }
 
     // MARK: - State
@@ -119,7 +136,7 @@ actor AuthService {
             guard session?.refreshToken == used.refreshToken else { throw BackendError(.signedOut) }
             return try store(response, kind: used.identity.kind, email: used.identity.email)
         } catch let error as BackendError where error.status == 400 || error.status == 401 {
-            if session?.refreshToken == used.refreshToken { try clear() }
+            if session?.refreshToken == used.refreshToken { clear() }
             throw BackendError(.signedOut, status: error.status)
         }
     }
@@ -157,15 +174,19 @@ actor AuthService {
         return try store(response, kind: .apple, email: known ?? email).identity
     }
 
-    func signOut() throws {
-        try load()
-        try clear()
-    }
+    /// Always ends the session. Returns the error if the Keychain kept its copy,
+    /// which is never used again and is deleted at the next launch.
+    @discardableResult
+    func signOut() -> (any Error)? { clear() }
 
     // MARK: - Storage
 
     private func load() throws {
         guard !isLoaded else { return }
+        if signedOut.isSet {
+            clear()
+            return
+        }
         if let text = try secrets.read(Self.sessionKey) {
             session = try? JSONDecoder().decode(Session.self, from: Data(text.utf8))
         }
@@ -186,12 +207,23 @@ actor AuthService {
             throw BackendError(.badResponse)
         }
         try secrets.write(text, for: Self.sessionKey)
+        // Only now does the Keychain hold a session that may be used.
+        signedOut.set(false)
         return new
     }
 
-    private func clear() throws {
+    @discardableResult
+    private func clear() -> (any Error)? {
         session = nil
-        try secrets.delete(Self.sessionKey)
+        isLoaded = true
+        signedOut.set(true)
+        do {
+            try secrets.delete(Self.sessionKey)
+            signedOut.set(false)
+            return nil
+        } catch {
+            return error
+        }
     }
 
     // MARK: - Requests

@@ -38,9 +38,16 @@ actor FakeTransport: HTTPTransport {
 final class MemorySecrets: SecretStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
-    private var readError: (any Error)?
+    private let readError: (any Error)?
+    private var deleteError: (any Error)?
 
-    init(readError: (any Error)? = nil) { self.readError = readError }
+    init(readError: (any Error)? = nil, deleteError: (any Error)? = nil) {
+        self.readError = readError
+        self.deleteError = deleteError
+    }
+
+    var isEmpty: Bool { lock.withLock { values.isEmpty } }
+    func unlock() { lock.withLock { deleteError = nil } }
 
     func read(_ key: String) throws -> String? {
         try lock.withLock {
@@ -49,7 +56,20 @@ final class MemorySecrets: SecretStore, @unchecked Sendable {
         }
     }
     func write(_ value: String, for key: String) { lock.withLock { values[key] = value } }
-    func delete(_ key: String) { lock.withLock { values[key] = nil } }
+    func delete(_ key: String) throws {
+        try lock.withLock {
+            if let deleteError { throw deleteError }
+            values[key] = nil
+        }
+    }
+}
+
+final class MemoryMarker: SignedOutMarker, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool { lock.withLock { value } }
+    func set(_ isSet: Bool) { lock.withLock { value = isSet } }
 }
 
 @Suite("Session and backend client")
@@ -63,8 +83,10 @@ struct BackendTests {
         """
     }
 
-    func client(_ transport: FakeTransport, secrets: MemorySecrets = MemorySecrets()) -> BackendClient {
-        let auth = AuthService(configuration: Self.configuration, secrets: secrets, transport: transport)
+    func client(
+        _ transport: FakeTransport, secrets: MemorySecrets = MemorySecrets(), signedOut: MemoryMarker = MemoryMarker()
+    ) -> BackendClient {
+        let auth = AuthService(configuration: Self.configuration, secrets: secrets, transport: transport, signedOut: signedOut)
         var client = BackendClient(configuration: Self.configuration, auth: auth, transport: transport)
         client.sleep = { _ in }
         return client
@@ -158,6 +180,47 @@ struct BackendTests {
         #expect(try await client(transport, secrets: secrets).auth.accessToken() == "a")
     }
 
+    @Test("A session the Keychain can't delete is never used again")
+    func signOutWithoutKeychain() async throws {
+        let secrets = MemorySecrets(deleteError: CocoaError(.fileWriteNoPermission))
+        let marker = MemoryMarker()
+        let transport = FakeTransport { _, _ in (200, Self.token("a", refresh: "r"), [:]) }
+        let auth = client(transport, secrets: secrets, signedOut: marker).auth
+        try await auth.ensureSession()
+        #expect(await auth.signOut() != nil)
+        #expect(try await auth.identity() == nil)
+        #expect(!secrets.isEmpty)
+
+        // The next launches: still locked, then deleted.
+        #expect(try await client(transport, secrets: secrets, signedOut: marker).auth.identity() == nil)
+        #expect(!secrets.isEmpty)
+        secrets.unlock()
+        #expect(try await client(transport, secrets: secrets, signedOut: marker).auth.identity() == nil)
+        #expect(secrets.isEmpty)
+        #expect(!marker.isSet)
+    }
+
+    @Test("Signing out works when the Keychain can't be read")
+    func signOutUnreadable() async throws {
+        let secrets = MemorySecrets(readError: CocoaError(.fileReadNoPermission))
+        let auth = client(FakeTransport { _, _ in (500, "", [:]) }, secrets: secrets).auth
+        await #expect(throws: CocoaError.self) { try await auth.identity() }
+        #expect(await auth.signOut() == nil)
+        #expect(try await auth.identity() == nil)
+    }
+
+    @Test("Signing in again ends the signed-out state")
+    func signInAfterFailedDelete() async throws {
+        let secrets = MemorySecrets(deleteError: CocoaError(.fileWriteNoPermission))
+        let marker = MemoryMarker()
+        let transport = FakeTransport { _, _ in (200, Self.token("a", refresh: "r"), [:]) }
+        let auth = client(transport, secrets: secrets, signedOut: marker).auth
+        try await auth.ensureSession()
+        await auth.signOut()
+        let identity = try await auth.signIn(appleIDToken: "jwt", nonce: "raw", email: nil)
+        #expect(try await client(transport, secrets: secrets, signedOut: marker).auth.identity() == identity)
+    }
+
     @Test("Sign in with Apple replaces the anonymous user")
     func appleSignIn() async throws {
         let transport = FakeTransport { _, _ in (200, Self.token("a", refresh: "r"), [:]) }
@@ -170,7 +233,7 @@ struct BackendTests {
         let sent = try JSONDecoder().decode([String: String].self, from: body)
         #expect(sent == ["provider": "apple", "id_token": "jwt", "nonce": "raw"])
         #expect(await transport.paths.last == "/auth/v1/token?grant_type=id_token")
-        try await auth.signOut()
+        #expect(await auth.signOut() == nil)
         #expect(try await auth.identity() == nil)
     }
 

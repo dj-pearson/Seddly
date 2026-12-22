@@ -29,22 +29,20 @@ struct AddCommitmentIntent: AppIntent {
 
         let context = try SharedModelContainer.shared.get().mainContext
         // Siri may just have started the app, so the plan isn't known yet.
-        let subscription = AppServices.shared.subscription
-        await subscription.refresh()
-        if let limit = subscription.currentTier.activeLimit {
-            let active = try context.fetch(FetchDescriptor<LocalCommitment>()).filter { !$0.status.isFinished }.count
-            guard active < limit else {
-                return .result(dialog: "The Free plan tracks \(limit) active promises. Finish one or upgrade to add more.")
-            }
+        await AppServices.shared.subscription.refresh()
+        let commitment: LocalCommitment
+        do {
+            commitment = try CommitmentStore.shared.add(
+                CommitmentDraft(
+                    entityName: entityName, summary: promise, fullText: promise, deadline: deadline,
+                    // Through text, because a Double can't hold most cent amounts.
+                    dollarAmount: dollarAmount.flatMap { Decimal(string: String($0)) }, source: .manual
+                ),
+                in: context
+            )
+        } catch let error as PlanLimit.Reached {
+            return .result(dialog: "\(error.localizedDescription)")
         }
-        let commitment = try CommitmentStore.shared.add(
-            CommitmentDraft(
-                entityName: entityName, summary: promise, fullText: promise, deadline: deadline,
-                // Through text, because a Double can't hold most cent amounts.
-                dollarAmount: dollarAmount.flatMap { Decimal(string: String($0)) }, source: .manual
-            ),
-            in: context
-        )
         guard let due = commitment.deadline?.formatted(date: .abbreviated, time: .omitted) else {
             return .result(dialog: "Added: \(commitment.entityName), \(commitment.summary).")
         }
@@ -87,7 +85,7 @@ struct MarkFulfilledIntent: AppIntent {
         case .failure(let problem):
             return .result(dialog: "\(problem.message)")
         case .success(let commitment):
-            CommitmentStore.shared.setStatus(.fulfilled, for: commitment)
+            CommitmentStore.shared.finish([commitment], as: .fulfilled)
             return .result(dialog: "Marked as fulfilled: \(commitment.entityName), \(commitment.summary)")
         }
     }

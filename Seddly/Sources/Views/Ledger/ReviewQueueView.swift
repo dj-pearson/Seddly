@@ -13,6 +13,8 @@ struct ReviewQueueView: View {
     )
     private var stoppedItems: [ProcessingQueue]
     @State private var errorMessage: String?
+    @State private var isPlanFull = false
+    @State private var showsPlans = false
     @Query(
         filter: #Predicate<LocalCommitment> { $0.needsAIProcessing == true },
         sort: \LocalCommitment.createdAt,
@@ -56,10 +58,14 @@ struct ReviewQueueView: View {
             .alert("Not saved", isPresented: Binding(
                 read: { errorMessage != nil }, write: { if !$0 { errorMessage = nil } }
             )) {
+                if isPlanFull {
+                    Button("See plans") { showsPlans = true }
+                }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
             }
+            .sheet(isPresented: $showsPlans) { SubscriptionSheet() }
         }
     }
 
@@ -78,6 +84,13 @@ struct ReviewQueueView: View {
                             .font(.footnote)
                             .foregroundStyle(SeddlyColors.muted)
                     }
+                    if commitment.isHeldByPlan, let limit = services.subscription.currentTier.activeLimit {
+                        Label(
+                            "The Free plan tracks \(limit) active promises, so this one waits here. Finish one or upgrade to keep it.",
+                            systemImage: "tray.full"
+                        )
+                        .font(.footnote)
+                    }
                     actionRow {
                         Button("Keep") { keep(commitment) }
                             .buttonStyle(.seddlyPrimary)
@@ -92,20 +105,24 @@ struct ReviewQueueView: View {
         } header: {
             Text("Is this a commitment?")
         } footer: {
-            Text("Seddly isn't sure about these. Keep the real ones.")
+            Text("Keep the real ones. Until then they don't count as active and send no reminders.")
         }
     }
 
     private func keep(_ commitment: LocalCommitment) {
-        services.store.update(commitment) { $0.needsAIProcessing = false }
+        do {
+            try services.store.keepReviewed(commitment)
+        } catch {
+            isPlanFull = error is PlanLimit.Reached
+            errorMessage = isPlanFull
+                ? error.localizedDescription : String(localized: "\(error.localizedDescription) Try again.")
+            return
+        }
         ClassifierFeedbackService.recordAutoDetection()
     }
 
     private func dismissItem(_ commitment: LocalCommitment) {
-        services.store.update(commitment) {
-            $0.status = .dismissed
-            $0.needsAIProcessing = false
-        }
+        services.store.finish([commitment], as: .dismissed)
         ClassifierFeedbackService.recordDismissal()
     }
 
@@ -167,6 +184,7 @@ struct ReviewQueueView: View {
         do {
             try action()
         } catch {
+            isPlanFull = false
             errorMessage = String(localized: "\(error.localizedDescription) Try again.")
         }
     }

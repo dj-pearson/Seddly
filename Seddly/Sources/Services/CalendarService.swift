@@ -5,7 +5,7 @@ import Observation
 /// Puts deadlines into the user's calendar, when they ask for it.
 @MainActor
 @Observable
-final class CalendarService {
+final class CalendarService: CalendarEvents {
     enum CalendarError: LocalizedError {
         case noAccess, noDeadline, noCalendar
 
@@ -19,22 +19,22 @@ final class CalendarService {
     }
 
     @ObservationIgnored private let eventStore = EKEventStore()
-    private(set) var isAuthorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+    /// Asked each time, because the user can change it in Settings.
+    var isAuthorized: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
 
     func requestAccess() async -> Bool {
         do {
             // `EKEventStore` isn't Sendable, so its async variant can't be
             // called from the main actor.
-            isAuthorized = try await withCheckedThrowingContinuation { continuation in
+            return try await withCheckedThrowingContinuation { continuation in
                 eventStore.requestFullAccessToEvents { isGranted, error in
                     if let error { continuation.resume(throwing: error) } else { continuation.resume(returning: isGranted) }
                 }
             }
         } catch {
             AppLogger.general.error("Calendar access: \(error.localizedDescription, privacy: .public)")
-            isAuthorized = false
+            return false
         }
-        return isAuthorized
     }
 
     /// Adds an all-day event on the deadline and returns its identifier.
@@ -54,12 +54,15 @@ final class CalendarService {
 
     /// Does nothing if the user already removed the event.
     func removeEvent(identifier: String) throws {
-        guard isAuthorized, let event = eventStore.event(withIdentifier: identifier) else { return }
+        guard isAuthorized else { throw CalendarError.noAccess }
+        guard let event = eventStore.event(withIdentifier: identifier) else { return }
         try eventStore.remove(event, span: .thisEvent)
     }
 
+    /// Does nothing if the user already removed the event.
     func updateEvent(identifier: String, commitment: LocalCommitment) throws {
-        guard isAuthorized, let event = eventStore.event(withIdentifier: identifier) else { return }
+        guard isAuthorized else { throw CalendarError.noAccess }
+        guard let event = eventStore.event(withIdentifier: identifier) else { return }
         fill(event, from: commitment)
         try eventStore.save(event, span: .thisEvent)
     }

@@ -268,17 +268,23 @@ final class LedgerViewModel {
 
     func fulfill(_ commitment: LocalCommitment) {
         if commitment.source == .auto { ClassifierFeedbackService.recordAutoDetection() }
-        setStatus(.fulfilled, for: [commitment])
+        finish([commitment], as: .fulfilled)
     }
 
     func dismiss(_ commitment: LocalCommitment) {
         // Dismissing a detected item means that it was not a promise.
         if commitment.source == .auto { ClassifierFeedbackService.recordDismissal() }
-        setStatus(.dismissed, for: [commitment])
+        finish([commitment], as: .dismissed)
     }
 
-    func setStatus(_ status: CommitmentStatus, for commitments: [LocalCommitment]) {
-        store.setStatus(status, for: commitments)
+    /// Reopening needs a slot in the plan. See `CommitmentStore.setStatus`.
+    func setStatus(_ status: CommitmentStatus, for commitments: [LocalCommitment]) throws {
+        try store.setStatus(status, for: commitments)
+        cachedSortKey = nil
+    }
+
+    private func finish(_ commitments: [LocalCommitment], as status: CommitmentStatus) {
+        store.finish(commitments, as: status)
         cachedSortKey = nil
     }
 
@@ -324,8 +330,8 @@ final class LedgerViewModel {
         commitments.filter { selectedCommitments.contains($0.id) }
     }
 
-    func bulkUpdateStatus(_ status: CommitmentStatus, in commitments: [LocalCommitment]) {
-        setStatus(status, for: selected(in: commitments))
+    func finishSelected(in commitments: [LocalCommitment], as status: CommitmentStatus) {
+        finish(selected(in: commitments), as: status)
         clearSelection()
     }
 
@@ -343,6 +349,8 @@ final class LedgerViewModel {
             let commitment: LocalCommitment
             let status: CommitmentStatus
             let category: CommitmentCategory
+            let needsReview: Bool
+            let isHeldByPlan: Bool
         }
 
         let id = UUID()
@@ -354,10 +362,15 @@ final class LedgerViewModel {
     private(set) var undo: Undo?
 
     /// Runs `change` on `commitments` and offers to undo it.
-    func performUndoably(_ message: String, on commitments: [LocalCommitment], change: () -> Void) {
+    func performUndoably(_ message: String, on commitments: [LocalCommitment], change: () throws -> Void) rethrows {
         guard !commitments.isEmpty else { return }
-        let before = commitments.map { Undo.Before(commitment: $0, status: $0.status, category: $0.category) }
-        change()
+        let before = commitments.map {
+            Undo.Before(
+                commitment: $0, status: $0.status, category: $0.category,
+                needsReview: $0.needsAIProcessing, isHeldByPlan: $0.isHeldByPlan
+            )
+        }
+        try change()
         undo = Undo(message: message, before: before)
     }
 
@@ -367,6 +380,8 @@ final class LedgerViewModel {
             store.update(item.commitment) {
                 $0.status = item.status
                 $0.category = item.category
+                $0.needsAIProcessing = item.needsReview
+                $0.isHeldByPlan = item.isHeldByPlan
             }
         }
         cachedSortKey = nil

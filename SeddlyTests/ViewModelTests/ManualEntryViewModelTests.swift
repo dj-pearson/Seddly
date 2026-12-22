@@ -44,7 +44,7 @@ struct ManualEntryViewModelTests {
         vm.dollarAmount = "$1,250.50"
         vm.hasDeadline = true
         vm.deadline = .now
-        let commitment = try vm.save(in: context, store: CommitmentStore())
+        let commitment = try vm.save(in: context, store: CommitmentStore { nil })
 
         #expect(commitment.entityName == "Landlord")
         #expect(commitment.dollarAmount == Decimal(string: "1250.50"))
@@ -61,7 +61,7 @@ struct ManualEntryViewModelTests {
         vm.entityName = "Vermieter"
         vm.summary = "Kaution"
         vm.dollarAmount = "1.250,50"
-        let commitment = try vm.save(in: context, store: CommitmentStore())
+        let commitment = try vm.save(in: context, store: CommitmentStore { nil })
         #expect(commitment.dollarAmount == Decimal(string: "1250.50"))
         #expect(ManualEntryViewModel(editing: commitment, locale: german).dollarAmount == "1250,5")
 
@@ -73,7 +73,7 @@ struct ManualEntryViewModelTests {
     @Test("Editing changes the same commitment and keeps the rest")
     func edit() throws {
         let context = try TestStore.context()
-        let store = CommitmentStore()
+        let store = CommitmentStore { nil }
         let original = try store.add(
             CommitmentDraft(entityName: "Acme", summary: "Pay", fullText: "We will pay", deadline: .now, source: .auto),
             in: context
@@ -99,6 +99,6 @@ struct ManualEntryViewModelTests {
         #expect(vm.dollarAmount == "45")
         #expect(vm.hasDeadline)
         vm.entityName = "Dana Lee"
-        #expect(try vm.save(in: context, store: CommitmentStore()).fullText == text)
+        #expect(try vm.save(in: context, store: CommitmentStore { nil }).fullText == text)
     }
 }

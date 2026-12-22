@@ -170,10 +170,8 @@ final class AccountService {
     }
 
     func signOut() async {
-        do {
-            try await client.auth.signOut()
-        } catch {
-            AppLogger.auth.error("Sign out: \(error.localizedDescription, privacy: .public)")
+        if let error = await client.auth.signOut() {
+            AppLogger.auth.error("Session not deleted, next launch tries again: \(error.localizedDescription, privacy: .public)")
         }
         defaults.removeObject(forKey: Self.presentedKey)
         defaults.removeObject(forKey: Self.deviceKey)

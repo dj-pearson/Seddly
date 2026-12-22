@@ -30,7 +30,7 @@ struct ScreenshotProcessingServiceTests {
         context = try TestStore.context()
         let fake = fakeAI
         service = ScreenshotProcessingService(
-            store: CommitmentStore(), destination: "api.example.com",
+            store: CommitmentStore { nil }, destination: "api.example.com",
             extract: { try fake.extract($0) },
             read: { id, _ in
                 if id == "deleted" { throw BackendError(.photoUnavailable) }

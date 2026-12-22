@@ -11,13 +11,11 @@ extension View {
 
 private struct PreviewServices: ViewModifier {
     @State private var services = AppServices.shared
-    @State private var calendar = CalendarService()
     @State private var lock = AppLock()
 
     func body(content: Content) -> some View {
         content
             .appServices(services)
-            .environment(calendar)
             .environment(lock)
             .modelContainer(services.container)
     }

@@ -68,26 +68,58 @@ final class CommitmentStore {
     @ObservationIgnored var didSave: @MainActor (ModelContext, Change) -> Void = { _, _ in }
 
     @ObservationIgnored private var reminders: Task<Void, Never>?
+    @ObservationIgnored private let activeLimit: () -> Int?
+
+    /// - Parameter activeLimit: how many active commitments the plan allows. The
+    ///   default works in extensions too, which don't run StoreKit.
+    init(activeLimit: @escaping () -> Int? = { (AppGroupDefaults.lastKnownTier ?? .free).activeLimit }) {
+        self.activeLimit = activeLimit
+    }
+
+    // MARK: - Plan limit
+
+    private func hasRoom(for count: Int = 1, in context: ModelContext) throws -> Bool {
+        guard let limit = activeLimit() else { return true }
+        let (fulfilled, dismissed) = (CommitmentStatus.fulfilled.rawValue, CommitmentStatus.dismissed.rawValue)
+        let active = try context.fetchCount(FetchDescriptor<LocalCommitment>(predicate: #Predicate {
+            $0.statusRaw != fulfilled && $0.statusRaw != dismissed && !$0.needsAIProcessing
+        }))
+        return PlanLimit.hasRoom(active: active, adding: count, limit: limit)
+    }
+
+    private func requireRoom(for count: Int = 1, in context: ModelContext?) throws {
+        guard let context, let limit = activeLimit(), try !hasRoom(for: count, in: context) else { return }
+        throw PlanLimit.Reached(limit: limit)
+    }
 
     // MARK: - Create
 
+    /// Throws `PlanLimit.Reached` when the user adds one by hand without a free
+    /// slot. Found and shared ones are kept for review instead.
     @discardableResult
     func add(_ draft: CommitmentDraft, in context: ModelContext) throws -> LocalCommitment {
-        let commitment = insert(draft, in: context)
-        try save(context)
-        return commitment
+        try add([draft], in: context)[0]
     }
 
     /// Adds several at once with one save.
     @discardableResult
     func add(_ drafts: [CommitmentDraft], in context: ModelContext) throws -> [LocalCommitment] {
         guard !drafts.isEmpty else { return [] }
-        let commitments = drafts.map { insert($0, in: context) }
+        let commitments: [LocalCommitment]
+        do {
+            commitments = try drafts.map { try insert($0, in: context) }
+        } catch {
+            // All or none, also of what the caller inserted with them.
+            context.rollback()
+            throw error
+        }
         try save(context)
         return commitments
     }
 
-    private func insert(_ draft: CommitmentDraft, in context: ModelContext) -> LocalCommitment {
+    private func insert(_ draft: CommitmentDraft, in context: ModelContext) throws -> LocalCommitment {
+        if draft.source == .manual, !draft.needsReview { try requireRoom(in: context) }
+        let isHeld = try !draft.needsReview && !hasRoom(in: context)
         let name = draft.entityName.trimmingCharacters(in: .whitespacesAndNewlines)
         let commitment = LocalCommitment(
             entityName: name.isEmpty ? OnDeviceParser.unknownCounterparty : name,
@@ -102,8 +134,9 @@ final class CommitmentStore {
             screenshotAssetID: draft.screenshotAssetID,
             screenshotDate: draft.screenshotDate,
             notes: draft.notes,
-            needsAIProcessing: draft.needsReview
+            needsAIProcessing: draft.needsReview || isHeld
         )
+        commitment.isHeldByPlan = isHeld
         commitment.category = draft.category
         commitment.counterpartyPhone = draft.phone
         commitment.status = DeadlineRules.reconciledStatus(status: .pending, deadline: commitment.deadline)
@@ -152,12 +185,32 @@ final class CommitmentStore {
         update([commitment], edit)
     }
 
-    func setStatus(_ status: CommitmentStatus, for commitments: [LocalCommitment]) {
+    /// Changes all or none. Throws `PlanLimit.Reached` when reopening needs more
+    /// slots than the plan has left.
+    func setStatus(_ status: CommitmentStatus, for commitments: [LocalCommitment]) throws {
+        guard !status.isFinished else { return finish(commitments, as: status) }
+        // Those in the review queue get their slot when the user keeps them.
+        let reopened = commitments.filter { $0.status.isFinished && !$0.needsAIProcessing }.count
+        if reopened > 0 { try requireRoom(for: reopened, in: commitments[0].modelContext) }
         update(commitments) { $0.status = DeadlineRules.reconciledStatus(status: status, deadline: $0.deadline) }
     }
 
-    func setStatus(_ status: CommitmentStatus, for commitment: LocalCommitment) {
-        setStatus(status, for: [commitment])
+    /// Fulfilled or dismissed. Never limited, and settles the review as well.
+    func finish(_ commitments: [LocalCommitment], as status: CommitmentStatus) {
+        update(commitments) {
+            $0.status = status
+            $0.needsAIProcessing = false
+            $0.isHeldByPlan = false
+        }
+    }
+
+    /// Moves an item from the review queue into the ledger.
+    func keepReviewed(_ commitment: LocalCommitment) throws {
+        if !commitment.status.isFinished { try requireRoom(in: commitment.modelContext) }
+        try edit(commitment) {
+            $0.needsAIProcessing = false
+            $0.isHeldByPlan = false
+        }
     }
 
     /// Snoozing only hides the item on this device, so it is not synced.
@@ -329,11 +382,12 @@ final class CommitmentStore {
     }
 
     /// The shared "open" query: pending plus overdue, soonest deadline first.
+    /// Without those waiting for review, which nobody has confirmed yet.
     nonisolated static func openCommitments(in context: ModelContext) -> [LocalCommitment] {
         let pending = CommitmentStatus.pending.rawValue
         let overdue = CommitmentStatus.overdue.rawValue
         let descriptor = FetchDescriptor<LocalCommitment>(
-            predicate: #Predicate { $0.statusRaw == pending || $0.statusRaw == overdue }
+            predicate: #Predicate { ($0.statusRaw == pending || $0.statusRaw == overdue) && !$0.needsAIProcessing }
         )
         return ((try? context.fetch(descriptor)) ?? []).sorted {
             ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture)

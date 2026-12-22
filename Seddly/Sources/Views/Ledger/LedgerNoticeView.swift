@@ -106,10 +106,10 @@ private struct BulkActionBar: View {
         HStack {
             Button("Select all") { viewModel.selectAll(viewModel.sortedCommitments(visible)) }
             Spacer()
-            Button("Fulfilled") { setStatus(.fulfilled) }
+            Button("Fulfilled") { finish(as: .fulfilled) }
                 .disabled(count < 1)
             Spacer()
-            Button("Dismiss") { setStatus(.dismissed) }
+            Button("Dismiss") { finish(as: .dismissed) }
                 .disabled(count < 1)
             Spacer()
             Button("More", action: onMore)
@@ -124,11 +124,11 @@ private struct BulkActionBar: View {
         .accessibilityLabel("Actions for \(count) selected items")
     }
 
-    private func setStatus(_ status: CommitmentStatus) {
+    private func finish(as status: CommitmentStatus) {
         let items = viewModel.selected(in: visible)
         SeddlyMotion.run {
             viewModel.performUndoably(String(localized: "Changed \(items.count) items"), on: items) {
-                viewModel.bulkUpdateStatus(status, in: items)
+                viewModel.finishSelected(in: items, as: status)
             }
         }
         HapticsService.success()

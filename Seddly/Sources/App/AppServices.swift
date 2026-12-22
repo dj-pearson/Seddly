@@ -26,6 +26,8 @@ final class AppServices {
     /// Commitments found by the last pass, for a short notice in the ledger.
     private(set) var foundCount = 0
 
+    let calendar: CalendarService
+    @ObservationIgnored private let calendarReconciler: CalendarReconciler
     @ObservationIgnored private var watch: WatchConnectionService?
     @ObservationIgnored private var pass: Task<Void, Never>?
     @ObservationIgnored private var isLaunched = false
@@ -70,6 +72,9 @@ final class AppServices {
         let account = AccountService(client: BackendClient(configuration: configuration, auth: auth))
         self.account = account
         subscription = SubscriptionService()
+        let calendar = CalendarService()
+        self.calendar = calendar
+        calendarReconciler = CalendarReconciler(events: calendar)
         sync = SyncCoordinator(remote: account.client, store: CommitmentStore.shared)
         processing = ScreenshotProcessingService(
             store: CommitmentStore.shared,
@@ -231,6 +236,9 @@ final class AppServices {
     }
 
     private func didSave(_ context: ModelContext, _ change: CommitmentStore.Change) {
+        if let message = calendarReconciler.reconcile(in: context, reportsErrors: change == .local) {
+            store.saveErrorMessage = message
+        }
         updateSurfaces()
         guard let userID = syncUserID else {
             if change == .local, let deletionUserID {
@@ -252,7 +260,7 @@ final class AppServices {
             commitment.deadline.map {
                 LiveActivityService.Candidate(
                     id: commitment.id, entityName: commitment.entityName, summary: commitment.summary,
-                    dueBy: DeadlineRules.overdueInstant(for: $0)
+                    deadline: $0, dueBy: DeadlineRules.overdueInstant(for: $0)
                 )
             }
         })
@@ -296,7 +304,7 @@ final class AppServices {
         guard command.action == .fulfill, let id = command.commitmentID else { return }
         let descriptor = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.id == id })
         guard let commitment = try? context.fetch(descriptor).first, commitment.isOpen else { return }
-        store.setStatus(.fulfilled, for: commitment)
+        store.finish([commitment], as: .fulfilled)
     }
 
     // MARK: - Reminders
@@ -382,6 +390,7 @@ final class AppServices {
         // Otherwise the next scan would bring the same screenshots back.
         AppGroupDefaults.scanCursor = .now
         AppGroupDefaults.store.removeObject(forKey: AppGroupDefaults.Key.autoAnalyze)
+        AppGroupDefaults.store.removeObject(forKey: AppGroupDefaults.Key.liveActivity)
         return note
     }
 

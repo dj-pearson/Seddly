@@ -5,7 +5,6 @@ import SwiftUI
 struct SeddlyApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var services = AppServices.shared
-    @State private var calendarService = CalendarService()
     @State private var lock = AppLock()
     @State private var showsStoreProblem = AppServices.shared.storeProblem != nil
 
@@ -18,7 +17,6 @@ struct SeddlyApp: App {
                 ContentView()
             }
             .appServices(services)
-            .environment(calendarService)
             .environment(lock)
             .onOpenURL { services.links.open($0, in: services.context) }
             .modifier(AppAlerts(services: services, showsStoreProblem: $showsStoreProblem))
@@ -47,6 +45,7 @@ extension View {
             .environment(services.account)
             .environment(services.subscription)
             .environment(services.sync)
+            .environment(services.calendar)
     }
 }
 

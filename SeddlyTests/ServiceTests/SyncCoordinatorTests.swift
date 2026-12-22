@@ -103,7 +103,7 @@ private actor FakeServer: SyncRemote {
 @Suite("Sync")
 struct SyncCoordinatorTests {
     private let server = FakeServer()
-    private let store = CommitmentStore()
+    private let store = CommitmentStore { nil }
     private let context: ModelContext
     private let sync: SyncCoordinator
 
@@ -149,12 +149,25 @@ struct SyncCoordinatorTests {
         #expect(sync.pendingCount == 0)
     }
 
+    @Test("An item in the review queue is uploaded once it is kept")
+    func reviewQueue() async throws {
+        let found = try store.add(CommitmentDraft(
+            entityName: "Acme", summary: "Maybe", fullText: "Maybe", source: .shareSheet, needsReview: true
+        ), in: context)
+        await sync.sync(userID: "user", in: context)
+        #expect(await server.commitment(found.id) == nil)
+
+        try store.keepReviewed(found)
+        await sync.sync(userID: "user", in: context)
+        #expect(await server.commitment(found.id) != nil)
+    }
+
     @Test("Update: an edit reaches the server, and one from there reaches this device")
     func update() async throws {
         let mine = try add("Pay the invoice")
         await sync.sync(userID: "user", in: context)
 
-        store.setStatus(.fulfilled, for: mine)
+        store.finish([mine], as: .fulfilled)
         await sync.sync(userID: "user", in: context)
         #expect(await server.commitment(mine.id)?.status == .fulfilled)
 

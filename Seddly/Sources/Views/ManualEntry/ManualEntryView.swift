@@ -235,6 +235,9 @@ struct ManualEntryView: View {
         }
         do {
             try viewModel.save(in: modelContext, store: services.store)
+        } catch let error as PlanLimit.Reached {
+            saveError = error.localizedDescription
+            return
         } catch {
             saveError = String(localized: "\(error.localizedDescription) Free up some storage and try again.")
             return

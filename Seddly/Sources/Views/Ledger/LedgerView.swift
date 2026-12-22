@@ -25,7 +25,7 @@ struct LedgerView: View {
         LedgerViewModel.shownHistory(commitments, tier: subscription.currentTier)
     }
 
-    private var activeCount: Int { commitments.filter { !$0.status.isFinished }.count }
+    private var activeCount: Int { commitments.filter(\.isActive).count }
 
     private var notice: LedgerNotice? {
         LedgerNotice.current(.init(

@@ -799,6 +799,7 @@
     },
     "Keep asking me" : {},
     "Keep separate" : {},
+    "Keep the real ones. Until then they don't count as active and send no reminders." : {},
     "Keep the record" : {},
     "Keep track of what people promised you" : {},
     "Landlord" : {},
@@ -1064,7 +1065,6 @@
     "Seddly has nothing saved from %@." : {},
     "Seddly is empty now, as after a new install." : {},
     "Seddly is locked" : {},
-    "Seddly isn't sure about these. Keep the real ones." : {},
     "Seddly may not send notifications. Allow them in Settings, then set the reminder again." : {},
     "Seddly reads images, and this item doesn't contain one." : {},
     "Seddly saves who said what and by when, reminds you, and keeps the record in case you need it." : {},
@@ -1165,6 +1165,7 @@
     "The commitment was deleted, but its calendar event wasn't. Remove it in the Calendar app." : {},
     "The file couldn't be made: %@ Free up some storage and try again." : {},
     "The file holds every commitment with its original text and notes. Screenshots aren't included." : {},
+    "The Free plan tracks %lld active promises, so this one waits here. Finish one or upgrade to keep it." : {},
     "The Free plan tracks %lld active promises. Finish one or upgrade to add more." : {},
     "The Keychain isn't available: %@. Unlock your device and try again." : {},
     "The message is read on this device." : {},
@@ -1229,6 +1230,7 @@
     "Use a template" : {},
     "Use on-device detection only" : {},
     "Version" : {},
+    "Waiting for review in Seddly: %lld. The Free plan tracks %lld active promises. Finish one or upgrade to keep more." : {},
     "Waiting to upload" : {},
     "Wake" : {
       "comment" : "Ends the snooze of a commitment."

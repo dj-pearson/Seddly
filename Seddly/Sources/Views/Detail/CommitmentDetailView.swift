@@ -23,6 +23,7 @@ struct CommitmentDetailView: View {
         let message: String
         /// The fix is a permission in the Settings app.
         var needsSettings = false
+        var needsPlan = false
     }
 
     private var status: CommitmentStatus { commitment.isOverdue ? .overdue : commitment.status }
@@ -58,7 +59,7 @@ struct CommitmentDetailView: View {
                     .accessibilityIdentifier("detail.edit")
             }
         }
-        .sheet(item: $sheet, onDismiss: updateCalendarEvent) { sheet in
+        .sheet(item: $sheet) { sheet in
             switch sheet {
             case .edit:
                 ManualEntryView(editing: commitment)
@@ -92,6 +93,9 @@ struct CommitmentDetailView: View {
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
+                }
+                if problem.needsPlan, let flow {
+                    Button("See plans") { flow.sheet = .plans }
                 }
                 Button("OK", role: .cancel) {}
             } message: { problem in
@@ -263,12 +267,11 @@ struct CommitmentDetailView: View {
     // MARK: - Actions
 
     private func setStatus(_ status: CommitmentStatus) {
-        services.store.setStatus(status, for: commitment)
-        HapticsService.tap()
-        if status.isFinished, let eventID = commitment.calendarEventID {
-            removeFromCalendar(eventID)
-        } else {
-            updateCalendarEvent()
+        do {
+            try services.store.setStatus(status, for: [commitment])
+            HapticsService.tap()
+        } catch {
+            problem = Problem(message: error.localizedDescription, needsPlan: error is PlanLimit.Reached)
         }
     }
 
@@ -299,7 +302,7 @@ struct CommitmentDetailView: View {
         attempt {
             let eventID = try calendar.createEvent(for: commitment)
             // The event exists only on this device, so nothing is synced.
-            commitment.calendarEventID = eventID
+            commitment.linkCalendarEvent(eventID)
             try modelContext.save()
             HapticsService.success()
         }
@@ -308,19 +311,9 @@ struct CommitmentDetailView: View {
     private func removeFromCalendar(_ eventID: String) {
         attempt {
             try calendar.removeEvent(identifier: eventID)
-            commitment.calendarEventID = nil
+            commitment.linkCalendarEvent(nil)
             try modelContext.save()
         }
-    }
-
-    private func updateCalendarEvent() {
-        guard let eventID = commitment.calendarEventID else { return }
-        // Without a deadline there is no day for the event to be on.
-        guard commitment.deadline != nil else {
-            removeFromCalendar(eventID)
-            return
-        }
-        attempt { try calendar.updateEvent(identifier: eventID, commitment: commitment) }
     }
 
     private func attempt(_ calendarChange: () throws -> Void) {

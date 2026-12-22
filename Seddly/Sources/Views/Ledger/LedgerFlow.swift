@@ -199,6 +199,7 @@ private struct BulkEditView: View {
     let viewModel: LedgerViewModel
     let commitments: [LocalCommitment]
     @Environment(\.dismiss) private var dismiss
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
@@ -206,7 +207,7 @@ private struct BulkEditView: View {
                 Section("Set status") {
                     ForEach(CommitmentStatus.choices) { status in
                         Button {
-                            apply { viewModel.setStatus(status, for: commitments) }
+                            apply { try viewModel.setStatus(status, for: commitments) }
                         } label: {
                             Label(status.label, systemImage: status.icon)
                         }
@@ -232,12 +233,22 @@ private struct BulkEditView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .alert("Not saved", isPresented: Binding(read: { problem != nil }, write: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(problem ?? "")
+        }
     }
 
-    private func apply(_ change: () -> Void) {
-        viewModel.performUndoably(
-            String(localized: "Changed \(commitments.count) items"), on: commitments, change: change
-        )
+    private func apply(_ change: () throws -> Void) {
+        do {
+            try viewModel.performUndoably(
+                String(localized: "Changed \(commitments.count) items"), on: commitments, change: change
+            )
+        } catch {
+            problem = error.localizedDescription
+            return
+        }
         viewModel.clearSelection()
         dismiss()
     }

@@ -7,7 +7,7 @@ import Testing
 @Suite("Commitment store")
 struct CommitmentStoreTests {
     private let context: ModelContext
-    private let store = CommitmentStore()
+    private let store = CommitmentStore { nil }
 
     init() throws { context = try TestStore.context() }
 
@@ -73,7 +73,7 @@ struct CommitmentStoreTests {
         store.didSave = { _, _ in changes += 1 }
         let commitment = try store.add(draft("Acme"), in: context)
         store.update(commitment) { $0.notes = "Called" }
-        store.setStatus(.fulfilled, for: commitment)
+        store.finish([commitment], as: .fulfilled)
         try store.delete([commitment], in: context)
         #expect(changes == 4)
     }
@@ -95,7 +95,7 @@ struct CommitmentStoreTests {
         try store.add(draft("Late", deadline: TestStore.days(-1)), in: context)
         try store.add(draft("Soon", deadline: TestStore.days(4)), in: context)
         let done = try store.add(draft("Done", deadline: TestStore.days(4)), in: context)
-        store.setStatus(.fulfilled, for: done)
+        store.finish([done], as: .fulfilled)
         #expect(CommitmentStore.reminderSnapshots(in: context).map(\.entityName) == ["Late", "Soon"])
     }
 }

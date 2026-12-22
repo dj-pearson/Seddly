@@ -134,7 +134,9 @@ final class SyncCoordinator {
     }
 
     func updatePendingCount(in context: ModelContext) {
-        let commitments = try? context.fetchCount(FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.isDirty }))
+        let commitments = try? context.fetchCount(FetchDescriptor<LocalCommitment>(
+            predicate: #Predicate { $0.isDirty && !$0.needsAIProcessing }
+        ))
         let entities = try? context.fetchCount(FetchDescriptor<LocalEntity>(predicate: #Predicate { $0.isDirty }))
         let deleted = try? context.fetchCount(FetchDescriptor<SyncTombstone>())
         pendingCount = (commitments ?? 0) + (entities ?? 0) + (deleted ?? 0)
@@ -439,8 +441,9 @@ final class SyncCoordinator {
 
     /// Returns how many rows were stored.
     private func pushCommitments(_ context: ModelContext, to remote: any SyncRemote) async throws -> Int {
+        // On another device an item from the review queue would look confirmed.
         let dirty = try context.fetch(FetchDescriptor<LocalCommitment>(
-            predicate: #Predicate { $0.isDirty && $0.syncFailureRaw == nil }
+            predicate: #Predicate { $0.isDirty && $0.syncFailureRaw == nil && !$0.needsAIProcessing }
         ))
         // Edits made after this moment are not in the records.
         let sentAt = Date.now

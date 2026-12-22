@@ -19,8 +19,14 @@ final class LocalCommitment {
     var notes: String?
     /// True while the item waits in the review queue for the user to confirm it.
     var needsAIProcessing: Bool
+    /// In the review queue only because the Free plan had no slot for it.
+    var isHeldByPlan: Bool = false
     var categoryRaw: String?
     var calendarEventID: String?
+    /// `updatedAt` when the calendar event was last written.
+    var calendarEventVersion: Date?
+    /// The event was removed because this was finished. Reopening restores it.
+    var returnsToCalendar: Bool = false
     var customStatusLabel: String?
     var workflowID: UUID?
     var createdAt: Date
@@ -74,6 +80,16 @@ final class LocalCommitment {
 
     /// Still waiting on the other party. Includes overdue items.
     var isOpen: Bool { status.isOpen }
+
+    /// Counts towards the Free plan's limit.
+    var isActive: Bool { PlanLimit.isActive(status: status, needsReview: needsAIProcessing) }
+
+    /// Remembers the event of this commitment, or that it has none.
+    func linkCalendarEvent(_ identifier: String?) {
+        calendarEventID = identifier
+        calendarEventVersion = identifier == nil ? nil : updatedAt
+        returnsToCalendar = false
+    }
 
     var isOverdue: Bool { DeadlineRules.isOverdue(status: status, deadline: deadline) }
 
