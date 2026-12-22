@@ -1799,3 +1799,26 @@ been, and every remaining failure is now visible in a real log.
   ALSO CONFIRMED this run: US-195 worked — "Secrets Scanning" dropped out
           of the failed-jobs list entirely, and US-196 worked — resource
           linking passed and the build advanced from 17 to 19 tasks.
+
+================================================================================
+LOOP 11 — ENTERPRISE READINESS                                      2026-12-22
+================================================================================
+  Five audits found that neither app had ever compiled, no purchase could reach
+  the server, any signed-in user could make themselves Pro+, and several
+  features reported success while doing nothing. They became US-199 to US-256.
+
+  BUILT AND PROVEN: backend, Android, website, brand, docs, Swift core.
+  BUILT, NOT PROVEN: the iOS app. 21 stories stay passes:false until Xcode
+          builds it. The owner chose to keep iOS CI on the self-hosted Mac.
+  NOT STARTED: LEAP-001 to LEAP-020, except defects in LEAP-001 and LEAP-003.
+
+  LEARNINGS
+  - A green `passes` flag meant nothing before this loop: nothing had been
+    built. Set it only when a named test or CI job proves the story.
+  - docs/BACKEND_CONTRACT.md is the shared spec. Change it first, then the
+    server and both apps, and update the shared fixtures in the same commit.
+  - Fresh reviewers found serious bugs after every builder reported success
+    (double billing, refunds forgotten, quota reset). Keep that second pass.
+  - Pure Swift logic belongs in Seddly/Sources/Shared/Core, where `swift test`
+    runs on Linux. The rest of the app needs a Mac.
+  - The owner's launch steps are in docs/LAUNCH_CHECKLIST.md.

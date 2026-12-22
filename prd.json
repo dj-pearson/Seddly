@@ -5,11 +5,11 @@
   "ralphLoop": {
     "currentLoop": 11,
     "lastReviewDate": "2026-12-22",
-    "passingCount": 27,
+    "passingCount": 67,
     "totalCount": 108,
-    "completionRate": "25%",
+    "completionRate": "62%",
     "reviewer": "Claude Code enterprise readiness audit",
-    "verdict": "In progress"
+    "verdict": "Loop 11 - backend, Android and website are built, tested and green on GitHub for the first time. iOS code is complete but unproven: 21 stories stay false until the self-hosted Mac builds it. Nothing is deployed or in a store. The LEAP growth stories have not been started, except the parts of LEAP-001 and LEAP-003 that were defects."
   },
   "previousLoops": [
     {
@@ -524,8 +524,8 @@
         "A database test proves insert, update and delete of tier columns are rejected for authenticated and anon"
       ],
       "priority": 12.01,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-200",
@@ -538,8 +538,8 @@
         "A database test covers it"
       ],
       "priority": 12.02,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-201",
@@ -553,8 +553,8 @@
         "Tests cover both platforms with fixtures"
       ],
       "priority": 12.03,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-202",
@@ -569,8 +569,8 @@
         "Environment and bundle id are enforced"
       ],
       "priority": 12.04,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-203",
@@ -583,8 +583,8 @@
         "A daily quota per user is enforced"
       ],
       "priority": 12.05,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-204",
@@ -596,8 +596,8 @@
         "A test proves concurrent calls cannot exceed the limit"
       ],
       "priority": 12.06,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-205",
@@ -611,8 +611,8 @@
         "Database tests cover the full push, pull and delete cycle as two users"
       ],
       "priority": 12.07,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-206",
@@ -626,8 +626,8 @@
         "Unit tests cover each case"
       ],
       "priority": 12.08,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-207",
@@ -640,8 +640,8 @@
         "A database test proves no rows remain"
       ],
       "priority": 12.09,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-208",
@@ -654,8 +654,8 @@
         "Clients cannot alter their own audit log"
       ],
       "priority": 12.1,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-209",
@@ -667,8 +667,8 @@
         "register_device_token exists; 410 responses prune tokens; sends are paginated"
       ],
       "priority": 12.11,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-210",
@@ -681,8 +681,8 @@
         "Handler tests cover it"
       ],
       "priority": 12.12,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-211",
@@ -696,8 +696,8 @@
         "The deploy job applies migrations before functions"
       ],
       "priority": 12.13,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
     },
     {
       "id": "US-212",
@@ -711,7 +711,7 @@
       ],
       "priority": 12.14,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-213",
@@ -725,7 +725,7 @@
       ],
       "priority": 12.15,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-214",
@@ -739,7 +739,7 @@
       ],
       "priority": 12.16,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-215",
@@ -753,7 +753,7 @@
       ],
       "priority": 12.17,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-216",
@@ -767,7 +767,7 @@
       ],
       "priority": 12.18,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-217",
@@ -781,7 +781,7 @@
       ],
       "priority": 12.19,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-218",
@@ -796,7 +796,7 @@
       ],
       "priority": 12.2,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-219",
@@ -810,7 +810,7 @@
       ],
       "priority": 12.21,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-220",
@@ -822,8 +822,8 @@
         "Any pin kept is verified and has a rotation plan; otherwise platform trust is used"
       ],
       "priority": 12.22,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. The pins could never match, so pinning was removed in favour of platform trust."
     },
     {
       "id": "US-221",
@@ -836,7 +836,7 @@
       ],
       "priority": 12.23,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-222",
@@ -849,7 +849,7 @@
       ],
       "priority": 12.24,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-223",
@@ -862,8 +862,8 @@
         "Items are tagged with their true source"
       ],
       "priority": 12.25,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. Parser fixtures run on Linux in CI and are shared with Android."
     },
     {
       "id": "US-224",
@@ -876,7 +876,7 @@
       ],
       "priority": 12.26,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac and it works on a paired iPhone and Watch."
     },
     {
       "id": "US-225",
@@ -889,7 +889,7 @@
       ],
       "priority": 12.27,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-226",
@@ -902,7 +902,7 @@
       ],
       "priority": 12.28,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-227",
@@ -915,7 +915,7 @@
       ],
       "priority": 12.29,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-228",
@@ -928,7 +928,7 @@
       ],
       "priority": 12.3,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac and App Lock covers sheets and the app switcher on a device."
     },
     {
       "id": "US-229",
@@ -942,7 +942,7 @@
       ],
       "priority": 12.31,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-230",
@@ -955,7 +955,7 @@
       ],
       "priority": 12.32,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-231",
@@ -968,8 +968,8 @@
         "A test guards against their return"
       ],
       "priority": 12.33,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done on iOS and Android. Tests on both fail if invented praise or false privacy claims return."
     },
     {
       "id": "US-232",
@@ -982,7 +982,7 @@
       ],
       "priority": 12.34,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-233",
@@ -995,7 +995,7 @@
       ],
       "priority": 12.35,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-234",
@@ -1009,7 +1009,7 @@
       ],
       "priority": 12.36,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac and VoiceOver and the largest text size are checked. AA contrast and locale-aware money parsing are proven on Linux."
     },
     {
       "id": "US-235",
@@ -1021,8 +1021,8 @@
         "CI runs those tests on every push"
       ],
       "priority": 12.37,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. `swift test` runs the core on Linux in CI on every push."
     },
     {
       "id": "US-236",
@@ -1036,7 +1036,7 @@
       ],
       "priority": 12.38,
       "passes": false,
-      "notes": ""
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
     },
     {
       "id": "US-237",
@@ -1049,8 +1049,8 @@
         "Lint passes"
       ],
       "priority": 12.39,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-238",
@@ -1063,8 +1063,8 @@
         "CI uses the same toolchain"
       ],
       "priority": 12.4,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-239",
@@ -1077,8 +1077,8 @@
         "Failures are retried and never recorded as complete"
       ],
       "priority": 12.41,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-240",
@@ -1091,8 +1091,8 @@
         "No exact-alarm permission is declared"
       ],
       "priority": 12.42,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-241",
@@ -1104,8 +1104,8 @@
         "Confidence uses 0-10 everywhere"
       ],
       "priority": 12.43,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-242",
@@ -1117,8 +1117,8 @@
         "A failure is reported"
       ],
       "priority": 12.44,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-243",
@@ -1131,8 +1131,8 @@
         "Supabase config comes from build config"
       ],
       "priority": 12.45,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device. Google sign-in needs a real client id to test."
     },
     {
       "id": "US-244",
@@ -1146,8 +1146,8 @@
         "Free limit is enforced"
       ],
       "priority": 12.46,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device. No real Play purchase has been made."
     },
     {
       "id": "US-245",
@@ -1160,8 +1160,8 @@
         "AI text is reviewed or explicitly opted in before sending"
       ],
       "priority": 12.47,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-246",
@@ -1173,8 +1173,8 @@
         "Detail supports full edit, status changes, share and calendar"
       ],
       "priority": 12.48,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-247",
@@ -1187,8 +1187,8 @@
         "Pins are verified with a rotation plan or removed"
       ],
       "priority": 12.49,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-248",
@@ -1201,8 +1201,8 @@
         "The form matches the code"
       ],
       "priority": 12.5,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-249",
@@ -1215,8 +1215,8 @@
         "Insets are correct and brand colors are used in light and dark"
       ],
       "priority": 12.51,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-250",
@@ -1228,8 +1228,8 @@
         "Social image and touch icon render correctly"
       ],
       "priority": 12.52,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. One mark rendered for iOS, watchOS, Android and web by `npm run brand`; renders were viewed."
     },
     {
       "id": "US-251",
@@ -1242,8 +1242,8 @@
         "No cookie banner for cookies that do not exist"
       ],
       "priority": 12.53,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
     },
     {
       "id": "US-252",
@@ -1256,8 +1256,8 @@
         "Reviewed at 390px and 1440px"
       ],
       "priority": 12.54,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
     },
     {
       "id": "US-253",
@@ -1270,8 +1270,8 @@
         "The share page makes no false promise"
       ],
       "priority": 12.55,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
     },
     {
       "id": "US-254",
@@ -1284,8 +1284,8 @@
         "No high or critical audit findings"
       ],
       "priority": 12.56,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
     },
     {
       "id": "US-255",
@@ -1298,8 +1298,8 @@
         "The iOS job uses the newest installed Xcode on the self-hosted Mac and ignores fork pull requests"
       ],
       "priority": 12.57,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. Website, backend, Android, Swift core, SwiftLint and secret scan workflows are green on GitHub. The iOS build job waits for the self-hosted Mac, and the release workflows have never run because they need signing secrets."
     },
     {
       "id": "US-256",
@@ -1312,8 +1312,8 @@
         "Privacy manifest and docs match the code"
       ],
       "priority": 12.58,
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Done. README, SECURITY, LICENSE, SETUP, ARCHITECTURE and LAUNCH_CHECKLIST."
     },
     {
       "id": "US-182",
@@ -1329,8 +1329,8 @@
         "Unit tests cover insert, update, delete, and conflict cases"
       ],
       "priority": 14,
-      "passes": false,
-      "notes": "NOT STARTED — carried to Loop 11. SyncService.kt:129 still returns 0 with the comment 'For now, return 0 as placeholder for remote data merge', so Pro+ sync on Android is push-only: a user with both an iPhone and an Android device sees one-way sync and silent data divergence. This needs real implementation against the Supabase schema plus Room merge semantics matching the iOS SyncService's last-write-wins rule, and unit tests for insert/update/delete/conflict. It was deprioritised behind the build-blocking work because no Android code could compile at all until US-172/173 landed. Note this environment cannot build Android — dl.google.com is blocked by the network policy — so it should be done where the Gradle build can actually run."
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-183",
@@ -1345,8 +1345,8 @@
         "Widget data loading happens off the main thread"
       ],
       "priority": 15,
-      "passes": false,
-      "notes": "NOT STARTED — carried to Loop 11. SeddlyWidget.kt:51 still renders static content with the comment 'For now, showing static placeholder that will be wired to data', so the Android widget ships as a decorative tile while the iOS widget shows live data. Needs the Glance widget reading upcoming commitments from Room off the main thread, an explicit empty state, and update-on-data-change. Same constraint as US-182: deprioritised behind the build-blocking work, and best done where the Android build can run."
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "US-187",
@@ -1361,8 +1361,8 @@
         "SETUP.md documents that a schema bump requires committing the regenerated JSON"
       ],
       "priority": 19,
-      "passes": false,
-      "notes": "NOT STARTED — carried to Loop 11. android/app/schemas/ still does not exist despite build.gradle.kts setting room.schemaLocation, so no Room schema JSON has ever been exported and migration tests cannot run — a schema change can ship a crash on upgrade for every existing install. Deliberately NOT faked: Room schema JSON contains exact DDL and identity hashes generated by KSP at build time, and a hand-written file would be wrong in ways that are worse than an absent one (a bogus identity hash makes Room believe a migration already applied). It must be generated by a real build, which this environment cannot run because dl.google.com is blocked. With US-172/173 fixed, CI can now do it."
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
     },
     {
       "id": "LEAP-001",
@@ -1380,7 +1380,7 @@
       ],
       "priority": 13.05,
       "passes": false,
-      "notes": "Critic: every code claim in the draft was checked against the repo and holds; added the send-silent-push dependency and the exact openKv sites. The edge-runtime claim is stated as something to prove on deploy, since Seddly has no backend stack on the server yet (hub status not-deployed). Competitive rationale (URLs carried from the draft, not re-fetched in this review): Bloop and CaptainShot sell no-account privacy and run no cloud AI; SnapMind requires an account. Account-free plus server-verified entitlement keeps Seddly's privacy pitch while making paid AI real. Every revenue story below depends on this. Size: L. Success metric: share of Pro/Pro+ extraction calls returning 2xx (target >98%), and webhook user-match rate (target 100% of notifications matched to a users row)."
+      "notes": "Loop 11 built the anonymous identity, server verification, entitlement checks, Postgres limiter and retry behaviour (US-201 to US-204, US-216, US-218). Left: the StoreKit test-session tests and a live extraction call need Xcode and a deployed backend. Critic: every code claim in the draft was checked against the repo and holds; added the send-silent-push dependency and the exact openKv sites. The edge-runtime claim is stated as something to prove on deploy, since Seddly has no backend stack on the server yet (hub status not-deployed). Competitive rationale (URLs carried from the draft, not re-fetched in this review): Bloop and CaptainShot sell no-account privacy and run no cloud AI; SnapMind requires an account. Account-free plus server-verified entitlement keeps Seddly's privacy pitch while making paid AI real. Every revenue story below depends on this. Size: L. Success metric: share of Pro/Pro+ extraction calls returning 2xx (target >98%), and webhook user-match rate (target 100% of notifications matched to a users row)."
     },
     {
       "id": "LEAP-002",
@@ -1418,7 +1418,7 @@
       ],
       "priority": 13.14,
       "passes": false,
-      "notes": "Critic: the draft said free users cannot backfill at all. That is false: BackfillView is presented from OnboardingView.swift:21 and LedgerView.swift:334 for every tier; the real gap is that no tier gets AI on backfill and the rule path extracts almost nothing. The fabricated social proof and the false referral promise were moved here from the replaced LEAP-017 and LEAP-006, because this is the funnel that lands on those screens. The draft's '~5x' RevenueCat figure is removed from the claim; re-read the cited report before quoting any multiple. Competitive rationale (draft's citations, not re-fetched): iOS 26 Visual Intelligence and Pixel Screenshots act on one screenshot at a time; a library-wide promise count is something neither shows. Size: M. Success metric: share of installs completing backfill, trial starts per backfill result view, and trial-to-paid from App Store Connect."
+      "notes": "Loop 11 built on-device extraction, reminders for detected dates, honest paywall copy and trials on all plans (US-217, US-221, US-223, US-231). Left: the blurred results screen that leads from backfill to the paywall, AI backfill for paid plans if still wanted, and an Xcode run. Critic: the draft said free users cannot backfill at all. That is false: BackfillView is presented from OnboardingView.swift:21 and LedgerView.swift:334 for every tier; the real gap is that no tier gets AI on backfill and the rule path extracts almost nothing. The fabricated social proof and the false referral promise were moved here from the replaced LEAP-017 and LEAP-006, because this is the funnel that lands on those screens. The draft's '~5x' RevenueCat figure is removed from the claim; re-read the cited report before quoting any multiple. Competitive rationale (draft's citations, not re-fetched): iOS 26 Visual Intelligence and Pixel Screenshots act on one screenshot at a time; a library-wide promise count is something neither shows. Size: M. Success metric: share of installs completing backfill, trial starts per backfill result view, and trial-to-paid from App Store Connect."
     },
     {
       "id": "LEAP-004",
