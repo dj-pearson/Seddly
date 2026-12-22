@@ -1,25 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- US-170: must match the companion iOS app exactly — App Store Connect
-         rejects a submission whose watch app version differs from the app's. -->
+    <key>CFBundleDevelopmentRegion</key>
+    <string>$(DEVELOPMENT_LANGUAGE)</string>
+    <key>CFBundleDisplayName</key>
+    <string>Seddly</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key>
+    <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+    <!-- The same for every target; App Store Connect rejects differing versions. -->
     <key>CFBundleShortVersionString</key>
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
-    <!-- US-171: required for a single-target watchOS app. Without it the bundle
-         is treated as a legacy WatchKit app with a missing extension and fails
-         to launch or validate. -->
+    <!-- One target holds the whole app, without a separate WatchKit extension. -->
     <key>WKApplication</key>
     <true/>
     <key>WKCompanionAppBundleIdentifier</key>
     <string>com.pearsonmedia.Seddly</string>
-    <!-- US-171: WatchLedgerView.onOpenURL already parses seddly-watch:// links,
-         and the complication's widgetURL emits them, but the scheme was never
-         registered — so tapping a complication opened the app to the default
-         view instead of the requested filter. -->
+    <!-- Opened by the complication. -->
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
