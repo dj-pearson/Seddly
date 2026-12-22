@@ -1,296 +1,181 @@
 package com.pearsonmedia.seddly.ui.screens.onboarding
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.clickable
-import com.pearsonmedia.seddly.ui.theme.SeddlyColors
-import com.pearsonmedia.seddly.ui.theme.SeddlyPremium
+import com.pearsonmedia.seddly.R
+import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
+import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
+import com.pearsonmedia.seddly.domain.DeadlineRules
+import com.pearsonmedia.seddly.ui.components.CommitmentRowContent
+import com.pearsonmedia.seddly.ui.components.Panel
+import com.pearsonmedia.seddly.ui.components.PrimaryButton
+import com.pearsonmedia.seddly.ui.components.Rule
+import com.pearsonmedia.seddly.ui.theme.SeddlyTheme
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
-/**
- * Cinematic onboarding flow (US-142). Four pages with unique gradient
- * backdrops, hero icons, staggered bullet animations, and a floating CTA.
- * Mirrors iOS OnboardingView.CinematicPage treatment.
- */
+private const val PAGES = 3
+
+/** Shown until it was finished or skipped once. Asks for no permission: each is asked for where it is needed. */
 @Composable
-fun OnboardingScreen(onFinished: () -> Unit) {
-    val pages = remember {
-        listOf(
-            OnboardingPage(
-                gradient = SeddlyPremium.Gradients.hero,
-                icon = Icons.Default.Shield,
-                title = "Seddly",
-                subtitle = "Hold everyone to their word.",
-                bullets = emptyList()
-            ),
-            OnboardingPage(
-                gradient = Brush.linearGradient(
-                    listOf(Color(0xFF2E5BD8), Color(0xFF854BE0))
-                ),
-                icon = Icons.Default.CameraAlt,
-                title = "How It Works",
-                subtitle = "Three steps to accountability.",
-                bullets = listOf(
-                    Bullet(Icons.Default.CameraAlt, "Screenshot", "Take a screenshot of any promise or agreement."),
-                    Bullet(Icons.Default.CheckCircle, "Extract", "AI detects who promised what — automatically."),
-                    Bullet(Icons.Default.Notifications, "Remind", "Get nudged when deadlines approach or pass.")
-                )
-            ),
-            OnboardingPage(
-                gradient = Brush.linearGradient(
-                    listOf(Color(0xFF178C6B), Color(0xFF0A5985))
-                ),
-                icon = Icons.Default.Lock,
-                title = "Privacy, First",
-                subtitle = "Your screenshots never leave your device.",
-                bullets = listOf(
-                    Bullet(Icons.Default.Check, "On-device", "All text extraction happens on your phone."),
-                    Bullet(Icons.Default.Check, "No uploads", "Screenshots are never sent to our servers."),
-                    Bullet(Icons.Default.Check, "No tracking", "We don't share data with anyone.")
-                )
-            ),
-            OnboardingPage(
-                gradient = Brush.linearGradient(
-                    listOf(Color(0xFFE07A2A), Color(0xFFB83B6E))
-                ),
-                icon = Icons.Default.CheckCircle,
-                title = "Ready to Start",
-                subtitle = "Your first commitment is one screenshot away.",
-                bullets = emptyList()
-            )
-        )
-    }
+fun OnboardingScreen(snackbar: SnackbarHostState, onDone: () -> Unit) =
+    OnboardingContent(rememberPagerState { PAGES }, snackbar, onDone)
 
-    val pagerState = rememberPagerState(pageCount = { pages.size })
+@Composable
+internal fun OnboardingContent(pager: PagerState, snackbar: SnackbarHostState, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        HorizontalPager(state = pagerState) { index ->
-            CinematicPageView(page = pages[index])
-        }
-
-        // Page indicator
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 96.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            repeat(pages.size) { idx ->
-                val selected = pagerState.currentPage == idx
-                val size by animateFloatAsState(
-                    if (selected) 22f else 8f,
-                    animationSpec = SeddlyPremium.Motion.snappy,
-                    label = "dot"
-                )
-                Box(
-                    modifier = Modifier
-                        .width(size.dp)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = if (selected) 1f else 0.4f))
+    val isLast = pager.currentPage == PAGES - 1
+    Scaffold(contentWindowInsets = WindowInsets.safeDrawing, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                if (!isLast) TextButton(onClick = onDone) { Text(stringResource(R.string.onboarding_skip)) }
+            }
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()).widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        when (page) {
+                            0 -> Welcome()
+                            1 -> HowItWorks()
+                            else -> Privacy()
+                        }
+                    }
+                }
+            }
+            Column(
+                Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Dots(pager.currentPage)
+                PrimaryButton(
+                    stringResource(if (isLast) R.string.onboarding_start else R.string.onboarding_next),
+                    { if (isLast) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                    Modifier.fillMaxWidth()
                 )
             }
         }
-
-        // CTA
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 32.dp, vertical = 24.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(50))
-                .background(Color.White)
-                .clickable {
-                    if (pagerState.currentPage < pages.lastIndex) {
-                        scope.launch {
-                            pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                        }
-                    } else {
-                        onFinished()
-                    }
-                }
-                .padding(vertical = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (pagerState.currentPage < pages.lastIndex) "Continue" else "Get Started",
-                color = SeddlyColors.Primary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        // Skip
-        Text(
-            text = "Skip",
-            color = Color.White.copy(alpha = 0.8f),
-            fontSize = 14.sp,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(24.dp)
-                .clickable { onFinished() }
-        )
     }
 }
 
-private data class OnboardingPage(
-    val gradient: Brush,
-    val icon: ImageVector,
-    val title: String,
-    val subtitle: String,
-    val bullets: List<Bullet>
-)
-
-private data class Bullet(
-    val icon: ImageVector,
-    val title: String,
-    val description: String
-)
+@Composable
+private fun Dots(current: Int) {
+    val label = stringResource(R.string.page_of, current + 1, PAGES)
+    Row(Modifier.semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(PAGES) {
+            Box(
+                Modifier.size(width = if (it == current) 24.dp else 8.dp, height = 8.dp)
+                    .background(if (it == current) SeddlyTheme.colors.accentText else SeddlyTheme.colors.rule, CircleShape)
+            )
+        }
+    }
+}
 
 @Composable
-private fun CinematicPageView(page: OnboardingPage) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
+private fun Title(@StringRes text: Int) =
+    Text(stringResource(text), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
 
-    val iconScale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.6f,
-        animationSpec = SeddlyPremium.Motion.celebratory,
-        label = "iconScale"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(page.gradient),
-        contentAlignment = Alignment.Center
-    ) {
-        // Ambient orb
-        Box(
-            modifier = Modifier
-                .size(420.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f))
+@Composable
+private fun ColumnScope.Welcome() {
+    val resources = LocalResources.current
+    val example = remember(resources) {
+        val today = LocalDate.now()
+        fun row(id: String, name: Int, summary: Int, status: CommitmentStatus, inDays: Long, amount: Double?) = CommitmentEntity(
+            id = id, entityName = resources.getString(name), summary = resources.getString(summary), fullText = "",
+            status = status.value, deadline = DeadlineRules.toMillis(today.plusDays(inDays)), dollarAmount = amount
         )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp)
-        ) {
-            Spacer(Modifier.height(80.dp))
-
-            Icon(
-                imageVector = page.icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
-                    .size(96.dp)
-                    .scale(iconScale)
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            Text(
-                text = page.title,
-                color = Color.White,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                text = page.subtitle,
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 17.sp
-            )
-
-            Spacer(Modifier.height(32.dp))
-
-            page.bullets.forEachIndexed { idx, bullet ->
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = fadeIn(animationSpec = tween(400, delayMillis = 250 + idx * 80)) +
-                        slideInVertically(
-                            animationSpec = tween(400, delayMillis = 250 + idx * 80),
-                            initialOffsetY = { it / 4 }
-                        )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = bullet.icon,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                bullet.title,
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                bullet.description,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
+        listOf(
+            row("a", R.string.example_landlord, R.string.example_landlord_promise, CommitmentStatus.OVERDUE, -2, null),
+            row("b", R.string.example_client, R.string.example_client_promise, CommitmentStatus.PENDING, 3, 1800.0)
+        )
+    }
+    val description = stringResource(R.string.example_description)
+    Column(
+        Modifier.clearAndSetSemantics { contentDescription = description }, verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(stringResource(R.string.example), style = MaterialTheme.typography.labelMedium, color = SeddlyTheme.colors.muted)
+        Panel {
+            example.forEachIndexed { index, commitment ->
+                if (index > 0) Rule()
+                CommitmentRowContent(commitment, Modifier.padding(horizontal = 16.dp))
             }
         }
+    }
+    Title(R.string.onboarding_welcome_title)
+    Text(stringResource(R.string.onboarding_welcome_text), style = MaterialTheme.typography.bodyLarge, color = SeddlyTheme.colors.muted)
+}
+
+@Composable
+private fun ColumnScope.HowItWorks() {
+    Title(R.string.onboarding_how_title)
+    Point(Icons.Default.Image, R.string.onboarding_how_capture_title, R.string.onboarding_how_capture_text)
+    Point(Icons.Default.EventAvailable, R.string.onboarding_how_check_title, R.string.onboarding_how_check_text)
+    Point(Icons.Default.NotificationsNone, R.string.onboarding_how_remind_title, R.string.onboarding_how_remind_text)
+}
+
+@Composable
+private fun ColumnScope.Privacy() {
+    Title(R.string.onboarding_privacy_title)
+    Point(Icons.Default.PhoneAndroid, R.string.onboarding_privacy_device_title, R.string.onboarding_privacy_device_text)
+    Point(Icons.Default.AutoAwesome, R.string.onboarding_privacy_ai_title, R.string.onboarding_privacy_ai_text)
+    Point(Icons.Default.Info, R.string.onboarding_privacy_google_title, R.string.onboarding_privacy_google_text)
+}
+
+@Composable
+private fun Point(icon: ImageVector, @StringRes title: Int, @StringRes text: Int) = Row(Modifier.fillMaxWidth()) {
+    Box(Modifier.size(44.dp).background(SeddlyTheme.colors.accentWash, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = SeddlyTheme.colors.accentText)
+    }
+    Column(Modifier.padding(start = 16.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = SeddlyTheme.colors.muted)
     }
 }
