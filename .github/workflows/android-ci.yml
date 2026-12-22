@@ -49,6 +49,9 @@ jobs:
       - name: Build the debug APK
         run: ./gradlew assembleDebug
 
+      - name: Build the unsigned release with R8
+        run: ./gradlew assembleRelease
+
       - name: Check that the database schema is committed
         # Room exports the schema on every build. Migrations are tested against
         # the committed copies, so a change without one cannot be tested.
