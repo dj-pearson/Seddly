@@ -201,7 +201,7 @@ final class CommitmentStore {
                 commitment.entityName = primary.name
                 markChanged(commitment)
             }
-            try addTombstone(for: duplicate, in: context)
+            addTombstone(for: duplicate, in: context)
             context.delete(duplicate)
         }
         primary.updatedAt = .now
@@ -214,27 +214,16 @@ final class CommitmentStore {
     func delete(_ commitments: [LocalCommitment], in context: ModelContext) throws {
         for commitment in commitments {
             if commitment.lastSyncedAt != nil || AppGroupDefaults.isSyncActive {
-                var record = CommitmentRecord(commitment)
-                record.deletedAt = .now
-                context.insert(SyncTombstone(
-                    recordID: commitment.id,
-                    table: .commitments,
-                    payload: try JSONEncoder().encode(record),
-                    deletedAt: .now
-                ))
+                context.insert(SyncTombstone(recordID: commitment.id, table: .commitments, deletedAt: .now))
             }
             context.delete(commitment)
         }
         try save(context)
     }
 
-    func addTombstone(for entity: LocalEntity, in context: ModelContext) throws {
+    func addTombstone(for entity: LocalEntity, in context: ModelContext) {
         guard entity.lastSyncedAt != nil || AppGroupDefaults.isSyncActive else { return }
-        var record = EntityRecord(entity)
-        record.deletedAt = .now
-        context.insert(SyncTombstone(
-            recordID: entity.id, table: .entities, payload: try JSONEncoder().encode(record), deletedAt: .now
-        ))
+        context.insert(SyncTombstone(recordID: entity.id, table: .entities, deletedAt: .now))
     }
 
     /// Takes over what the Share Extension added since the app last ran.

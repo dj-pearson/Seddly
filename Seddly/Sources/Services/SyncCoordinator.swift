@@ -79,13 +79,39 @@ final class SyncCoordinator {
         }
     }
 
-    /// Forgets the server. The ledger stays; a later sign-in uploads all of it.
+    /// Sends deletions only. A lapsed subscription ends uploads, but what the
+    /// user deletes must still disappear from the server.
+    func sendDeletions(userID: String, in context: ModelContext) async {
+        while let running { await running.value }
+        guard metadata?.userID == userID else { return }
+        let task = Task {
+            defer { self.running = nil }
+            do {
+                try await self.pushTombstones(context)
+            } catch {
+                // They stay in the store, and the next pass sends them.
+                let failure = BackendError(wrapping: error).failure
+                AppLogger.sync.error("Deletions not sent: \(failure.rawValue, privacy: .public)")
+            }
+            self.updatePendingCount(in: context)
+        }
+        running = task
+        await task.value
+    }
+
+    /// Ends syncing after a sign-out. Whose rows these are is remembered: if
+    /// the same user returns, sync continues, and `prepare` handles another.
     func stop() {
         scheduled?.cancel()
-        metadata = nil
         state = .idle
         pendingCount = 0
         rejectedCount = 0
+    }
+
+    /// After all data was deleted, here and on the server.
+    func reset() {
+        stop()
+        metadata = nil
     }
 
     func updatePendingCount(in context: ModelContext) {
@@ -108,8 +134,10 @@ final class SyncCoordinator {
             try await pullEntities(&current, context: context)
             try await pullCommitments(&current, context: context)
             linkEntities(in: context)
-            try await pushEntities(context)
+            // First, because the server accepts these even when it refuses the
+            // uploads for lack of a subscription.
             try await pushTombstones(context)
+            try await pushEntities(context)
             let uploaded = try await pushCommitments(context)
             if uploaded > 0 { PrivacyAuditService.recordCloudSync(commitmentCount: uploaded, in: context) }
             try store.save(context, change: .derived)
@@ -129,8 +157,7 @@ final class SyncCoordinator {
         }
     }
 
-    /// Starts over when a different user signed in: nothing on this device is
-    /// known to be on their server.
+    /// Starts over when a different user signed in.
     private func prepare(userID: String, context: ModelContext, isManual: Bool) throws -> Metadata {
         if isManual {
             let refused = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.syncFailureRaw != nil })
@@ -138,15 +165,36 @@ final class SyncCoordinator {
         }
         if let metadata, metadata.userID == userID { return metadata }
 
-        for commitment in try context.fetch(FetchDescriptor<LocalCommitment>()) {
-            commitment.isDirty = true
-            commitment.lastSyncedAt = nil
-            commitment.syncFailureRaw = nil
+        let hasPrevious = metadata != nil
+        for row in try context.fetch(FetchDescriptor<LocalCommitment>()) {
+            switch SyncRules.accountChange(
+                hasPreviousAccount: hasPrevious, wasSynced: row.lastSyncedAt != nil, isDirty: row.isDirty
+            ) {
+            case .remove:
+                context.delete(row)
+                continue
+            case .renewID: row.id = UUID()
+            case .keep: break
+            }
+            row.isDirty = true
+            row.lastSyncedAt = nil
+            row.syncFailureRaw = nil
         }
-        for entity in try context.fetch(FetchDescriptor<LocalEntity>()) {
-            entity.isDirty = true
-            entity.lastSyncedAt = nil
+        for row in try context.fetch(FetchDescriptor<LocalEntity>()) {
+            switch SyncRules.accountChange(
+                hasPreviousAccount: hasPrevious, wasSynced: row.lastSyncedAt != nil, isDirty: row.isDirty
+            ) {
+            case .remove:
+                // `linkEntities` adds a person again if a kept row needs them.
+                context.delete(row)
+                continue
+            case .renewID: row.id = UUID()
+            case .keep: break
+            }
+            row.isDirty = true
+            row.lastSyncedAt = nil
         }
+        // These belong to the previous account, which this user can't reach.
         for tombstone in try context.fetch(FetchDescriptor<SyncTombstone>()) { context.delete(tombstone) }
         try context.save()
         let fresh = Metadata(userID: userID)
@@ -196,7 +244,7 @@ final class SyncCoordinator {
             guard let updatedAt = record.updatedAt else { throw BackendError(.badResponse) }
             let existing = byID[record.id]
             let decision = SyncRules.merge(
-                local: existing.map { .init(isDirty: $0.isDirty, updatedAt: $0.updatedAt) },
+                local: existing.map { .init(isDirty: $0.isDirty, updatedAt: $0.updatedAt, lastSyncedAt: $0.lastSyncedAt) },
                 hasLocalTombstone: tombstones.contains(record.id),
                 remoteUpdatedAt: updatedAt,
                 remoteDeletedAt: record.deletedAt
@@ -232,7 +280,7 @@ final class SyncCoordinator {
             guard let updatedAt = record.updatedAt else { throw BackendError(.badResponse) }
             let existing = byID[record.id]
             let decision = SyncRules.merge(
-                local: existing.map { .init(isDirty: $0.isDirty, updatedAt: $0.updatedAt) },
+                local: existing.map { .init(isDirty: $0.isDirty, updatedAt: $0.updatedAt, lastSyncedAt: $0.lastSyncedAt) },
                 hasLocalTombstone: tombstones.contains(record.id),
                 remoteUpdatedAt: updatedAt,
                 remoteDeletedAt: record.deletedAt
@@ -271,7 +319,7 @@ final class SyncCoordinator {
         let (kept, folded) = keepsEntity ? (entity, twin) : (twin, entity)
         for commitment in folded.commitments { commitment.entity = kept }
         // Rows the server never saw simply disappear.
-        if folded.lastSyncedAt != nil { try store.addTombstone(for: folded, in: context) }
+        if folded.lastSyncedAt != nil { store.addTombstone(for: folded, in: context) }
         byID[folded.id] = nil
         context.delete(folded)
     }
@@ -317,13 +365,10 @@ final class SyncCoordinator {
         let all = try context.fetch(FetchDescriptor<SyncTombstone>())
         for batch in all.chunked(into: SyncRules.pushBatchSize) {
             let ids = batch.map(\.recordID)
-            let decoder = JSONDecoder()
-            let commitments = try batch.filter { $0.table == .commitments }
-                .map { try decoder.decode(CommitmentRecord.self, from: $0.payload) }
-            let entities = try batch.filter { $0.table == .entities }
-                .map { try decoder.decode(EntityRecord.self, from: $0.payload) }
-            if !commitments.isEmpty { _ = try await remote.push(commitments, table: "commitments") }
-            if !entities.isEmpty { _ = try await remote.push(entities, table: "entities") }
+            for table in [SyncTombstone.Table.commitments, .entities] {
+                let deleted = batch.filter { $0.table == table }.map(\.recordID)
+                if !deleted.isEmpty { try await remote.delete(deleted, table: table.rawValue, at: .now) }
+            }
 
             let confirmed = FetchDescriptor<SyncTombstone>(predicate: #Predicate { ids.contains($0.recordID) })
             for tombstone in try context.fetch(confirmed) { context.delete(tombstone) }

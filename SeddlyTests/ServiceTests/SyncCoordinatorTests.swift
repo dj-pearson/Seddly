@@ -11,6 +11,7 @@ private actor FakeServer: SyncRemote {
     private(set) var batchSizes: [Int] = []
     private var refused: Set<UUID> = []
     private var isDown = false
+    private var isLapsed = false
     private var clock = Date.now
 
     func seed(_ record: CommitmentRecord, at date: Date) {
@@ -20,11 +21,13 @@ private actor FakeServer: SyncRemote {
     }
 
     func refuse(_ id: UUID) { refused.insert(id) }
+    func setLapsed(_ value: Bool) { isLapsed = value }
     func setDown(_ value: Bool) { isDown = value }
     func commitment(_ id: UUID) -> CommitmentRecord? { commitments[id] }
 
     func push<Row: Codable & Sendable>(_ rows: [Row], table: String) async throws -> [Row] {
         if isDown { throw BackendError(.serviceUnavailable) }
+        if isLapsed { throw BackendError(.subscriptionRequired) }
         clock = max(clock, .now).addingTimeInterval(0.001)
         if let records = rows as? [CommitmentRecord] {
             if records.contains(where: { refused.contains($0.id) }) { throw BackendError(.invalidRequest) }
@@ -46,6 +49,20 @@ private actor FakeServer: SyncRemote {
             return record
         }
         return stored as? [Row] ?? []
+    }
+
+    func delete(_ ids: [UUID], table: String, at date: Date) async throws {
+        if isDown { throw BackendError(.serviceUnavailable) }
+        clock = max(clock, .now).addingTimeInterval(0.001)
+        for id in ids {
+            if table == "commitments" {
+                commitments[id]?.deletedAt = clock
+                commitments[id]?.updatedAt = clock
+            } else {
+                entities[id]?.deletedAt = clock
+                entities[id]?.updatedAt = clock
+            }
+        }
     }
 
     func pull<Row: Decodable & Sendable>(
@@ -78,6 +95,7 @@ struct SyncCoordinatorTests {
 
     private func local() throws -> [LocalCommitment] { try context.fetch(FetchDescriptor<LocalCommitment>()) }
 
+    @discardableResult
     private func add(_ summary: String) throws -> LocalCommitment {
         try store.add(
             CommitmentDraft(entityName: "Acme", summary: summary, fullText: summary, source: .manual), in: context
@@ -206,15 +224,49 @@ struct SyncCoordinatorTests {
         #expect(await server.batchSizes == [SyncRules.pushBatchSize, 5])
     }
 
-    @Test("Another user's account receives the whole ledger")
-    func changedUser() async throws {
-        let mine = try add("Pay the invoice")
+    @Test("Another account: synced rows stay with the old one, unsent work continues under new ids", arguments: [true, false])
+    func changedUser(signsOutFirst: Bool) async throws {
+        try add("Untouched")
+        let edited = try add("Edited")
         await sync.sync(userID: "first", in: context)
-        #expect(mine.isDirty == false)
+        let oldID = edited.id
+        store.update(edited) { $0.summary = "Edited later" }
+        let unsent = try add("Never sent")
+        let unsentID = unsent.id
+        if signsOutFirst { sync.stop() }
 
         await server.setDown(true)
         await sync.sync(userID: "second", in: context)
-        #expect(mine.isDirty)
-        #expect(mine.lastSyncedAt == nil)
+
+        #expect(Set(try local().map(\.summary)) == ["Edited later", "Never sent"])
+        #expect(edited.id != oldID)
+        #expect(unsent.id != unsentID)
+        #expect(edited.isDirty && edited.lastSyncedAt == nil)
+    }
+
+    @Test("The same user continues after signing out and in again")
+    func returningUser() async throws {
+        let mine = try add("Pay the invoice")
+        let id = mine.id
+        await sync.sync(userID: "user", in: context)
+        sync.stop()
+        await sync.sync(userID: "user", in: context)
+        #expect(try local().map(\.id) == [id])
+        expectSynced()
+    }
+
+    @Test("Deletions reach the server after the subscription lapsed")
+    func lapsed() async throws {
+        let mine = try add("Pay the invoice")
+        let id = mine.id
+        await sync.sync(userID: "user", in: context)
+        await server.setLapsed(true)
+        try store.delete([mine], in: context)
+
+        await sync.sendDeletions(userID: "someone else", in: context)
+        #expect(await server.commitment(id)?.deletedAt == nil)
+        await sync.sendDeletions(userID: "user", in: context)
+        #expect(await server.commitment(id)?.deletedAt != nil)
+        #expect(try context.fetchCount(FetchDescriptor<SyncTombstone>()) == 0)
     }
 }

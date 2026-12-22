@@ -42,6 +42,26 @@ struct SyncRulesTests {
         #expect(merge(.init(isDirty: true, updatedAt: late), remote: late) == .takeRemote)
     }
 
+    @Test("A version this device already has never replaces a later edit")
+    func alreadySeen() {
+        let edited = SyncRules.LocalState(isDirty: true, updatedAt: early, lastSyncedAt: late)
+        #expect(merge(edited, remote: late) == .keepLocal)
+        #expect(merge(edited, remote: late.addingTimeInterval(1)) == .takeRemote)
+        #expect(merge(edited, remote: late, deleted: late) == .deleteLocal)
+    }
+
+    @Test("Another account never receives an id the previous one may own")
+    func accountChange() {
+        func change(previous: Bool, synced: Bool, dirty: Bool) -> SyncRules.AccountChange {
+            SyncRules.accountChange(hasPreviousAccount: previous, wasSynced: synced, isDirty: dirty)
+        }
+        #expect(change(previous: true, synced: true, dirty: false) == .remove)
+        #expect(change(previous: true, synced: true, dirty: true) == .renewID)
+        // Its upload may have arrived although the answer was lost.
+        #expect(change(previous: true, synced: false, dirty: true) == .renewID)
+        #expect(change(previous: false, synced: false, dirty: true) == .keep)
+    }
+
     @Test("Dirty flag survives an edit made during the upload")
     func dirtyFlag() {
         #expect(SyncRules.clearsDirtyFlag(sentUpdatedAt: early, currentUpdatedAt: early))
@@ -63,7 +83,7 @@ struct SyncRulesTests {
         var components = URLComponents()
         components.queryItems = SyncRules.pullQuery(table: "commitments", cursor: cursor, offset: 500)
         let query = try #require(components.query)
-        #expect(query.contains("updated_at=gt.2026-03-25T10:00:00.000Z"))
+        #expect(query.contains("updated_at=gt.2026-03-25T09:59:05.000Z"))
         #expect(query.contains("order=updated_at.asc,id.asc"))
         #expect(query.contains("limit=500"))
         #expect(query.contains("offset=500"))

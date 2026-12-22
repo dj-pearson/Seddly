@@ -244,4 +244,26 @@ struct BackendTests {
         #expect(request.url?.absoluteString == "https://example.supabase.co/rest/v1/entities?on_conflict=id")
         #expect(request.value(forHTTPHeaderField: "Prefer") == "resolution=merge-duplicates,return=representation")
     }
+    @Test("Deletions are a PATCH by id, apart from uploads")
+    func deletions() async throws {
+        let transport = FakeTransport { request, _ in
+            request.url?.path == "/auth/v1/signup" ? (200, Self.token("a", refresh: "r"), [:]) : (204, "", [:])
+        }
+        let client = client(transport)
+        try await client.auth.ensureSession()
+        let ids = [UUID(), UUID()]
+        try await client.delete(ids, table: "commitments", at: Date(timeIntervalSince1970: 1_774_432_800))
+
+        let request = try #require(await transport.requests.last)
+        #expect(request.httpMethod == "PATCH")
+        let query = URLComponents(string: request.url?.absoluteString ?? "")?.queryItems
+        let expected = "in.(" + ids.map { $0.uuidString.lowercased() }.joined(separator: ",") + ")"
+        #expect(query == [URLQueryItem(name: "id", value: expected)])
+        let body = try JSONDecoder().decode([String: String].self, from: try #require(request.httpBody))
+        #expect(body == ["deleted_at": "2026-03-25T10:00:00.000Z"])
+
+        let sent = await transport.requests.count
+        try await client.delete([], table: "commitments", at: .now)
+        #expect(await transport.requests.count == sent)
+    }
 }

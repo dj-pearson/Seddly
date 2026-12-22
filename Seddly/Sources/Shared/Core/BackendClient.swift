@@ -75,6 +75,19 @@ struct BackendClient: Sendable {
         return try decode([Row].self, data)
     }
 
+    /// The server ignores the time and stamps its own.
+    func delete(_ ids: [UUID], table: String, at date: Date) async throws {
+        guard !ids.isEmpty else { return }
+        let list = ids.map { $0.uuidString.lowercased() }.joined(separator: ",")
+        _ = try await call(
+            .rest(table),
+            method: "PATCH",
+            query: [URLQueryItem(name: "id", value: "in.(\(list))")],
+            headers: ["Prefer": "return=minimal"],
+            body: JSONEncoder().encode(["deleted_at": WireDate.string(date)])
+        )
+    }
+
     func pull<Row: Decodable & Sendable>(
         _ type: Row.Type, table: String, cursor: SyncRules.Cursor?, offset: Int
     ) async throws -> [Row] {

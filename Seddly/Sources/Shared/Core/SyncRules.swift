@@ -5,13 +5,15 @@ import Foundation
 enum SyncRules {
     static let pageSize = 500
     static let pushBatchSize = 100
-    /// Re-reads the last few seconds so rows committed out of order are not
-    /// missed. Merging is idempotent, so repeats are harmless.
-    static let cursorOverlap: TimeInterval = 5
+    /// Re-reads the last minute so rows committed out of order are not missed.
+    /// Merging is idempotent, so repeats are harmless.
+    static let cursorOverlap: TimeInterval = 60
 
     struct LocalState: Equatable, Sendable {
         var isDirty: Bool
         var updatedAt: Date
+        /// Server stamp of the version this device last sent or received.
+        var lastSyncedAt: Date?
     }
 
     enum Decision: Equatable, Sendable {
@@ -32,8 +34,25 @@ enum SyncRules {
         if remoteDeletedAt != nil { return local == nil ? .ignore : .deleteLocal }
         if hasLocalTombstone { return .ignore }
         guard let local else { return .insert }
+        // A version this device already has is no news, even if the server's
+        // clock puts it after an edit made here since.
+        if let seen = local.lastSyncedAt, remoteUpdatedAt <= seen { return .keepLocal }
         guard local.isDirty else { return .takeRemote }
         return local.updatedAt > remoteUpdatedAt ? .keepLocal : .takeRemote
+    }
+
+    enum AccountChange: Equatable, Sendable {
+        case remove
+        case renewID
+        case keep
+    }
+
+    /// What happens to a row when another account signs in. An id belongs to
+    /// one account for ever, so a row that may have reached the previous one
+    /// can only continue under a new id. An unedited copy stays over there.
+    static func accountChange(hasPreviousAccount: Bool, wasSynced: Bool, isDirty: Bool) -> AccountChange {
+        if wasSynced, !isDirty { return .remove }
+        return hasPreviousAccount || wasSynced ? .renewID : .keep
     }
 
     /// The row may have been edited while the request was in flight.
@@ -86,6 +105,8 @@ enum SyncRules {
 /// The server side of sync. `BackendClient` in the app, a fake in tests.
 protocol SyncRemote: Sendable {
     func push<Row: Codable & Sendable>(_ rows: [Row], table: String) async throws -> [Row]
+    /// Marks rows deleted. Allowed without a subscription, unlike `push`.
+    func delete(_ ids: [UUID], table: String, at date: Date) async throws
     func pull<Row: Decodable & Sendable>(
         _ type: Row.Type, table: String, cursor: SyncRules.Cursor?, offset: Int
     ) async throws -> [Row]

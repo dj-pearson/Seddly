@@ -38,6 +38,12 @@ final class AppServices {
         return account.identity?.userID
     }
 
+    /// Someone signed in whose Pro+ ended can still delete from the server.
+    private var deletionUserID: String? {
+        guard !subscription.isSyncEnabled, account.isSignedInForSync else { return nil }
+        return account.identity?.userID
+    }
+
     private init() {
         switch SharedModelContainer.shared {
         case .success(let container):
@@ -161,7 +167,10 @@ final class AppServices {
     func clearFoundCount() { foundCount = 0 }
 
     func syncNow(isManual: Bool = false) async {
-        guard let userID = syncUserID else { return }
+        guard let userID = syncUserID else {
+            if let deletionUserID { await sync.sendDeletions(userID: deletionUserID, in: context) }
+            return
+        }
         await sync.sync(userID: userID, in: context, isManual: isManual)
         // The server answers 403 until it has seen the purchase.
         if sync.state == .failed(.subscriptionRequired), (try? await account.presentCurrentPurchase()) != nil {
@@ -205,7 +214,12 @@ final class AppServices {
 
     private func didSave(_ context: ModelContext, _ change: CommitmentStore.Change) {
         updateSurfaces()
-        guard let userID = syncUserID else { return }
+        guard let userID = syncUserID else {
+            if change == .local, let deletionUserID {
+                Task { await sync.sendDeletions(userID: deletionUserID, in: context) }
+            }
+            return
+        }
         sync.updatePendingCount(in: context)
         if change == .local { sync.schedule(userID: userID, in: context) }
     }
@@ -328,6 +342,7 @@ final class AppServices {
         for item in try context.fetch(FetchDescriptor<CustomWorkflow>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<SyncTombstone>()) { context.delete(item) }
         try store.save(context, change: .derived)
+        sync.reset()
 
         // Otherwise the next scan would bring the same screenshots back.
         AppGroupDefaults.scanCursor = .now
