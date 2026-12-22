@@ -84,7 +84,7 @@ struct ManualEntryViewModelTests {
         try vm.save(in: context, store: store)
 
         #expect(try context.fetchCount(FetchDescriptor<LocalCommitment>()) == 1)
-        #expect(original.entity?.name == "Acme Corp")
+        #expect(original.person?.name == "Acme Corp")
         #expect(original.deadline == nil)
         #expect(original.fullText == "We will pay")
         #expect(original.source == .auto)

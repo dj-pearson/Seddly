@@ -23,7 +23,13 @@ final class CalendarService {
 
     func requestAccess() async -> Bool {
         do {
-            isAuthorized = try await eventStore.requestFullAccessToEvents()
+            // `EKEventStore` isn't Sendable, so its async variant can't be
+            // called from the main actor.
+            isAuthorized = try await withCheckedThrowingContinuation { continuation in
+                eventStore.requestFullAccessToEvents { isGranted, error in
+                    if let error { continuation.resume(throwing: error) } else { continuation.resume(returning: isGranted) }
+                }
+            }
         } catch {
             AppLogger.general.error("Calendar access: \(error.localizedDescription, privacy: .public)")
             isAuthorized = false

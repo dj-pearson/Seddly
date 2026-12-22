@@ -129,10 +129,17 @@ final class ShareViewController: UIViewController {
         let row = ProcessingQueue(
             screenshotAssetID: item.id, extractedText: item.text, screenshotDate: .now, source: .shareSheet
         )
+        row.isAddedByExtension = true
         guard tier < .pro || staysOnDevice else {
             if !AppGroupDefaults.isAutoAnalyzeOn { row.processingStatus = .awaitingReview }
             context.insert(row)
-            try context.save()
+            do {
+                try context.save()
+            } catch {
+                // Or "Try again" would save this one as well as a new one.
+                context.rollback()
+                throw error
+            }
             total.queued += 1
             return
         }

@@ -12,6 +12,8 @@ struct SeddlyWidgetEntry: TimelineEntry {
     var isAvailable = true
     var overdueCount = 0
     var openCount = 0
+    /// App Lock is on: only the numbers are shown.
+    var isLocked = false
     var topCommitments: [WidgetCommitment] = []
 }
 
@@ -48,7 +50,11 @@ struct SeddlyWidgetProvider: TimelineProvider {
         guard let container = try? SharedModelContainer.shared.get() else {
             return dates.map { SeddlyWidgetEntry(date: $0, isAvailable: false) }
         }
-        let open = CommitmentStore.openCommitments(in: ModelContext(container)).filter { !$0.isSnoozed }
+        // The models stop working when their context goes away.
+        let context = ModelContext(container)
+        defer { withExtendedLifetime(context) {} }
+        let open = CommitmentStore.openCommitments(in: context).filter { !$0.isSnoozed }
+        let isLocked = AppGroupDefaults.isAppLockOn
         return dates.map { date in
             let isOverdue = { (commitment: LocalCommitment) in
                 DeadlineRules.isOverdue(status: commitment.status, deadline: commitment.deadline, now: date)
@@ -57,7 +63,8 @@ struct SeddlyWidgetProvider: TimelineProvider {
                 date: date,
                 overdueCount: open.filter(isOverdue).count,
                 openCount: open.count,
-                topCommitments: open.prefix(5).map {
+                isLocked: isLocked,
+                topCommitments: isLocked ? [] : open.prefix(5).map {
                     WidgetCommitment(
                         id: $0.id, entityName: $0.entityName, summary: $0.summary,
                         deadline: $0.deadline, isOverdue: isOverdue($0)
@@ -185,7 +192,7 @@ struct SeddlyWidgetEntryView: View {
     }
 
     private var nothingOpen: some View {
-        Text("No open commitments")
+        Text(entry.isLocked && entry.openCount > 0 ? "Open Seddly to see them" : "No open commitments")
             .font(.footnote)
             .foregroundStyle(SeddlyColors.muted)
     }

@@ -45,11 +45,15 @@ final class AccountService {
     /// Reads the stored identity. No network.
     func load() async {
         do {
-            update(try await client.auth.identity())
+            try await reload()
         } catch {
             AppLogger.auth.error("Stored session not readable: \(error.localizedDescription, privacy: .public)")
         }
     }
+
+    /// Throws when the Keychain can't be read, which doesn't mean that there is
+    /// no account.
+    func reload() async throws { update(try await client.auth.identity()) }
 
     private func update(_ new: AuthIdentity?) {
         guard new != identity else { return }

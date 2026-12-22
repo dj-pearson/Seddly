@@ -17,6 +17,7 @@ private actor FakeServer: SyncRemote {
     private var isDown = false
     private var isLapsed = false
     private var clock = Date.now
+    private var beforePull: @Sendable () async -> Void = {}
 
     func seed(_ record: CommitmentRecord, at date: Date) {
         var record = record
@@ -31,6 +32,8 @@ private actor FakeServer: SyncRemote {
         gone.insert(id)
         if isListed { purged.append(PurgedID(kind: "commitments", id: id)) }
     }
+    nonisolated func acting(as userID: String) -> FakeServer { self }
+    func hold(_ action: @escaping @Sendable () async -> Void) { beforePull = action }
     func setLapsed(_ value: Bool) { isLapsed = value }
     func setDown(_ value: Bool) { isDown = value }
     func commitment(_ id: UUID) -> CommitmentRecord? { commitments[id] }
@@ -81,6 +84,8 @@ private actor FakeServer: SyncRemote {
     func pull<Row: Decodable & Sendable>(
         _ type: Row.Type, table: String, cursor: SyncRules.Cursor?, offset: Int
     ) async throws -> [Row] {
+        await beforePull()
+        try Task.checkCancellation()
         if isDown { throw BackendError(.serviceUnavailable) }
         guard offset == 0 else { return [] }
         if table == "commitments" { return Array(commitments.values) as? [Row] ?? [] }
@@ -140,7 +145,7 @@ struct SyncCoordinatorTests {
         #expect(mine.isDirty == false)
         let pulled = try #require(try local().first { $0.summary == "Fix the roof" })
         #expect(pulled.isDirty == false)
-        #expect(pulled.entity?.name == "Landlord")
+        #expect(pulled.person?.name == "Landlord")
         #expect(sync.pendingCount == 0)
     }
 
@@ -293,6 +298,31 @@ struct SyncCoordinatorTests {
         #expect(await server.commitment(mine.id)?.summary == "Pay the invoice")
         #expect(await server.commitment(other.id) != nil)
         #expect(!mine.isDirty && sync.rejectedCount == 0)
+    }
+
+    @Test("Pausing waits for the running sync, which then adds nothing")
+    func pause() async throws {
+        await server.seed(record("From another device"), at: .now)
+        let (started, start) = AsyncStream.makeStream(of: Void.self)
+        await server.hold {
+            start.yield()
+            try? await Task.sleep(for: .seconds(60))
+        }
+        let running = Task { await sync.sync(userID: "user", in: context) }
+        for await _ in started { break }
+
+        await sync.pause()
+        await running.value
+        #expect(try local().isEmpty)
+        #expect(sync.state == .idle)
+
+        // Nothing starts until the deletion is over.
+        await server.hold {}
+        await sync.sync(userID: "user", in: context)
+        #expect(try local().isEmpty)
+        sync.resume()
+        await sync.sync(userID: "user", in: context)
+        #expect(try local().count == 1)
     }
 
     @Test("The same user continues after signing out and in again")

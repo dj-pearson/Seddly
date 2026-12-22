@@ -13,6 +13,8 @@ struct BackendClient: Sendable {
     var configuration: BackendConfiguration?
     var auth: AuthService
     var transport: any HTTPTransport
+    /// Set for work that belongs to one user. See `acting(as:)`.
+    private(set) var userID: String?
     var sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     init(
@@ -23,6 +25,14 @@ struct BackendClient: Sendable {
         self.configuration = configuration
         self.auth = auth
         self.transport = transport
+    }
+
+    /// The same client, but only for this user. Its calls fail once somebody
+    /// else is signed in, so rows of one account never reach another.
+    func acting(as userID: String) -> BackendClient {
+        var client = self
+        client.userID = userID
+        return client
     }
 
     // MARK: - Functions
@@ -149,7 +159,7 @@ struct BackendClient: Sendable {
     }
 
     private func perform(_ original: URLRequest) async throws -> Data {
-        var token = try await auth.accessToken()
+        var token = try await auth.accessToken(for: userID)
         var didRefresh = false
         var attempt = 1
         while true {
@@ -158,11 +168,15 @@ struct BackendClient: Sendable {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             let (data, response) = try await transport.send(request)
             let status = response.statusCode
-            if (200..<300).contains(status) { return data }
+            if (200..<300).contains(status) {
+                // Somebody else may have signed in while this was on its way.
+                if let userID, try await auth.identity()?.userID != userID { throw BackendError(.signedOut) }
+                return data
+            }
 
             if status == 401, !didRefresh {
                 didRefresh = true
-                token = try await auth.accessToken(replacing: token)
+                token = try await auth.accessToken(replacing: token, for: userID)
                 continue
             }
 

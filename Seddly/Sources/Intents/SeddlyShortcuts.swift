@@ -3,7 +3,8 @@ import Foundation
 import SwiftData
 
 // Siri and Shortcuts. These run in the app, so they use its store and the rest
-// of the app sees every change.
+// of the app sees every change. Those that read out or change the ledger need an
+// unlocked device; adding to it doesn't.
 
 struct AddCommitmentIntent: AppIntent {
     static let title: LocalizedStringResource = "Add a Commitment"
@@ -27,6 +28,15 @@ struct AddCommitmentIntent: AppIntent {
         guard !promise.isEmpty else { throw $summary.needsValueError("What did they promise?") }
 
         let context = try SharedModelContainer.shared.get().mainContext
+        // Siri may just have started the app, so the plan isn't known yet.
+        let subscription = AppServices.shared.subscription
+        await subscription.refresh()
+        if let limit = subscription.currentTier.activeLimit {
+            let active = try context.fetch(FetchDescriptor<LocalCommitment>()).filter { !$0.status.isFinished }.count
+            guard active < limit else {
+                return .result(dialog: "The Free plan tracks \(limit) active promises. Finish one or upgrade to add more.")
+            }
+        }
         let commitment = try CommitmentStore.shared.add(
             CommitmentDraft(
                 entityName: entityName, summary: promise, fullText: promise, deadline: deadline,
@@ -45,6 +55,7 @@ struct AddCommitmentIntent: AppIntent {
 struct ViewOverdueIntent: AppIntent {
     static let title: LocalizedStringResource = "Check Overdue Commitments"
     static let description = IntentDescription("Tells you how many commitments are overdue.")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -65,6 +76,7 @@ struct ViewOverdueIntent: AppIntent {
 struct MarkFulfilledIntent: AppIntent {
     static let title: LocalizedStringResource = "Mark Commitment as Fulfilled"
     static let description = IntentDescription("Finds an open commitment by its text and marks it fulfilled.")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "Commitment text or name")
     var summaryText: String
@@ -84,6 +96,7 @@ struct MarkFulfilledIntent: AppIntent {
 struct UpdateDeadlineIntent: AppIntent {
     static let title: LocalizedStringResource = "Update Commitment Deadline"
     static let description = IntentDescription("Finds an open commitment by its text and changes its deadline.")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "Commitment text or name")
     var summaryText: String
@@ -107,6 +120,7 @@ struct UpdateDeadlineIntent: AppIntent {
 struct CheckEntityIntent: AppIntent {
     static let title: LocalizedStringResource = "Check Accountability"
     static let description = IntentDescription("Tells you how many of their promises a person or company kept, from your records.")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "Person or company")
     var entityName: String

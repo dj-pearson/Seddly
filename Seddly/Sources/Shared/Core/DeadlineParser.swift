@@ -14,7 +14,7 @@ struct DeadlineParser: Sendable {
 
     init(reference: Date, calendar: Calendar = .current, dayFirst: Bool? = nil) {
         self.reference = reference
-        self.calendar = calendar
+        self.calendar = calendar.asGregorian
         self.dayFirst = dayFirst ?? Self.localePrefersDayFirst(calendar.locale ?? .current)
     }
 

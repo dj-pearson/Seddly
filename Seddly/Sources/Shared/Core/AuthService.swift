@@ -73,20 +73,27 @@ actor AuthService {
     ///
     /// Throws `.signedOut` only if there is no session or the server rejected
     /// the refresh token. Network trouble throws `.offline` and keeps the session.
-    func accessToken() async throws -> String {
-        try load()
-        guard let session else { throw BackendError(.signedOut) }
+    ///
+    /// - Parameter userID: the only user this call may be made as. Throws
+    ///   `.signedOut` when it is no longer them.
+    func accessToken(for userID: String? = nil) async throws -> String {
+        let session = try session(of: userID)
         guard Date.now >= session.expiresAt.addingTimeInterval(-Self.expiryMargin) else { return session.accessToken }
         return try await refresh().accessToken
     }
 
     /// Call after a 401. Returns the current token if another caller already
     /// replaced the rejected one.
-    func accessToken(replacing rejected: String) async throws -> String {
-        try load()
-        guard let session else { throw BackendError(.signedOut) }
-        guard session.accessToken == rejected else { return try await accessToken() }
+    func accessToken(replacing rejected: String, for userID: String? = nil) async throws -> String {
+        let session = try session(of: userID)
+        guard session.accessToken == rejected else { return try await accessToken(for: userID) }
         return try await refresh().accessToken
+    }
+
+    private func session(of userID: String?) throws -> Session {
+        try load()
+        guard let session, userID == nil || session.identity.userID == userID else { throw BackendError(.signedOut) }
+        return session
     }
 
     /// Every caller waits for the same request: refresh tokens are single use,

@@ -38,6 +38,7 @@ final class SyncCoordinator {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
+    @ObservationIgnored private var isPaused = false
 
     private static let metadataKey = "syncMetadata"
 
@@ -67,6 +68,7 @@ final class SyncCoordinator {
     /// - Parameter isManual: also retries rows the server refused before.
     func sync(userID: String, in context: ModelContext, isManual: Bool = false) async {
         while let running { await running.value }
+        guard !isPaused else { return }
         let task = Task { await self.run(userID: userID, context: context, isManual: isManual) }
         running = task
         await task.value
@@ -86,11 +88,11 @@ final class SyncCoordinator {
     /// user deletes must still disappear from the server.
     func sendDeletions(userID: String, in context: ModelContext) async {
         while let running { await running.value }
-        guard metadata?.userID == userID else { return }
+        guard !isPaused, metadata?.userID == userID else { return }
         let task = Task {
             defer { self.running = nil }
             do {
-                try await self.pushTombstones(context)
+                try await self.pushTombstones(context, to: self.remote.acting(as: userID))
             } catch {
                 // They stay in the store, and the next pass sends them.
                 let failure = BackendError(wrapping: error).failure
@@ -102,10 +104,24 @@ final class SyncCoordinator {
         await task.value
     }
 
+    /// Stops syncing and returns once nothing is running any more, so that an
+    /// answer on its way can't bring back what is about to be deleted.
+    func pause() async {
+        isPaused = true
+        scheduled?.cancel()
+        while let running {
+            running.cancel()
+            await running.value
+        }
+    }
+
+    func resume() { isPaused = false }
+
     /// Ends syncing after a sign-out. Whose rows these are is remembered: if
     /// the same user returns, sync continues, and `prepare` handles another.
     func stop() {
         scheduled?.cancel()
+        running?.cancel()
         state = .idle
         pendingCount = 0
         rejectedCount = 0
@@ -132,18 +148,19 @@ final class SyncCoordinator {
     private func run(userID: String, context: ModelContext, isManual: Bool) async {
         defer { running = nil }
         state = .syncing
+        let remote = remote.acting(as: userID)
         do {
             var current = try prepare(userID: userID, context: context, isManual: isManual)
-            try await pullEntities(&current, context: context)
-            try await pullCommitments(&current, context: context)
+            try await pullEntities(&current, from: remote, context: context)
+            try await pullCommitments(&current, from: remote, context: context)
             // Never before the rows: what is purged in between would be missed.
-            try await pullPurgedIDs(&current, context: context)
+            try await pullPurgedIDs(&current, from: remote, context: context)
             linkEntities(in: context)
             // First, because the server accepts these even when it refuses the
             // uploads for lack of a subscription.
-            try await pushTombstones(context)
-            try await pushEntities(context)
-            let uploaded = try await pushCommitments(context)
+            try await pushTombstones(context, to: remote)
+            try await pushEntities(context, to: remote)
+            let uploaded = try await pushCommitments(context, to: remote)
             if uploaded > 0 { PrivacyAuditService.recordCloudSync(commitmentCount: uploaded, in: context) }
             try store.save(context, change: .derived)
 
@@ -155,7 +172,7 @@ final class SyncCoordinator {
         } catch {
             updatePendingCount(in: context)
             let failure = BackendError(wrapping: error).failure
-            state = .failed(failure)
+            state = failure == .cancelled ? metadata?.lastSync.map { .synced($0) } ?? .idle : .failed(failure)
             // Pages merged before the error are already saved.
             store.publish(context, change: .derived)
             AppLogger.sync.error("Sync stopped: \(failure.rawValue, privacy: .public)")
@@ -209,7 +226,9 @@ final class SyncCoordinator {
 
     // MARK: - Pull
 
-    private func pullCommitments(_ current: inout Metadata, context: ModelContext) async throws {
+    private func pullCommitments(
+        _ current: inout Metadata, from remote: any SyncRemote, context: ModelContext
+    ) async throws {
         let start = current.commitments
         var offset = 0
         while true {
@@ -224,7 +243,9 @@ final class SyncCoordinator {
         }
     }
 
-    private func pullEntities(_ current: inout Metadata, context: ModelContext) async throws {
+    private func pullEntities(
+        _ current: inout Metadata, from remote: any SyncRemote, context: ModelContext
+    ) async throws {
         let start = current.entities
         var offset = 0
         while true {
@@ -238,7 +259,9 @@ final class SyncCoordinator {
         }
     }
 
-    private func pullPurgedIDs(_ current: inout Metadata, context: ModelContext) async throws {
+    private func pullPurgedIDs(
+        _ current: inout Metadata, from remote: any SyncRemote, context: ModelContext
+    ) async throws {
         var offset = 0
         while true {
             let page = try await remote.purgedIDs(after: current.purged, offset: offset)
@@ -291,7 +314,7 @@ final class SyncCoordinator {
                 byID[record.id] = commitment
             case .takeRemote:
                 guard let existing else { continue }
-                if existing.entityName != record.entityName { existing.entity = nil }
+                if existing.entityName != record.entityName { existing.person = nil }
                 record.apply(to: existing, serverUpdatedAt: updatedAt)
             case .deleteLocal:
                 if let existing { context.delete(existing) }
@@ -349,7 +372,7 @@ final class SyncCoordinator {
         }
         let keepsEntity = SyncRules.survivor(entity.id, twin.id) == entity.id
         let (kept, folded) = keepsEntity ? (entity, twin) : (twin, entity)
-        for commitment in folded.commitments { commitment.entity = kept }
+        for commitment in folded.commitments { commitment.person = kept }
         // Rows the server never saw simply disappear.
         if folded.lastSyncedAt != nil { store.addTombstone(for: folded, in: context) }
         byID[folded.id] = nil
@@ -363,15 +386,15 @@ final class SyncCoordinator {
 
     /// The server stores names only; the relationship is rebuilt here.
     private func linkEntities(in context: ModelContext) {
-        let loose = (try? context.fetch(FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.entity == nil }))) ?? []
+        let loose = (try? context.fetch(FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.person == nil }))) ?? []
         for commitment in loose where commitment.entityName != OnDeviceParser.unknownCounterparty {
-            commitment.entity = store.entity(named: commitment.entityName, in: context)
+            commitment.person = store.entity(named: commitment.entityName, in: context)
         }
     }
 
     // MARK: - Push
 
-    private func pushEntities(_ context: ModelContext) async throws {
+    private func pushEntities(_ context: ModelContext, to remote: any SyncRemote) async throws {
         let dirty = try context.fetch(FetchDescriptor<LocalEntity>(predicate: #Predicate { $0.isDirty }))
         // Edits made after this moment are not in the records.
         let sentAt = Date.now
@@ -399,7 +422,7 @@ final class SyncCoordinator {
         }
     }
 
-    private func pushTombstones(_ context: ModelContext) async throws {
+    private func pushTombstones(_ context: ModelContext, to remote: any SyncRemote) async throws {
         let all = try context.fetch(FetchDescriptor<SyncTombstone>())
         for batch in all.chunked(into: SyncRules.pushBatchSize) {
             let ids = batch.map(\.recordID)
@@ -415,7 +438,7 @@ final class SyncCoordinator {
     }
 
     /// Returns how many rows were stored.
-    private func pushCommitments(_ context: ModelContext) async throws -> Int {
+    private func pushCommitments(_ context: ModelContext, to remote: any SyncRemote) async throws -> Int {
         let dirty = try context.fetch(FetchDescriptor<LocalCommitment>(
             predicate: #Predicate { $0.isDirty && $0.syncFailureRaw == nil }
         ))
@@ -430,14 +453,14 @@ final class SyncCoordinator {
             } catch let error as BackendError where error.failure == .invalidRequest {
                 // One bad row fails the whole batch. Find it, so that the
                 // others are not held back.
-                stored += try await pushOneByOne(batch, sentAt: sentAt, context: context)
+                stored += try await pushOneByOne(batch, to: remote, sentAt: sentAt, context: context)
             }
         }
         return stored
     }
 
     private func pushOneByOne(
-        _ batch: [CommitmentRecord], sentAt: Date, context: ModelContext
+        _ batch: [CommitmentRecord], to remote: any SyncRemote, sentAt: Date, context: ModelContext
     ) async throws -> Int {
         var stored = 0
         for record in batch {

@@ -174,6 +174,28 @@ struct BackendTests {
         #expect(try await auth.identity() == nil)
     }
 
+    @Test("Work for one user stops when another signs in")
+    func staysWithItsUser() async throws {
+        let transport = FakeTransport { request, count in
+            guard request.url?.path.hasPrefix("/auth") == true else { return (200, "[]", [:]) }
+            let user = count == 1 ? "aaaaaaaa-ceea-467f-a0e6-1d3d5c5d5b5b" : "bbbbbbbb-ceea-467f-a0e6-1d3d5c5d5b5b"
+            return (200, """
+            {"access_token":"t\(count)","refresh_token":"r\(count)","expires_in":3600,\
+            "user":{"id":"\(user)","email":"","is_anonymous":false}}
+            """, [:])
+        }
+        let client = client(transport)
+        let first = try await client.auth.signIn(appleIDToken: "a", nonce: "n", email: nil)
+        let bound = client.acting(as: first.userID)
+        _ = try await bound.pull(EntityRecord.self, table: "entities", cursor: nil, offset: 0)
+
+        _ = try await client.auth.signIn(appleIDToken: "b", nonce: "n", email: nil)
+        await #expect(throws: BackendError(.signedOut)) {
+            _ = try await bound.pull(EntityRecord.self, table: "entities", cursor: nil, offset: 0)
+        }
+        #expect(await transport.paths.filter { $0.hasPrefix("/rest") }.count == 1)
+    }
+
     @Test("A 401 refreshes once and repeats the call")
     func refreshAfterUnauthorized() async throws {
         let transport = FakeTransport { request, _ in

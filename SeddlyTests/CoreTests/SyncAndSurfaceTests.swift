@@ -248,7 +248,10 @@ struct SurfaceRulesTests {
     @Test("Scan cursor stops at the first screenshot not recorded")
     func scanCursor() {
         let items = (1...5).map { ScanCursor.Item(id: "\($0)", createdAt: Clock.date(2026, 3, $0)) }
-        #expect(ScanCursor.pending(items.reversed(), alreadyQueued: ["1"]).map(\.id) == ["2", "3", "4", "5"])
+        #expect(ScanCursor.batches(items.reversed()) == [items])
+        let many = (0...ScanCursor.batchSize).map { ScanCursor.Item(id: "\($0)", createdAt: Clock.reference) }
+        #expect(ScanCursor.batches(many).map(\.count) == [ScanCursor.batchSize, 1])
+        #expect(ScanCursor.batches([]).isEmpty)
         #expect(ScanCursor.advance(from: nil, items: items, recorded: ["1", "2", "4"]) == Clock.date(2026, 3, 2))
         #expect(ScanCursor.advance(from: nil, items: items, recorded: []) == nil)
         #expect(ScanCursor.advance(from: Clock.date(2026, 3, 3), items: items, recorded: ["1"]) == Clock.date(2026, 3, 3))

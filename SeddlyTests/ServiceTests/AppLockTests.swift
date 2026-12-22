@@ -20,7 +20,7 @@ struct AppLockTests {
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         #expect(AppLock(defaults: defaults).cover == .none)
-        defaults.set(true, forKey: "biometrics.appLockEnabled")
+        defaults.set(true, forKey: AppGroupDefaults.Key.appLock)
         #expect(AppLock(defaults: defaults).cover == .locked)
     }
 }

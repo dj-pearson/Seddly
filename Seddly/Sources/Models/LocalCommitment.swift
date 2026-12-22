@@ -42,8 +42,10 @@ final class LocalCommitment {
     /// another process, so it picks these up when it becomes active.
     var isAddedByExtension: Bool = false
 
+    /// Not `entity`: Core Data doesn't allow a property with the name of an
+    /// `NSManagedObject` member.
     @Relationship(inverse: \LocalEntity.commitments)
-    var entity: LocalEntity?
+    var person: LocalEntity?
 
     var status: CommitmentStatus {
         get { CommitmentStatus(rawValue: statusRaw) ?? .pending }

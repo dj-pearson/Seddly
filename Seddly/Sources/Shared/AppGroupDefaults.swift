@@ -15,6 +15,7 @@ enum AppGroupDefaults {
         static let autoAnalyze = "autoAnalyze"
         static let offlineMode = "offlineMode"
         static let mutedReminders = "mutedReminders"
+        static let appLock = "appLock"
         /// Seconds since the reference date, for `@AppStorage`.
         static let lastViewed = "ledgerLastViewed"
     }
@@ -25,6 +26,9 @@ enum AppGroupDefaults {
 
     /// The user's choice to never send anything to the AI.
     static var isOfflineModeOn: Bool { store.bool(forKey: Key.offlineMode) }
+
+    /// App Lock is on, so nothing outside the app may show names or promises.
+    static var isAppLockOn: Bool { store.bool(forKey: Key.appLock) }
 
     /// Reminders are on until the user turns them off. An unset key must not
     /// read as "off", which is what `bool(forKey:)` would return.

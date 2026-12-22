@@ -40,6 +40,20 @@ struct SubscriptionServiceTests {
         #expect(message.contains("Free"))
     }
 
+    @Test("A check that is cancelled halfway doesn't end a subscription")
+    func cancelledCheck() async {
+        AppGroupDefaults.lastKnownTier = .pro
+        defer { AppGroupDefaults.lastKnownTier = nil }
+        let service = SubscriptionService()
+        let check = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await service.refresh()
+        }
+        await check.value
+        #expect(service.currentTier == .pro)
+        #expect(service.downgradeMessage == nil)
+    }
+
     @Test("Plans, prices and a purchase through a StoreKit test session")
     func testSession() async throws {
         let url = try #require(Bundle(for: BundleMarker.self).url(forResource: "Seddly", withExtension: "storekit"))

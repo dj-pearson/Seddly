@@ -134,6 +134,9 @@ final class SubscriptionService {
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result { records.append(Self.record(transaction)) }
         }
+        // A cancelled loop ends early. Without this, background time running out
+        // would look like a subscription that ended.
+        guard !Task.isCancelled else { return }
         apply(EntitlementRules.tier(from: records))
         entitlementsDidRefresh()
     }

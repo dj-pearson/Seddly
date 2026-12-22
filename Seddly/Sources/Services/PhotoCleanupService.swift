@@ -11,12 +11,7 @@ enum PhotoCleanupService {
         // With limited access a missing photo only means "not shared with us".
         guard PhotoLibraryService.access() == .full else { return }
         do {
-            let commitments = try context.fetch(
-                FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.screenshotAssetID != nil })
-            )
-            let rows = try context.fetch(FetchDescriptor<ProcessingQueue>())
-            let referenced = Set(commitments.compactMap(\.screenshotAssetID) + rows.map(\.screenshotAssetID))
-                .filter { !$0.hasPrefix(AppConstants.sharedItemPrefix) }
+            let referenced = try await referencedPhotos(in: context.container)
             guard !referenced.isEmpty else { return }
 
             let missing = referenced.subtracting(await PhotoLibraryService.existing(among: Array(referenced)))
@@ -25,6 +20,18 @@ enum PhotoCleanupService {
         } catch {
             AppLogger.processing.error("Photo cleanup failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Every screenshot ever scanned has a row, so this can be thousands. It
+    /// runs off the main thread, with a context of its own.
+    private nonisolated static func referencedPhotos(in container: ModelContainer) async throws -> Set<String> {
+        let context = ModelContext(container)
+        var linked = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.screenshotAssetID != nil })
+        linked.propertiesToFetch = [\.screenshotAssetID]
+        var queued = FetchDescriptor<ProcessingQueue>()
+        queued.propertiesToFetch = [\.screenshotAssetID]
+        let ids = try context.fetch(linked).compactMap(\.screenshotAssetID) + context.fetch(queued).map(\.screenshotAssetID)
+        return Set(ids.filter { !$0.hasPrefix(AppConstants.sharedItemPrefix) })
     }
 
     static func forget(_ missing: Set<String>, in context: ModelContext) throws {

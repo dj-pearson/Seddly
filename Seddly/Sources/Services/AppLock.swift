@@ -20,8 +20,6 @@ final class AppLock {
     /// How long the app may be away before it locks.
     nonisolated static let timeout: TimeInterval = 30
 
-    private static let settingKey = "biometrics.appLockEnabled"
-
     private(set) var isEnabled: Bool
     private(set) var cover: Cover
     private(set) var isAuthenticating = false
@@ -35,16 +33,13 @@ final class AppLock {
     @ObservationIgnored private var shouldPrompt = false
     @ObservationIgnored private var window: UIWindow?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = AppGroupDefaults.store) {
         self.defaults = defaults
-        let isEnabled = defaults.bool(forKey: Self.settingKey)
+        let isEnabled = defaults.bool(forKey: AppGroupDefaults.Key.appLock)
         self.isEnabled = isEnabled
         // A first frame must not show anything either.
         cover = isEnabled ? .locked : .none
-        observe(UIScene.willEnterForegroundNotification) { $0.willEnterForeground() }
-        observe(UIScene.didActivateNotification) { $0.didActivate() }
-        observe(UIScene.willDeactivateNotification) { $0.willDeactivate() }
-        observe(UIScene.didEnterBackgroundNotification) { $0.leftAt = .now }
+        for event in SceneEvent.allCases { observe(event) }
     }
 
     /// True after a launch, after `timeout`, and when the clock was set back.
@@ -66,7 +61,7 @@ final class AppLock {
             return Self.explanation(for: error)
         }
         isEnabled = isOn
-        defaults.set(isOn, forKey: Self.settingKey)
+        defaults.set(isOn, forKey: AppGroupDefaults.Key.appLock)
         return nil
     }
 
@@ -107,13 +102,33 @@ final class AppLock {
 
     // MARK: - App leaving and returning
 
-    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor (AppLock) -> Void) {
+    private enum SceneEvent: CaseIterable, Sendable {
+        case willEnterForeground, didActivate, willDeactivate, didEnterBackground
+
+        @MainActor var name: Notification.Name {
+            switch self {
+            case .willEnterForeground: UIScene.willEnterForegroundNotification
+            case .didActivate: UIScene.didActivateNotification
+            case .willDeactivate: UIScene.willDeactivateNotification
+            case .didEnterBackground: UIScene.didEnterBackgroundNotification
+            }
+        }
+    }
+
+    private func observe(_ event: SceneEvent) {
         // No queue: the cover has to be up before the system takes its picture
         // for the app switcher. UIKit posts these on the main thread.
-        NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated {
-                if let self { action(self) }
-            }
+        _ = NotificationCenter.default.addObserver(forName: event.name, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handle(event) }
+        }
+    }
+
+    private func handle(_ event: SceneEvent) {
+        switch event {
+        case .willEnterForeground: willEnterForeground()
+        case .didActivate: didActivate()
+        case .willDeactivate: willDeactivate()
+        case .didEnterBackground: leftAt = .now
         }
     }
 

@@ -30,6 +30,7 @@ enum WireDate {
         guard let match = text.wholeMatch(of: /([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T.*)?/),
               let year = Int(match.output.1), let month = Int(match.output.2), let day = Int(match.output.3),
               (1...12).contains(month), (1...31).contains(day) else { return nil }
+        let calendar = calendar.asGregorian
         guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
         guard calendar.component(.day, from: date) == day else { return nil }
         return DeadlineRules.normalized(date, calendar: calendar)
@@ -53,4 +54,17 @@ enum WireDate {
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         return calendar
     }()
+}
+
+extension Calendar {
+    /// The same place and week, counting Gregorian years. On a phone set to the
+    /// Buddhist or Japanese calendar, 2030 would otherwise be read as a year in
+    /// the distant past.
+    var asGregorian: Calendar {
+        guard identifier != .gregorian else { return self }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = locale
+        return calendar
+    }
 }

@@ -13,11 +13,12 @@ enum ScanCursor {
         var createdAt: Date
     }
 
-    /// Items to handle next, oldest first so the cursor can follow behind.
-    static func pending(_ items: [Item], alreadyQueued: Set<String>) -> [Item] {
-        items
-            .filter { !alreadyQueued.contains($0.id) }
-            .sorted { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id }
+    /// The order to handle items in: oldest first, so the cursor can follow.
+    static func batches(_ items: [Item]) -> [[Item]] {
+        let sorted = items.sorted { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id }
+        return stride(from: 0, to: sorted.count, by: batchSize).map {
+            Array(sorted[$0 ..< min($0 + batchSize, sorted.count)])
+        }
     }
 
     /// - Parameters:

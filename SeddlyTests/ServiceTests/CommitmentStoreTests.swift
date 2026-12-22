@@ -27,7 +27,7 @@ struct CommitmentStoreTests {
     func unknownSender() throws {
         let commitment = try store.add(draft(" "), in: context)
         #expect(commitment.entityName == OnDeviceParser.unknownCounterparty)
-        #expect(commitment.entity == nil)
+        #expect(commitment.person == nil)
     }
 
     @Test("Moving the deadline moves the status with it")
@@ -49,7 +49,7 @@ struct CommitmentStoreTests {
     func nameChange() throws {
         let commitment = try store.add(draft("Acme"), in: context)
         store.update(commitment) { $0.entityName = "Dana" }
-        #expect(commitment.entity?.name == "Dana")
+        #expect(commitment.person?.name == "Dana")
         #expect(commitment.isDirty)
     }
 
@@ -82,11 +82,11 @@ struct CommitmentStoreTests {
     func merge() throws {
         let first = try store.add(draft("Acme"), in: context)
         let second = try store.add(draft("Acme Corp"), in: context)
-        let primary = try #require(first.entity)
-        let duplicate = try #require(second.entity)
+        let primary = try #require(first.person)
+        let duplicate = try #require(second.person)
         try store.mergeEntities([duplicate], into: primary)
         #expect(second.entityName == "Acme")
-        #expect(second.entity?.id == primary.id)
+        #expect(second.person?.id == primary.id)
         #expect(try context.fetchCount(FetchDescriptor<LocalEntity>()) == 1)
     }
 
@@ -135,10 +135,22 @@ struct ReminderSchedulerTests {
         #expect(requests.map(\.identifier) == [ReminderScheduler.Identifier.overdue + commitment.id.uuidString])
     }
 
-    @Test("Never more than iOS keeps")
+    @Test("Never more than iOS keeps, counting those set by hand")
     func limit() {
         let many = (0 ..< 80).map { _ in item(.pending, inDays: 5) }
         #expect(ReminderScheduler.requests(for: many).count == ReminderScheduler.maximumScheduled)
+        for customs in [0, 12, 40, 70] {
+            let limit = ReminderScheduler.capacity(customReminders: customs)
+            #expect(ReminderScheduler.requests(for: many, limit: limit).count == limit)
+            #expect(limit == 0 || limit + customs <= 62)
+        }
+    }
+
+    @Test("With App Lock on, a reminder names nobody")
+    func isPrivate() {
+        let requests = ReminderScheduler.requests(for: [item(.pending, inDays: 5)], isPrivate: true)
+        #expect(requests.count == 2)
+        #expect(requests.allSatisfy { !$0.body.contains("Acme") && !$0.body.contains("Pay") })
     }
 
     @Test("Reminders of settled items are removed, others of the user are kept")

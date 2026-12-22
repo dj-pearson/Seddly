@@ -18,6 +18,9 @@ final class ManualEntryViewModel {
     var screenshotAssetID: String?
 
     let original: LocalCommitment?
+    /// What the form showed at first. Only what differs is written, because a
+    /// sync may have changed the rest while the form was open.
+    private var shown: Values?
     private let locale: Locale
     /// The whole message, when the form was filled from copied text.
     private var pastedText: String?
@@ -37,6 +40,29 @@ final class ManualEntryViewModel {
         notes = original.notes ?? ""
         category = original.category
         screenshotAssetID = original.screenshotAssetID
+        shown = values
+    }
+
+    private struct Values {
+        var entityName: String
+        var summary: String
+        var deadline: Date?
+        var amount: Decimal?
+        var category: CommitmentCategory
+        var notes: String?
+        var screenshotAssetID: String?
+    }
+
+    /// The form as it would be saved.
+    private var values: Values {
+        let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Values(
+            entityName: entityName.trimmingCharacters(in: .whitespacesAndNewlines),
+            summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
+            deadline: hasDeadline ? shownDeadline : nil,
+            amount: amount, category: category, notes: notes.isEmpty ? nil : notes,
+            screenshotAssetID: screenshotAssetID
+        )
     }
 
     /// Without group separators, which are the harder part to type over.
@@ -114,32 +140,30 @@ final class ManualEntryViewModel {
 
     @discardableResult
     func save(in context: ModelContext, store: CommitmentStore = .shared) throws -> LocalCommitment {
-        let name = entityName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let promise = summary.trimmingCharacters(in: .whitespacesAndNewlines)
-        let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let original {
+        let new = values
+        if let original, let shown {
             try store.edit(original) {
-                $0.entityName = name
-                $0.summary = promise
-                $0.deadline = hasDeadline ? shownDeadline : nil
-                $0.dollarAmount = amount
-                $0.category = category
-                $0.notes = notes.isEmpty ? nil : notes
-                $0.screenshotAssetID = screenshotAssetID
+                if new.entityName != shown.entityName { $0.entityName = new.entityName }
+                if new.summary != shown.summary { $0.summary = new.summary }
+                if new.deadline != shown.deadline { $0.deadline = new.deadline }
+                if new.amount != shown.amount { $0.dollarAmount = new.amount }
+                if new.category != shown.category { $0.category = new.category }
+                if new.notes != shown.notes { $0.notes = new.notes }
+                if new.screenshotAssetID != shown.screenshotAssetID { $0.screenshotAssetID = new.screenshotAssetID }
             }
             return original
         }
         let commitment = try store.add(
             CommitmentDraft(
-                entityName: name,
-                summary: promise,
-                fullText: pastedText ?? promise,
-                deadline: hasDeadline ? shownDeadline : nil,
-                dollarAmount: amount,
+                entityName: new.entityName,
+                summary: new.summary,
+                fullText: pastedText ?? new.summary,
+                deadline: new.deadline,
+                dollarAmount: new.amount,
                 source: .manual,
-                category: category,
-                screenshotAssetID: screenshotAssetID,
-                notes: notes.isEmpty ? nil : notes
+                category: new.category,
+                screenshotAssetID: new.screenshotAssetID,
+                notes: new.notes
             ),
             in: context
         )

@@ -282,13 +282,19 @@ private struct AISection: View {
 
 private struct AppLockSection: View {
     @Environment(AppLock.self) private var lock
+    @Environment(AppServices.self) private var services
     @State private var problem: String?
 
     var body: some View {
         Section {
             Toggle("App Lock", isOn: Binding(
                 read: { lock.isEnabled },
-                write: { isOn in Task { problem = await lock.setEnabled(isOn) } }
+                write: { isOn in
+                    Task {
+                        problem = await lock.setEnabled(isOn)
+                        services.appLockSettingDidChange()
+                    }
+                }
             ))
             .disabled(lock.isAuthenticating)
             .accessibilityIdentifier("settings.appLock")
@@ -296,7 +302,7 @@ private struct AppLockSection: View {
         } header: {
             Text("Security")
         } footer: {
-            Text("Asks for Face ID, Touch ID or your passcode when Seddly opens and after 30 seconds away, and hides it in the app switcher.")
+            Text("Asks for Face ID, Touch ID or your passcode when Seddly opens and after 30 seconds away, and hides it in the app switcher. Widgets and notifications then show no names or promises.")
         }
     }
 }

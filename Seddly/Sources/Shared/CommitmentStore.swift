@@ -67,6 +67,8 @@ final class CommitmentStore {
     /// it empty and the app catches up when it next runs.
     @ObservationIgnored var didSave: @MainActor (ModelContext, Change) -> Void = { _, _ in }
 
+    @ObservationIgnored private var reminders: Task<Void, Never>?
+
     // MARK: - Create
 
     @discardableResult
@@ -169,10 +171,10 @@ final class CommitmentStore {
         // to nobody.
         guard let context = commitment.modelContext,
               commitment.entityName != OnDeviceParser.unknownCounterparty else {
-            commitment.entity = nil
+            commitment.person = nil
             return
         }
-        commitment.entity = entity(named: commitment.entityName, in: context)
+        commitment.person = entity(named: commitment.entityName, in: context)
     }
 
     private func applyDeadline(to commitment: LocalCommitment) {
@@ -205,7 +207,7 @@ final class CommitmentStore {
         guard let context = primary.modelContext else { return }
         for duplicate in duplicates where duplicate.id != primary.id {
             for commitment in duplicate.commitments {
-                commitment.entity = primary
+                commitment.person = primary
                 commitment.entityName = primary.name
                 markChanged(commitment)
             }
@@ -237,13 +239,17 @@ final class CommitmentStore {
     /// Takes over what the Share Extension added since the app last ran.
     func adoptExtensionChanges(in context: ModelContext) {
         let added = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.isAddedByExtension })
-        guard let commitments = try? context.fetch(added), !commitments.isEmpty else { return }
+        let queued = FetchDescriptor<ProcessingQueue>(predicate: #Predicate { $0.isAddedByExtension })
+        let commitments = (try? context.fetch(added)) ?? []
+        let rows = (try? context.fetch(queued)) ?? []
+        guard !commitments.isEmpty || !rows.isEmpty else { return }
+        for row in rows { row.isAddedByExtension = false }
         for commitment in commitments {
             commitment.isAddedByExtension = false
             // Set again so an entity this process already loaded lists it too.
-            let entity = commitment.entity
-            commitment.entity = nil
-            commitment.entity = entity
+            let entity = commitment.person
+            commitment.person = nil
+            commitment.person = entity
         }
         saveReportingErrors(context)
     }
@@ -306,7 +312,12 @@ final class CommitmentStore {
 
     func reconcileReminders(in context: ModelContext) {
         let snapshots = Self.reminderSnapshots(in: context)
-        Task { await ReminderScheduler.shared.reconcile(snapshots) }
+        // In order, so that older data can't be scheduled last.
+        let previous = reminders
+        reminders = Task {
+            await previous?.value
+            await ReminderScheduler.shared.reconcile(snapshots)
+        }
     }
 
     static func reminderSnapshots(in context: ModelContext) -> [ReminderSnapshot] {

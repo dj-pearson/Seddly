@@ -116,7 +116,7 @@ struct CommitmentDetailView: View {
             }
             .padding(.vertical, SeddlySpacing.xs)
 
-            if let entity = commitment.entity {
+            if let entity = commitment.person {
                 NavigationLink(value: LedgerRoute.person(entity)) {
                     LabeledContent("From", value: commitment.entityName)
                 }
@@ -315,6 +315,11 @@ struct CommitmentDetailView: View {
 
     private func updateCalendarEvent() {
         guard let eventID = commitment.calendarEventID else { return }
+        // Without a deadline there is no day for the event to be on.
+        guard commitment.deadline != nil else {
+            removeFromCalendar(eventID)
+            return
+        }
         attempt { try calendar.updateEvent(identifier: eventID, commitment: commitment) }
     }
 
@@ -428,7 +433,7 @@ private struct RelatedSection: View {
     @Environment(SubscriptionService.self) private var subscription
 
     var body: some View {
-        if let entity = commitment.entity {
+        if let entity = commitment.person {
             let related = LedgerViewModel.shownHistory(entity.commitments, tier: subscription.currentTier)
                 .filter { $0.id != commitment.id }
                 .sorted { $0.createdAt > $1.createdAt }

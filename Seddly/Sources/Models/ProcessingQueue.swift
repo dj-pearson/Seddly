@@ -25,6 +25,9 @@ final class ProcessingQueue {
     /// user to tap Retry".
     var nextAttemptAt: Date?
 
+    /// See `LocalCommitment.isAddedByExtension`.
+    var isAddedByExtension: Bool = false
+
     var processingStatus: ProcessingStatus {
         get { ProcessingStatus(rawValue: processingStatusRaw) ?? .pending }
         set { processingStatusRaw = newValue.rawValue }

@@ -19,6 +19,15 @@ struct ScreenshotFixture: Sendable, CustomTestStringConvertible {
 
 @Suite("On-device parser")
 struct OnDeviceParserTests {
+    @Test("Years are Gregorian whatever calendar the phone shows", arguments: [Calendar.Identifier.buddhist, .japanese])
+    func otherCalendars(_ identifier: Calendar.Identifier) {
+        var calendar = Calendar(identifier: identifier)
+        calendar.timeZone = Clock.calendar.timeZone
+        let parser = DeadlineParser(reference: Clock.reference, calendar: calendar, dayFirst: false)
+        #expect(Clock.ymd(parser.deadline(in: "Paid by March 20, 2030")) == "2030-03-20")
+        #expect(Clock.ymd(WireDate.day("2030-03-20", calendar: calendar)) == "2030-03-20")
+    }
+
     static let fixtures: [ScreenshotFixture] = [
         .init(
             name: "iMessage landlord",

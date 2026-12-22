@@ -29,6 +29,10 @@ actor ReminderScheduler {
     /// daily digest and reminders the user set by hand.
     static let maximumScheduled = 50
 
+    /// How many deadline reminders fit next to those the user set by hand,
+    /// with two places for the digest and background results.
+    static func capacity(customReminders: Int) -> Int { max(0, min(maximumScheduled, 62 - customReminders)) }
+
     struct Request: Equatable, Sendable {
         var identifier: String
         var title: String
@@ -48,7 +52,13 @@ actor ReminderScheduler {
         let openIDs = Set(commitments.filter(\.status.isOpen).map(\.id.uuidString))
         let muted = AppGroupDefaults.mutedReminders.filter { openIDs.contains(String($0.suffix(36))) }
         if muted != AppGroupDefaults.mutedReminders { AppGroupDefaults.mutedReminders = muted }
-        let wanted = isEnabled ? Self.requests(for: commitments, muted: muted) : []
+        let customs = existing.filter {
+            $0.hasPrefix(Identifier.custom) && openIDs.contains(String($0.dropFirst(Identifier.custom.count)))
+        }
+        let wanted = isEnabled ? Self.requests(
+            for: commitments, muted: muted, limit: Self.capacity(customReminders: customs.count),
+            isPrivate: AppGroupDefaults.isAppLockOn
+        ) : []
         let stale = Self.staleIdentifiers(existing: existing, wanted: wanted, openIDs: openIDs, isEnabled: isEnabled)
         Self.apply(removing: stale, adding: wanted)
     }
@@ -57,11 +67,14 @@ actor ReminderScheduler {
     static func requests(
         for commitments: [ReminderSnapshot],
         muted: Set<String> = [],
+        limit: Int = maximumScheduled,
+        isPrivate: Bool = false,
         now: Date = .now,
         calendar: Calendar = .current
     ) -> [Request] {
         var requests: [Request] = []
         for item in commitments {
+            let body = isPrivate ? privateBody : "\(item.entityName): \(item.summary)"
             let plan = DeadlineRules.reminderPlan(
                 status: item.status, deadline: item.deadline, now: now, calendar: calendar
             )
@@ -69,7 +82,7 @@ actor ReminderScheduler {
                 requests.append(Request(
                     identifier: Identifier.approaching + item.id.uuidString,
                     title: String(localized: "Due tomorrow"),
-                    body: "\(item.entityName): \(item.summary)",
+                    body: body,
                     fireDate: fire
                 ))
             }
@@ -77,13 +90,17 @@ actor ReminderScheduler {
                 requests.append(Request(
                     identifier: Identifier.overdue + item.id.uuidString,
                     title: String(localized: "Now overdue"),
-                    body: "\(item.entityName): \(item.summary)",
+                    body: body,
                     fireDate: fire
                 ))
             }
         }
-        return Array(requests.filter { !muted.contains($0.identifier) }.sorted { $0.fireDate < $1.fireDate }.prefix(maximumScheduled))
+        return Array(requests.filter { !muted.contains($0.identifier) }.sorted { $0.fireDate < $1.fireDate }.prefix(limit))
     }
+
+    /// For people who lock the app. The text of a notification is visible to
+    /// anyone who holds the phone.
+    private static var privateBody: String { String(localized: "Open Seddly to see the commitment.") }
 
     static func staleIdentifiers(
         existing: [String],
@@ -143,7 +160,13 @@ actor ReminderScheduler {
     /// A reminder at a time the user picked. Replaces an earlier one for the
     /// same commitment; `reconcile` removes it once the commitment is closed.
     static func scheduleCustom(for id: UUID, title: String, body: String, at date: Date) async throws {
-        let request = Request(identifier: Identifier.custom + id.uuidString, title: title, body: body, fireDate: date)
+        let isPrivate = AppGroupDefaults.isAppLockOn
+        let request = Request(
+            identifier: Identifier.custom + id.uuidString,
+            title: isPrivate ? String(localized: "Your reminder") : title,
+            body: isPrivate ? privateBody : body,
+            fireDate: date
+        )
         try await UNUserNotificationCenter.current().add(notification(request))
     }
 

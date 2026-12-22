@@ -74,40 +74,53 @@ final class ScreenshotProcessingService {
     func scan(in context: ModelContext, now: Date = .now) async throws {
         let cursor = AppGroupDefaults.scanCursor ?? Calendar.current.startOfDay(for: now)
         let items = await PhotoLibraryService.screenshots(since: cursor)
-        let recorded = try enqueue(items, in: context)
+        let recorded = try await enqueue(items, in: context).recorded
         AppGroupDefaults.scanCursor = ScanCursor.advance(from: cursor, items: items, recorded: recorded)
     }
 
     /// Queues everything since `date`. Returns how many screenshots are new.
     func enqueueBackfill(since date: Date?, in context: ModelContext) async throws -> Int {
         let items = await PhotoLibraryService.screenshots(since: date)
-        let before = try queuedIDs(in: context)
-        return try enqueue(items, in: context).subtracting(before).count
+        return try await enqueue(items, in: context).added
     }
 
-    /// Adds rows for items not seen before; returns all identifiers that now
-    /// have one. Saves in batches so an interruption keeps the finished part.
-    private func enqueue(_ items: [ScanCursor.Item], in context: ModelContext) throws -> Set<String> {
-        var recorded = try queuedIDs(in: context)
-        for (index, item) in ScanCursor.pending(items, alreadyQueued: recorded).enumerated() {
-            context.insert(ProcessingQueue(screenshotAssetID: item.id, screenshotDate: item.createdAt))
-            recorded.insert(item.id)
-            if (index + 1).isMultiple(of: ScanCursor.batchSize) { try context.save() }
+    /// Adds rows for items not seen before. Works in batches: an interruption
+    /// keeps the finished part, and the screen stays responsive with thousands
+    /// of screenshots. Each batch looks again at what is queued, because a scan
+    /// and a backfill may take turns.
+    private func enqueue(
+        _ items: [ScanCursor.Item], in context: ModelContext
+    ) async throws -> (recorded: Set<String>, added: Int) {
+        var recorded: Set<String> = []
+        var added = 0
+        for batch in ScanCursor.batches(items) {
+            let ids = batch.map(\.id)
+            var descriptor = FetchDescriptor<ProcessingQueue>(predicate: #Predicate { ids.contains($0.screenshotAssetID) })
+            descriptor.propertiesToFetch = [\.screenshotAssetID]
+            let queued = Set(try context.fetch(descriptor).map(\.screenshotAssetID))
+            let missing = batch.filter { !queued.contains($0.id) }
+            for item in missing {
+                context.insert(ProcessingQueue(screenshotAssetID: item.id, screenshotDate: item.createdAt))
+            }
+            if !missing.isEmpty { try context.save() }
+            recorded.formUnion(ids)
+            added += missing.count
+            await Task.yield()
         }
-        try context.save()
-        return recorded
-    }
-
-    private func queuedIDs(in context: ModelContext) throws -> Set<String> {
-        Set(try context.fetch(FetchDescriptor<ProcessingQueue>()).map(\.screenshotAssetID))
+        return (recorded, added)
     }
 
     // MARK: - Working through the queue
 
     /// Processes every row that is due, newest first so recent promises appear
     /// first. Returns when done, cancelled, or already running elsewhere.
+    ///
+    /// - Parameter options: read again for every item, so that switching off
+    ///   the AI also stops what is still waiting in this run.
     @discardableResult
-    func drain(in context: ModelContext, options: Options, now: Date = .now) async -> Progress {
+    func drain(
+        in context: ModelContext, options: @autoclosure () -> Options, now: Date = .now
+    ) async -> Progress {
         guard !isRunning else { return progress }
         isRunning = true
         defer { isRunning = false }
@@ -117,7 +130,7 @@ final class ScreenshotProcessingService {
         // approves one. The limit stops a row that never settles.
         var attempts: [UUID: Int] = [:]
         while !Task.isCancelled {
-            let due = Self.due(in: context, options: options, now: now).filter { attempts[$0, default: 0] < 3 }
+            let due = Self.due(in: context, options: options(), now: now).filter { attempts[$0, default: 0] < 3 }
             guard !due.isEmpty else { break }
             progress.total += due.count
             for id in due {
@@ -128,18 +141,23 @@ final class ScreenshotProcessingService {
                     progress.done += 1
                     continue
                 }
-                progress.commitmentsFound += await process(row, in: context, options: options)
+                let current = options()
+                progress.commitmentsFound += await process(row, in: context, options: current)
                 progress.done += 1
                 guard let failure = Self.row(id, in: context)?.failure else { continue }
                 progress.failed += 1
                 // Every other item would fail the same way.
-                if options.allowsNetwork, [.offline, .signedOut, .subscriptionRequired, .rateLimited].contains(failure) {
+                if current.allowsNetwork, Self.stopsRun.contains(failure) {
                     return progress
                 }
             }
         }
         return progress
     }
+
+    private static let stopsRun: Set<ServiceFailure> = [
+        .offline, .signedOut, .subscriptionRequired, .rateLimited, .serviceUnavailable, .notConfigured,
+    ]
 
     /// Rows to work on, newest screenshot first.
     private static func due(in context: ModelContext, options: Options, now: Date) -> [UUID] {
@@ -260,13 +278,14 @@ final class ScreenshotProcessingService {
             found = try await extract(text)
         } catch {
             // An answer, even an error, means that the text left the device.
-            if BackendError(wrapping: error).status != nil {
+            if BackendError(wrapping: error).status != nil, Self.exists(row) {
                 PrivacyAuditService.recordAIExtraction(textLength: text.count, destination: destination, in: context)
             }
             throw error
         }
-        PrivacyAuditService.recordAIExtraction(textLength: text.count, destination: destination, in: context)
+        // Everything was deleted meanwhile, and the log with it.
         guard Self.exists(row) else { return 0 }
+        PrivacyAuditService.recordAIExtraction(textLength: text.count, destination: destination, in: context)
 
         let captured = row.screenshotDate ?? row.createdAt
         // Read on the device too: the phone number is never asked of the AI.

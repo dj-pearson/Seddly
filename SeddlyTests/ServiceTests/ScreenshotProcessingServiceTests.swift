@@ -111,6 +111,16 @@ struct ScreenshotProcessingServiceTests {
         #expect(try commitments().count == 1)
     }
 
+    @Test("Switching to on-device detection stops what is still waiting")
+    func switchedOffMeanwhile() async throws {
+        _ = try queue("first")
+        _ = try queue("second")
+        // On until the first text was sent.
+        await service.drain(in: context, options: fakeAI.sent.isEmpty ? proAuto : free)
+        #expect(fakeAI.sent.count == 1)
+        #expect(try commitments().count == 1)
+    }
+
     @Test("A failed request stays queued with its reason until it is retried")
     func failureAndRetry() async throws {
         fakeAI.failure = BackendError(.subscriptionRequired, status: 402)

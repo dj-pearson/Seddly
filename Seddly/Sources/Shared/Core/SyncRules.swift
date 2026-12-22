@@ -126,6 +126,8 @@ enum SyncRules {
 
 /// The server side of sync. `BackendClient` in the app, a fake in tests.
 protocol SyncRemote: Sendable {
+    /// The remote for one user's rows. It refuses once another one signed in.
+    func acting(as userID: String) -> Self
     func push<Row: Codable & Sendable>(_ rows: [Row], table: String) async throws -> [Row]
     /// Marks rows deleted. Allowed without a subscription, unlike `push`.
     func delete(_ ids: [UUID], table: String, at date: Date) async throws

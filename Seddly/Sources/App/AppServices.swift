@@ -29,6 +29,9 @@ final class AppServices {
     @ObservationIgnored private var watch: WatchConnectionService?
     @ObservationIgnored private var pass: Task<Void, Never>?
     @ObservationIgnored private var isLaunched = false
+    /// Keeps passes from starting while everything is being deleted. Closing
+    /// Apple's dialog makes the app active, which would start one.
+    @ObservationIgnored private var isDeleting = false
 
     var context: ModelContext { container.mainContext }
 
@@ -117,6 +120,7 @@ final class AppServices {
     /// Everything that has to happen when the app becomes active. Overlapping
     /// calls join the pass that is already running.
     func runForegroundPass() async {
+        guard !isDeleting else { return }
         if let pass {
             let wasCancelled = pass.isCancelled
             await pass.value
@@ -150,7 +154,10 @@ final class AppServices {
 
     /// Finds new screenshots (Pro) and works through the queue. Free users have
     /// no automatic scan, but shared items and backfills still need the queue.
-    private func scanAndProcess(allowsNetwork: Bool) async {
+    ///
+    /// Returns how many commitments were added.
+    @discardableResult
+    private func scanAndProcess(allowsNetwork: Bool) async -> Int {
         if subscription.currentTier >= .pro, PhotoLibraryService.access().canRead {
             do {
                 try await processing.scan(in: context)
@@ -158,17 +165,18 @@ final class AppServices {
                 AppLogger.processing.error("Scan stopped: \(error.localizedDescription, privacy: .public)")
             }
         }
-        await processQueue(allowsNetwork: allowsNetwork)
+        // Another caller reports what it is still finding.
+        guard !processing.isRunning else { return 0 }
+        return await processQueue(allowsNetwork: allowsNetwork).commitmentsFound
     }
 
     /// Works through the queue, for example after the user tapped Retry.
     @discardableResult
     func processQueue(allowsNetwork: Bool = true) async -> ScreenshotProcessingService.Progress {
-        guard !processing.isRunning else { return processing.progress }
-        let options = ScreenshotProcessingService.Options.current(
-            tier: subscription.currentTier, allowsNetwork: allowsNetwork
+        guard !processing.isRunning, !isDeleting else { return processing.progress }
+        let result = await processing.drain(
+            in: context, options: .current(tier: subscription.currentTier, allowsNetwork: allowsNetwork)
         )
-        let result = await processing.drain(in: context, options: options)
         foundCount = result.commitmentsFound
         return result
     }
@@ -189,12 +197,13 @@ final class AppServices {
 
     /// Background App Refresh. Stays on the device.
     func runBackgroundPass() async {
+        guard !isDeleting else { return }
         await subscription.refresh()
         store.adoptExtensionChanges(in: context)
         store.refreshTimeDependentState(in: context)
         let waiting = reviewCount()
-        await scanAndProcess(allowsNetwork: false)
-        DigestNotificationService.announceFindings(added: foundCount, toReview: max(0, reviewCount() - waiting))
+        let added = await scanAndProcess(allowsNetwork: false)
+        DigestNotificationService.announceFindings(added: added, toReview: max(0, reviewCount() - waiting))
         updateSurfaces()
     }
 
@@ -238,7 +247,8 @@ final class AppServices {
     private func updateSurfaces() {
         let open = CommitmentStore.openCommitments(in: context)
         let visible = open.filter { !$0.isSnoozed }
-        LiveActivityService.reconcile(visible.compactMap { commitment in
+        // It shows a name and a promise on the Lock Screen.
+        LiveActivityService.reconcile(AppGroupDefaults.isAppLockOn ? [] : visible.compactMap { commitment in
             commitment.deadline.map {
                 LiveActivityService.Candidate(
                     id: commitment.id, entityName: commitment.entityName, summary: commitment.summary,
@@ -303,6 +313,10 @@ final class AppServices {
         updateSurfaces()
     }
 
+    /// Notifications, widgets and the Live Activity leave out names and
+    /// promises for people who lock the app.
+    func appLockSettingDidChange() { store.publish(context, change: .derived) }
+
     /// The identifier ends with the commitment's id.
     func openReminder(_ identifier: String) {
         guard let id = UUID(uuidString: String(identifier.suffix(36))),
@@ -340,7 +354,16 @@ final class AppServices {
     /// server can't confirm, nothing is deleted here and the error is thrown.
     /// Returns a note for the user, or nil.
     func deleteEverything() async throws -> String? {
+        isDeleting = true
+        defer {
+            isDeleting = false
+            sync.resume()
+        }
         cancelForegroundPass()
+        await sync.pause()
+        await pass?.value
+
+        try await account.reload()
         let note = account.identity == nil ? nil : try await account.deleteAccount()
 
         // One by one, because a batch delete ignores the relationship between
@@ -354,9 +377,24 @@ final class AppServices {
         try store.save(context, change: .derived)
         sync.reset()
 
+        removeExports()
+
         // Otherwise the next scan would bring the same screenshots back.
         AppGroupDefaults.scanCursor = .now
         AppGroupDefaults.store.removeObject(forKey: AppGroupDefaults.Key.autoAnalyze)
         return note
+    }
+
+    /// Shared files stay in the temporary folder until iOS empties it.
+    private func removeExports() {
+        let files = FileManager.default
+        let exports = try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: nil)
+        for file in exports ?? [] where ["csv", "json", "pdf"].contains(file.pathExtension) {
+            do {
+                try files.removeItem(at: file)
+            } catch {
+                AppLogger.general.error("Export not removed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 }
