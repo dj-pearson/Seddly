@@ -1,0 +1,18 @@
+{
+  "request_with_apple_code": {
+    "apple_authorization_code": "c1234.0.mrqw.example"
+  },
+  "responses": {
+    "no_apple": {
+      "deleted": true
+    },
+    "apple_revoked": {
+      "deleted": true,
+      "apple_token_revoked": true
+    },
+    "apple_not_revoked": {
+      "deleted": true,
+      "apple_token_revoked": false
+    }
+  }
+}

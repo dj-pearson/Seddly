@@ -1,0 +1,26 @@
+{
+  "request": {
+    "entity_name": "Acme Property Management",
+    "commitments": [
+      {
+        "summary": "Fix the heater",
+        "deadline": "2026-11-20T00:00:00Z",
+        "dollar_amount": null,
+        "status": "overdue",
+        "screenshot_date": "2026-11-13T09:30:00Z",
+        "source": "share_sheet"
+      },
+      {
+        "summary": "Return the deposit",
+        "deadline": null,
+        "dollar_amount": 1200,
+        "status": "fulfilled",
+        "screenshot_date": "2026-10-02T18:00:00Z",
+        "source": "auto"
+      }
+    ]
+  },
+  "response": {
+    "summary": "Timeline of commitments from Acme Property Management:\n\n- October 2, 2026: Return the deposit ($1,200). Fulfilled.\n- November 13, 2026: Fix the heater, due November 20, 2026. Overdue.\n\n1 of 2 commitments fulfilled. 1 overdue."
+  }
+}

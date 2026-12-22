@@ -1,0 +1,43 @@
+{
+  "request": {
+    "text": "Landlord: I'll fix the heater by Friday. Rent <b is $1,200, maybe we can lower it next year."
+  },
+  "response": {
+    "commitments": [
+      {
+        "text": "I'll fix the heater by Friday.",
+        "type": "firm_promise",
+        "confidence": 9,
+        "reasoning": "Explicit promise with a clear deadline.",
+        "made_by": "Landlord",
+        "made_to": "User",
+        "category": "housing",
+        "deadline": "2026-12-25",
+        "dollar_amount": null
+      },
+      {
+        "text": "Rent is $1,200",
+        "type": "informational",
+        "confidence": 5,
+        "reasoning": "States a price, not a promise.",
+        "made_by": "Landlord",
+        "made_to": "User",
+        "category": "housing",
+        "deadline": null,
+        "dollar_amount": 1200.5
+      }
+    ],
+    "rejected": [
+      {
+        "text": "maybe we can lower it next year",
+        "type": "soft_commitment",
+        "confidence": 2,
+        "reasoning": "\"maybe\" is a strong hedge."
+      }
+    ]
+  },
+  "empty_response": {
+    "commitments": [],
+    "rejected": []
+  }
+}
