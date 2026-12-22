@@ -9,6 +9,7 @@ import androidx.core.net.toUri
 object AppLinks {
     const val TERMS = "https://seddly.com/terms"
     const val PRIVACY = "https://seddly.com/privacy"
+    const val SUPPORT = "https://seddly.com/support"
     const val SUBSCRIPTIONS = "https://play.google.com/store/account/subscriptions"
 }
 
@@ -21,7 +22,8 @@ fun Context.openAppSettings(): Boolean =
 fun Context.openNotificationSettings(): Boolean =
     startSafely(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
 
-private fun Context.startSafely(intent: Intent): Boolean = try {
+/** False when no app on the device can handle [intent]. */
+fun Context.startSafely(intent: Intent): Boolean = try {
     startActivity(intent)
     true
 } catch (_: ActivityNotFoundException) {

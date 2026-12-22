@@ -1,14 +1,20 @@
 package com.pearsonmedia.seddly.ui.screens.settings
 
 import android.app.Activity
+import androidx.annotation.StringRes
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pearsonmedia.seddly.R
+import com.pearsonmedia.seddly.data.remote.ApiResult
 import com.pearsonmedia.seddly.data.remote.ServiceFailure
 import com.pearsonmedia.seddly.data.settings.AppSettings
 import com.pearsonmedia.seddly.data.settings.SettingsSnapshot
 import com.pearsonmedia.seddly.di.ApplicationScope
 import com.pearsonmedia.seddly.domain.SubscriptionTier
 import com.pearsonmedia.seddly.service.DataWipeService
+import com.pearsonmedia.seddly.service.WipeStep
+import com.pearsonmedia.seddly.service.account.AccountDeletionService
 import com.pearsonmedia.seddly.service.ai.AIExtractionService
 import com.pearsonmedia.seddly.service.auth.AuthService
 import com.pearsonmedia.seddly.service.auth.GoogleSignInService
@@ -20,11 +26,14 @@ import com.pearsonmedia.seddly.service.capture.PhotoAccess
 import com.pearsonmedia.seddly.service.capture.ScanScheduler
 import com.pearsonmedia.seddly.service.notification.NotificationScheduler
 import com.pearsonmedia.seddly.service.notification.NotificationService
+import com.pearsonmedia.seddly.service.security.AppLock
+import com.pearsonmedia.seddly.service.security.UnlockResult
 import com.pearsonmedia.seddly.service.sync.SyncResult
 import com.pearsonmedia.seddly.service.sync.SyncService
+import com.pearsonmedia.seddly.ui.UserMessage
+import com.pearsonmedia.seddly.ui.UserMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,8 +49,12 @@ data class SettingsActivityState(
     val syncFailure: ServiceFailure? = null,
     val signIn: SignInResult? = null,
     val isDeleting: Boolean = false,
-    /** Null until a delete finished; then whether everything is gone. */
-    val deleteSucceeded: Boolean? = null,
+    /** The last deletion left something on this phone. After a complete one the app starts over. */
+    val isWipeIncomplete: Boolean = false,
+    /** Why the account still exists. Nothing on this phone was deleted then. */
+    val accountFailure: ServiceFailure? = null,
+    val lockProblem: String? = null,
+    val isLockAvailable: Boolean = false,
     val photoAccess: PhotoAccess = PhotoAccess.NONE,
     val canNotify: Boolean = false
 )
@@ -51,6 +64,8 @@ data class SettingsUiState(
     val settings: SettingsSnapshot = SettingsSnapshot(),
     /** The Google account, or null. An anonymous identity is an implementation detail. */
     val account: Session? = null,
+    /** True for that identity too: the server holds something that can be deleted. */
+    val hasServerData: Boolean = false,
     val isSignInAvailable: Boolean = false,
     val isAiAvailable: Boolean = false,
     val activity: SettingsActivityState = SettingsActivityState()
@@ -68,6 +83,9 @@ class SettingsViewModel @Inject constructor(
     private val scheduler: NotificationScheduler,
     private val scans: ScanScheduler,
     private val ai: AIExtractionService,
+    private val lock: AppLock,
+    private val accountDeletion: AccountDeletionService,
+    private val messages: UserMessages,
     @ApplicationScope private val appScope: CoroutineScope,
     billing: BillingService
 ) : ViewModel() {
@@ -81,6 +99,7 @@ class SettingsViewModel @Inject constructor(
             tier = tier,
             settings = snapshot,
             account = session?.takeUnless { it.isAnonymous },
+            hasServerData = session != null,
             isSignInAvailable = google.isAvailable,
             isAiAvailable = ai.isConfigured,
             activity = activity
@@ -89,7 +108,7 @@ class SettingsViewModel @Inject constructor(
 
     /** Permissions can change in system settings while the app is in the background. */
     fun refreshPermissions() = activity.update {
-        it.copy(photoAccess = library.access(), canNotify = notifications.canNotify())
+        it.copy(photoAccess = library.access(), canNotify = notifications.canNotify(), isLockAvailable = lock.isAvailable())
     }
 
     /** Turning it on also starts a first scan; see AppCoordinator. */
@@ -133,13 +152,41 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun deleteAllData() {
-        if (activity.value.isDeleting) return
-        activity.update { it.copy(isDeleting = true, deleteSucceeded = null) }
-        viewModelScope.launch {
-            // In the app's scope, so leaving the screen cannot stop it half way.
-            val failed = appScope.async { wipe.wipe() }.await()
-            activity.update { it.copy(isDeleting = false, deleteSucceeded = failed.isEmpty()) }
+    /** Asks for the screen lock first, so nobody holding an open phone can switch it either way. */
+    fun setAppLock(host: FragmentActivity, title: String, enabled: Boolean) {
+        activity.update { it.copy(lockProblem = null) }
+        lock.authenticate(host, title) { result ->
+            when (result) {
+                UnlockResult.Success -> viewModelScope.launch { lock.setEnabled(enabled) }
+                UnlockResult.Cancelled -> Unit
+                is UnlockResult.Failed -> activity.update { it.copy(lockProblem = result.message) }
+            }
         }
+    }
+
+    fun deleteAllData() = delete {
+        onWiped(wipe.wipe(), R.string.settings_deleted)
+    }
+
+    fun deleteAccount() = delete {
+        when (val result = accountDeletion.deleteAccount()) {
+            is ApiResult.Success -> onWiped(result.value, R.string.settings_account_deleted)
+            is ApiResult.Failure -> activity.update { it.copy(accountFailure = result.reason) }
+        }
+    }
+
+    private fun delete(action: suspend () -> Unit) {
+        if (activity.value.isDeleting) return
+        activity.update { it.copy(isDeleting = true, isWipeIncomplete = false, accountFailure = null) }
+        // In the app's scope, so leaving the screen cannot stop it half way.
+        appScope.launch {
+            action()
+            activity.update { it.copy(isDeleting = false) }
+        }
+    }
+
+    private fun onWiped(failed: Set<WipeStep>, @StringRes confirmation: Int) {
+        if (failed.isEmpty()) messages.show(UserMessage { it.getString(confirmation) })
+        else activity.update { it.copy(isWipeIncomplete = true) }
     }
 }

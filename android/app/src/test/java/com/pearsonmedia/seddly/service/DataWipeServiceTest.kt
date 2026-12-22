@@ -39,6 +39,16 @@ import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.time.Duration
 
+/** The real service with a local billing gateway. */
+internal fun wipeService(backend: FakeBackend, storage: TestStorage, captures: CaptureStore = CaptureStore(context)): DataWipeService {
+    WorkManagerTestInitHelper.initializeTestWorkManager(context)
+    val billing = BillingService(FakeGateway(), backend.auth, backend.client, backend.store, {}, CoroutineScope(Dispatchers.Default))
+    val scheduler = NotificationScheduler(context, storage.settings, storage.database.commitmentDao())
+    return DataWipeService(
+        context, storage.database, storage.settings, backend.store, backend.auth, billing, captures, scheduler, NotificationService(context)
+    )
+}
+
 @RunWith(AndroidJUnit4::class)
 class DataWipeServiceTest {
     @get:Rule
@@ -47,18 +57,9 @@ class DataWipeServiceTest {
     @get:Rule
     val storage = TestStorage()
 
-    private fun service(captures: CaptureStore = CaptureStore(context)): DataWipeService {
-        WorkManagerTestInitHelper.initializeTestWorkManager(context)
-        val billing = BillingService(FakeGateway(), backend.auth, backend.client, backend.store, {}, CoroutineScope(Dispatchers.Default))
-        val scheduler = NotificationScheduler(context, storage.settings, storage.database.commitmentDao())
-        return DataWipeService(
-            context, storage.database, storage.settings, backend.store, backend.auth, billing, captures, scheduler, NotificationService(context)
-        )
-    }
-
     @Test
     fun `everything stored on the device is gone`() = runTimed {
-        val wipe = service()
+        val wipe = wipeService(backend, storage)
         val work = OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(Duration.ofHours(1)).build()
         WorkManager.getInstance(context).enqueue(work)
         backend.signIn()
@@ -67,7 +68,7 @@ class DataWipeServiceTest {
         storage.repository.create(commitment(deadline = day(5)))
         NotificationScheduler(context, storage.settings, db.commitmentDao()).reconcileAll()
         db.processingQueueDao().insert(ProcessingQueueEntry(screenshotUri = "content://x"))
-        db.privacyAuditDao().insert(PrivacyAuditEntry(eventType = "x", destination = "x", dataSummary = "x", textLengthSent = 1))
+        db.privacyAuditDao().insert(PrivacyAuditEntry(eventType = "x", destination = "x", textLengthSent = 1))
         db.syncCursorDao().put(SyncCursor("commitments", "u", 1))
         storage.settings.setAutoScanEnabled(true)
         val source = File(context.cacheDir, "s.png").apply { writeText("x") }
@@ -94,7 +95,9 @@ class DataWipeServiceTest {
         val captures = mockk<CaptureStore>()
         coEvery { captures.deleteAll() } returns false
         storage.repository.create(commitment())
-        assertEquals(setOf(WipeStep.FILES), service(captures).wipe())
+        storage.settings.setOnboardingCompleted()
+        assertEquals(setOf(WipeStep.FILES), wipeService(backend, storage, captures).wipe())
         assertTrue(storage.database.commitmentDao().getAllIds().isEmpty())
+        assertTrue("Stays in Settings to explain and retry", storage.settings.current().onboardingCompleted)
     }
 }

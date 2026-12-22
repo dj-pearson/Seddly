@@ -10,6 +10,7 @@ import com.pearsonmedia.seddly.service.auth.AuthService
 import com.pearsonmedia.seddly.service.auth.SecureStore
 import com.pearsonmedia.seddly.service.billing.BillingService
 import com.pearsonmedia.seddly.service.capture.CaptureStore
+import com.pearsonmedia.seddly.service.export.ExportFiles
 import com.pearsonmedia.seddly.service.notification.NotificationScheduler
 import com.pearsonmedia.seddly.service.notification.NotificationService
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -76,12 +77,13 @@ class DataWipeService @Inject constructor(
         }
         step(WipeStep.FILES) {
             val exports = withContext(Dispatchers.IO) {
-                File(context.cacheDir, "exports").let { !it.exists() || it.deleteRecursively() }
+                File(context.cacheDir, ExportFiles.DIRECTORY).let { !it.exists() || it.deleteRecursively() }
             }
             captures.deleteAll() && exports
         }
         step(WipeStep.PREFERENCES) {
-            settings.clear()
+            // Starting over with the introduction would hide that something is left.
+            settings.clear(keepIntroductionDone = failed.isNotEmpty())
             true
         }
         // A subscription belongs to the Google Play account and carries on. Last,
