@@ -61,3 +61,11 @@ jobs:
 
       - name: Deploy functions
         run: supabase functions deploy --use-api --yes
+
+      # Last, so that it reports the problem without holding back the deploy.
+      - name: Check that data retention is scheduled
+        run: |
+          if ! supabase db query --remote --yes "SELECT public.assert_retention_scheduled()"; then
+            echo "::error::Migrations and functions were deployed, but the daily data purge that the privacy policy promises could not be confirmed. Enable pg_cron under Database > Extensions, run SELECT public.schedule_retention(); in the SQL editor, then re-run this job."
+            exit 1
+          fi
