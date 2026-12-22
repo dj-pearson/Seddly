@@ -1,82 +1,66 @@
-# Seddly — Google Play Data Safety Disclosure
+# Google Play: Data safety answers
 
-Source copy for the Play Console **Data safety** form. Mirrors
-`Seddly/Resources/PrivacyInfo.xcprivacy` verbatim — any change here should be
-reflected there and vice versa.
+Copy these answers into Play Console > App content > Data safety. They must agree with the code, with
+`Seddly/Resources/PrivacyInfo.xcprivacy` and with <https://seddly.com/privacy/legal/>. If one changes, check them all.
 
-Last reviewed: 2026-04-21
+Google counts data as **collected** when it leaves the device, including through a library. Passing data to a company that
+processes it for us (Supabase, Anthropic) is not **sharing**.
 
----
-
-## 1. Data collection & sharing overview
+## Overview
 
 | Question | Answer |
 |---|---|
-| Does your app collect or share any of the required user data types? | **Yes** (Pro+ sync users only). Free tier: No. |
-| Is all of the user data collected by your app encrypted in transit? | **Yes** — TLS 1.3 with certificate pinning to the Seddly Supabase project. |
-| Do you provide a way for users to request that their data be deleted? | **Yes** — Settings → Delete Account (hard-deletes the Supabase row and clears the local Room database). |
+| Does the app collect or share any of the required user data types? | Yes |
+| Is all collected data encrypted in transit? | Yes. Cleartext traffic is disabled in `network_security_config.xml` |
+| Can users create an account? | Yes: Google sign-in, for Pro+ sync. Pro also creates a random ID with no sign-in |
+| Can users ask for their data to be deleted? | Yes, in Settings and at <https://seddly.com/delete-account/> |
+| Account deletion URL | `https://seddly.com/delete-account/` |
+| Independent security review | No |
 
----
+## Data types
 
-## 2. Data types
+Answer **No** to "shared" and choose no advertising or marketing purpose for every row.
 
-### Collected
+| Data type | When | Required or optional | Processed ephemerally | Purpose |
+|---|---|---|---|---|
+| Personal info: Email address | Google sign-in for Pro+ sync | Optional | No | Account management |
+| Personal info: User IDs | Random ID created on purchase or restore | Optional | No | App functionality, Account management |
+| Financial info: Purchase history | Product and purchase token, to verify a plan | Optional | No | App functionality |
+| App activity: Other user-generated content | Screenshot text the user sends for AI reading; dispute summaries; the ledger when Pro+ sync is on | Optional | No | App functionality |
+| App info and performance: Diagnostics | Google ML Kit, on every plan | Required | No | Analytics |
+| App info and performance: Other app performance data | Google ML Kit, on every plan | Required | No | Analytics |
+| Device or other IDs | ML Kit's per-installation identifier, on every plan | Required | No | Analytics |
 
-| Category | Data type | Collected? | Shared? | Optional? | Purposes |
-|---|---|---|---|---|---|
-| Personal info | Email address | Yes (Pro+ only) | No | Yes — only collected when user signs in for cloud sync | Account management |
-| App info & performance | Crash logs | Yes | No | No — automatic via system crash reporter | App functionality, Analytics |
-| App info & performance | Diagnostics | Yes | No | No | App functionality |
-| App activity | Other user-generated content (commitment summaries) | Yes (Pro+ sync only) | No | Yes — opt-in via Pro+ subscription | App functionality |
-| Messages | — | No | No | — | — |
-| Photos and videos | Photos | **No — processed on device only, never uploaded** | No | — | — |
-| Files and docs | — | No | No | — | — |
-| Contacts | — | No | No | — | — |
-| Location | — | No | No | — | — |
-| Web browsing | — | No | No | — | — |
-| Financial info | — | No | No | — | — |
+Screenshot text is not marked ephemeral. Seddly's server does not store it, but Anthropic may keep API requests for up to
+30 days.
 
-### Not collected
+Security records on the server hold IP addresses for 90 days. Google has no separate type for an IP address unless it is
+used to work out a location, which Seddly does not do.
 
-Photos, screenshots, raw OCR text, contacts, location, financial details, web
-browsing history. On-device ML Kit OCR runs locally and the raw bitmap never
-leaves the device.
+ML Kit sends this data itself. Seddly does not read it. Source:
+<https://developers.google.com/ml-kit/android-data-disclosure>.
 
----
+## Answer No for these
 
-## 3. Security practices
+| Data type | Why |
+|---|---|
+| Photos | Read on the device by ML Kit. The image is never uploaded |
+| Messages | Text from a screenshot is declared as user-generated content. The app has no access to SMS, email or chat apps |
+| Calendar | A deadline can be written to the device calendar. Nothing from the calendar leaves the device |
+| Payment info | Handled by Google Play |
+| Crash logs | No crash reporting library is included |
+| Location, Contacts, Audio, Files, Web browsing, Health | Not accessed |
 
-- **Data in transit:** TLS 1.3 mandatory; `network_security_config.xml` disables
-  cleartext and pins the Supabase SPKI.
-- **Data at rest:** Room database on internal storage. Auth tokens protected by
-  `EncryptedSharedPreferences` (AES256-GCM values, AES256-SIV keys) with a
-  MasterKey backed by the Android Keystore hardware module.
-- **Backup:** `data_extraction_rules.xml` excludes the Room DB and encrypted
-  shared prefs from cloud backup and device-to-device transfer.
-- **Deletion:** Settings → Delete Account cascades: Supabase RPC to hard-delete
-  the user row, then `SecureStorageService.clearAll()` + full Room wipe.
+## Other declarations in Play Console
 
-## 4. Third-party data flow
+- **Photo and video permissions:** `READ_MEDIA_IMAGES` is used by Pro to find new screenshots, which is a core feature that
+  the system photo picker cannot do. Sharing or picking one image does not need it. Google reviews this declaration and can
+  refuse it.
+- **Ads:** none.
+- **Financial features:** none. Seddly records amounts that people mention. It does not move money, lend or give advice.
 
-| Recipient | Data sent | Purpose | Conditions |
-|---|---|---|---|
-| User's own Supabase project (Seddly-hosted) | Email, commitment summaries, commitment metadata | Cloud sync across the user's own devices | Only if Pro+ subscription active and user signed in |
-| Anthropic (via Supabase Edge Function) | Filtered OCR text snippet (never the raw screenshot) | Claude-powered commitment extraction | Only if Pro / Pro+ subscription active; free tier uses on-device rule-based extraction |
-| Google Play Billing | Subscription purchase token | Subscription entitlement verification | Only when the user initiates a purchase |
+## Before each release
 
-No SDK shares data with advertising networks. Seddly integrates no advertising
-or analytics SDKs.
-
----
-
-## 5. Submission checklist
-
-Before submitting the Data Safety form:
-
-- [ ] Verify the Privacy Policy URL (`https://seddly.com/privacy`) resolves and
-      covers every item above.
-- [ ] Confirm `PrivacyInfo.xcprivacy` in the iOS project matches this doc.
-- [ ] Regenerate screenshots of the sign-in / delete-account flow for the
-      reviewer.
-- [ ] If a new SDK is added (Firebase, Mixpanel, etc.), reopen this doc AND
-      update the iOS privacy manifest.
+1. Compare this file with the dependencies in `app/build.gradle.kts` and the permissions in `AndroidManifest.xml`.
+2. Open the privacy policy and account deletion links in a private browser window.
+3. If a library was added, look up its data disclosure and update this file, the privacy manifest and the policy.
