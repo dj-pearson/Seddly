@@ -48,7 +48,7 @@ flowchart LR
 - One activity with Compose, Hilt for dependencies, Room for the ledger, DataStore for settings and WorkManager for
   background work.
 - `domain/` holds pure Kotlin. Its rules mirror the Swift core.
-- Tokens are in `EncryptedSharedPreferences`. The database and preferences are excluded from backup.
+- Tokens are encrypted with a key held in the Android Keystore. The database and preferences are excluded from backup.
 - Google's ML Kit library sends Google technical metrics on every plan. It does not send images or text. The privacy policy
   and the [Data safety answers](../android/DATA_SAFETY.md) say so.
 

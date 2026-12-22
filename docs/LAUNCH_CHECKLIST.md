@@ -14,8 +14,8 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
       state of registration, and any EU or UK representative, because those are yours to decide.
 - [ ] **Processor agreements.** Accept the data processing terms of Supabase, Anthropic and Cloudflare. The policy relies on
       them.
-- [ ] **Free trials.** `Seddly.storekit` gives all four paid plans a one-week trial. Offer the same in both stores,
-      or change the pricing page.
+- [ ] **Free trials.** `Seddly.storekit` gives all four paid plans a one-week trial. Create them in App Store
+      Connect. Do not add trials in Play yet: the Android paywall sells the plain plans, as the pricing page says.
 
 ## 2. Domain and email
 
