@@ -65,7 +65,8 @@ Without backend settings the free plan works in full, and the paid features say 
 | `ci.yml` | Every push | Secret scan, SwiftLint and logic tests on Linux; app build and tests on the self-hosted Mac |
 | `android-ci.yml` | Changes in `android/` | Lint, tests, debug build. On `main`, once enabled, upload to Play internal testing |
 | `deploy-website.yml` | Changes in `website/` | Audit, build and link check. On `main`, deploy to Cloudflare Pages |
-| `deploy-supabase.yml` | Changes in `supabase/` | Check and deploy the backend |
+| `backend-ci.yml` | Pull requests | Backend checks, database tests included |
+| `deploy-supabase.yml` | Changes in `supabase/` on `main` | The same checks, then migrations and functions go live |
 | `release.yml` | A `v*` tag | Test, archive and upload to TestFlight |
 
 Pull requests from forks never run on the self-hosted Mac.

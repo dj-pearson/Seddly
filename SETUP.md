@@ -87,14 +87,26 @@ npm run brand                      # redraws icons after a change to brand/mark.
 
 ## 2. Supabase
 
-1. Create a project at <https://supabase.com/dashboard>. Choose the region closest to most users.
-2. Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then apply the migrations:
+> **Merging to `main` deploys the backend.** Once the three GitHub secrets in step 2 exist, every change to `supabase/` that
+> reaches `main` is checked, then its migrations and all functions go live. Nobody is asked to confirm. Before that, the
+> deploy job fails and names the missing secrets.
+
+1. Create a project at <https://supabase.com/dashboard>. Choose the region closest to most users, and save the database
+   password. Under **Integrations** (or **Database > Extensions**), turn on `pg_cron` and `pg_net` **before** the first
+   migration. The migrations then schedule the daily retention job themselves.
+2. Add three repository secrets in GitHub: `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and `SUPABASE_ACCESS_TOKEN` from
+   **Account > Access Tokens**. To deploy, run **Deploy Supabase** from the Actions tab on `main`. To do the same by hand,
+   use the [Supabase CLI](https://supabase.com/docs/guides/cli) version that `deploy-supabase.yml` names:
 
    ```bash
    supabase login
    supabase link --project-ref <project-ref>
-   supabase db push
+   supabase db push --remote
+   supabase functions deploy --use-api
    ```
+
+   The deploy does not change sign-in settings. `supabase/config.toml` sets those for local development only, so steps 3 to 5
+   are done in the dashboard.
 
 3. **Authentication > Sign In / Providers:** turn on **Allow anonymous sign-ins**. Buying Pro creates an anonymous user.
 4. Same page, **Apple:** turn it on and enter `com.pearsonmedia.Seddly` as the client ID. The app uses native sign-in, so
@@ -107,9 +119,8 @@ npm run brand                      # redraws icons after a change to brand/mark.
    ```
 
    For private keys, `base64 < AuthKey_XXXXXXXXXX.p8 | tr -d '\n'` gives one line that the functions accept.
-7. Create an access token under **Account > Access Tokens**. With the project ref, it goes to GitHub for `deploy-supabase.yml`.
-8. After the functions are deployed, open **Integrations** and turn on `pg_net`. Then schedule the silent push in the SQL
-   editor. The secret is read from Vault, so it does not appear in the job:
+7. After the functions are deployed, schedule the silent push in the SQL editor. No migration does this, because it needs your
+   project's address and secret. The secret is read from Vault, so it does not appear in the job:
 
    ```sql
    SELECT vault.create_secret('<CRON_SECRET>', 'cron_secret');
@@ -124,13 +135,30 @@ npm run brand                      # redraws icons after a change to brand/mark.
    $$);
    ```
 
-9. Check the jobs: `SELECT jobname, schedule, active FROM cron.job;` must list `seddly-retention` and `seddly-silent-push`.
+8. Check the jobs: `SELECT jobname, schedule, active FROM cron.job;` must list `seddly-retention` and `seddly-silent-push`.
+   If `seddly-retention` is missing, `pg_cron` was off during the migration. Turn it on and run:
+
+   ```sql
+   SELECT cron.schedule('seddly-retention', '17 3 * * *', 'SELECT public.hard_delete_expired_records()');
+   ```
 
 To check a function from outside, call it without a token. Anything but 401 means that something is wrong:
 
 ```bash
 curl -i -X POST https://<project-ref>.supabase.co/functions/v1/extract-commitments -d '{"text":"hello"}'
 ```
+
+### If you host Supabase yourself
+
+`deploy-supabase.yml` works only with a project on supabase.com. On your own server:
+
+- Set `FUNCTIONS_VERIFY_JWT=false`. Each function checks its own callers, and Apple, Google and the scheduler have no
+  Supabase token.
+- Set `ENABLE_ANONYMOUS_USERS=true`, and set up the Apple and Google providers in the environment.
+- Apply migrations with `supabase db push --remote=<database-url>`.
+- Copy `supabase/functions/` into the functions volume and restart the functions container. Put the function secrets in that
+  container's environment.
+- Change the processor list in the privacy policy, because Supabase no longer holds the data.
 
 ## 3. Apple
 

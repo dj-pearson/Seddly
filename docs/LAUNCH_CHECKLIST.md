@@ -48,13 +48,16 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 
 ## 5. Supabase and Anthropic
 
-- [ ] Create the Supabase project and apply the migrations. (How: section 2)
+- [ ] Understand this first: once the three `SUPABASE_` deploy secrets are in GitHub, **every backend change merged to `main`
+      goes live with no prompt**, database migrations included.
+- [ ] Create the Supabase project. Turn on the `pg_cron` and `pg_net` extensions before the first migration. (How: section 2)
+- [ ] Add `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` and `SUPABASE_DB_PASSWORD` to GitHub, and run **Deploy Supabase**.
 - [ ] Turn on **anonymous sign-ins**. Without this no Pro purchase can be verified.
-- [ ] Turn on the Apple and Google sign-in providers.
+- [ ] Turn on the Apple and Google sign-in providers. Deploying never changes sign-in settings; they are set by hand.
 - [ ] Set up a custom SMTP sender only if you later add email sign-in. Nothing uses it today.
 - [ ] Check that `SELECT jobname FROM cron.job` lists `seddly-retention`. If not, the retention periods in the privacy policy
       are not being applied.
-- [ ] Schedule the silent push job.
+- [ ] Schedule the silent push job, which calls `send-silent-push` with the `X-Cron-Secret` header.
 - [ ] Create an Anthropic API key with a monthly spending limit.
 - [ ] Set every function secret below.
 - [ ] Turn on daily backups, and restore one into a test project once.
@@ -65,8 +68,8 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 | `APPLE_TEAM_ID` | Apple Developer > Membership |
 | `APPLE_SIGN_IN_KEY_ID`, `APPLE_SIGN_IN_PRIVATE_KEY` | A key with Sign in with Apple. Used to revoke Apple's grant when an account is deleted |
 | `APPLE_SIGN_IN_CLIENT_ID` | Optional. Defaults to the app's bundle ID |
-| `APPLE_ALLOWED_ENVIRONMENTS` | `Production,Sandbox`. App Review and TestFlight buy in Sandbox |
-| `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` | A key with Apple Push Notifications |
+| `APPLE_ALLOWED_ENVIRONMENTS` | `Production,Sandbox`. The default is `Production` alone, which refuses purchases from TestFlight and App Review |
+| `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` | A key with Apple Push Notifications. The private key is the contents of the `.p8` file |
 | `APNS_ENVIRONMENT` | Optional. Defaults to `production`, which is right for TestFlight and the App Store |
 | `CRON_SECRET` | A long random value: `openssl rand -hex 32` |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Google Cloud service account key |
@@ -83,7 +86,7 @@ Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to functions it
 - [ ] App Store Connect > Business: accept the Paid Apps agreement and add tax and bank details. Products do not load without
       this.
 - [ ] Create the app and the four subscriptions, in one group with Pro+ above Pro.
-- [ ] Set the App Store Server Notifications address, version 2, for production and sandbox.
+- [ ] Set the App Store Server Notifications address to `subscription-webhook`, version 2, for production and sandbox.
 - [ ] Replace the `REPLACE_WITH_` values in `Seddly/Resources/Seddly.storekit`.
 
 ## 7. Google
@@ -93,7 +96,8 @@ Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to functions it
 - [ ] Create the upload keystore and **back it up in two places**.
 - [ ] Create the app and upload the first bundle by hand. Google does not accept the first one through its API.
 - [ ] Create the four subscriptions.
-- [ ] Create the Google sign-in clients, service account, and Pub/Sub topic and subscription.
+- [ ] Create the Google sign-in clients, service account, Pub/Sub topic, and an authenticated push subscription to
+      `play-rtdn-webhook`.
 
 ## 8. GitHub secrets and variables
 
@@ -111,7 +115,7 @@ Settings > Secrets and variables > Actions. Put the iOS secrets in the `producti
 | `APP_STORE_CONNECT_API_PRIVATE_KEY` | iOS release. The text of the `.p8` file, **not** base64 |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Android release. The first is base64 |
 | `ANDROID_PLAY_SERVICE_ACCOUNT_JSON` | Android release. The JSON text |
-| `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` | Backend deploy |
+| `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` | Backend deploy, at repository level |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Website deploy |
 
 | Variable | Set it when | Effect |
@@ -127,7 +131,7 @@ Settings > Secrets and variables > Actions. Put the iOS secrets in the `producti
 
 ## 9. First deployments
 
-- [ ] Backend: run **deploy-supabase** from the Actions tab.
+- [ ] Backend: **Deploy Supabase** is green, and calling a function without a token returns 401.
 - [ ] Website: create the Pages project `seddly`, run **Website**, then connect the domain. Check `https://seddly.com/`,
       `/privacy/legal/`, `/delete-account/` and `/.well-known/apple-app-site-association`.
 - [ ] iOS: push the tag `v1.0.0` and wait for the build in TestFlight.
