@@ -9,7 +9,7 @@ struct EscalationLetterView: View {
 
     private var outstandingCount: Int {
         entity.commitments.filter {
-            $0.status == .overdue || $0.status == .disputed || $0.status == .pending
+            $0.isOpen || $0.status == .disputed
         }.count
     }
 

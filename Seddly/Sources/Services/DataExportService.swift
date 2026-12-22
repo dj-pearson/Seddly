@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-struct DataExportService {
+enum DataExportService {
     enum ExportFormat {
         case csv
         case json
@@ -89,6 +89,10 @@ struct DataExportService {
     }
 
     private static func escapeCSV(_ value: String) -> String {
+        // Spreadsheets run a cell that starts with one of these as a formula, and
+        // this text comes from other people's messages.
+        let startsFormula = value.first.map { "=+-@\t\r".contains($0) } ?? false
+        let value = startsFormula ? "'" + value : value
         let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
         if escaped.contains(",") || escaped.contains("\n") || escaped.contains("\"") {
             return "\"\(escaped)\""

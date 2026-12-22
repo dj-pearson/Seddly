@@ -92,8 +92,8 @@ struct FilterView: View {
 
                 Section("Dollar Amount") {
                     Toggle("Filter by amount", isOn: Binding(
-                        get: { amountMin != nil || amountMax != nil },
-                        set: {
+                        read: { amountMin != nil || amountMax != nil },
+                        write: {
                             if $0 {
                                 amountMin = 0
                                 amountMax = nil
@@ -127,8 +127,8 @@ struct FilterView: View {
 
                 Section("Date Range") {
                     Toggle("Filter by date", isOn: Binding(
-                        get: { dateRangeStart != nil },
-                        set: {
+                        read: { dateRangeStart != nil },
+                        write: {
                             if $0 {
                                 dateRangeStart = Calendar.current.date(byAdding: .month, value: -1, to: .now)
                                 dateRangeEnd = .now
@@ -141,13 +141,13 @@ struct FilterView: View {
 
                     if let start = dateRangeStart {
                         DatePicker("From", selection: Binding(
-                            get: { start },
-                            set: { dateRangeStart = $0 }
+                            read: { start },
+                            write: { dateRangeStart = $0 }
                         ), displayedComponents: .date)
 
                         DatePicker("To", selection: Binding(
-                            get: { dateRangeEnd ?? .now },
-                            set: { dateRangeEnd = $0 }
+                            read: { dateRangeEnd ?? .now },
+                            write: { dateRangeEnd = $0 }
                         ), displayedComponents: .date)
                     }
                 }
@@ -185,7 +185,7 @@ struct FilterView: View {
             Spacer()
             if isSelected {
                 Image(systemName: "checkmark")
-                    .foregroundStyle(.accent)
+                    .foregroundStyle(SeddlyColors.accentText)
             }
         }
     }

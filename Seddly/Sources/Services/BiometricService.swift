@@ -1,13 +1,8 @@
 import Foundation
 import LocalAuthentication
+import Observation
 
-/// Wraps LAContext so the rest of the app can gate sensitive screens behind
-/// Face ID / Touch ID / device passcode without sprinkling framework imports.
-///
-/// US-150: When `isAppLockEnabled` is on, the app requires a fresh biometric
-/// check whenever it returns to the foreground after being in the background
-/// for more than `inactivityTimeout`. Individual views (CommitmentDetailView,
-/// DataExportView) can also request an ad-hoc unlock via `authenticate()`.
+/// Face ID, Touch ID or the passcode, for App Lock.
 @Observable
 @MainActor
 final class BiometricService {
@@ -76,6 +71,7 @@ final class BiometricService {
         case .faceID:  kind = .faceID
         case .touchID: kind = .touchID
         case .opticID: kind = .opticID
+        case .none: kind = .none
         @unknown default: kind = .none
         }
         if canEvaluate {

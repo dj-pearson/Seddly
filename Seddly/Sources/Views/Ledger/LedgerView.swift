@@ -4,42 +4,29 @@ import SwiftData
 struct LedgerView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppServices.self) private var services
     @Environment(SubscriptionService.self) private var subscriptionService
-    @Environment(\.authService) private var authService
-    // US-145: Cap the SwiftData fetch so we never materialize an unbounded number
-    // of LocalCommitment rows. Users with deeper history still reach older records
-    // via search (which falls back to a predicate-driven fetch) or the sync'd
-    // cloud ledger on Pro+.
+    /// Capped, so a very long history doesn't slow down every redraw.
     @Query private var commitments: [LocalCommitment]
     @State private var viewModel = LedgerViewModel()
     @State private var showingManualEntry = false
     @State private var showingFilter = false
     @State private var showingUpgrade = false
     @State private var showingReviewQueue = false
-    private static let appGroupDefaults = UserDefaults(suiteName: AppConstants.appGroupIdentifier)
-    @AppStorage("autoAnalyze", store: appGroupDefaults) private var autoAnalyze = false
-    @AppStorage("offlineMode", store: appGroupDefaults) private var offlineMode = false
-    @State private var isProcessing = false
-    @State private var newCommitmentsCount = 0
+    @AppStorage(AppGroupDefaults.Key.autoAnalyze, store: AppGroupDefaults.store) private var autoAnalyze = false
+    @State private var path: [LocalCommitment] = []
     @State private var showingBulkAction = false
     @State private var showingDismissConfirm = false
     @State private var showingFulfillConfirm = false
     @State private var pendingSwipeCommitment: LocalCommitment?
-    // US-149: Snooze state
+    // Snooze state
     @State private var pendingSnoozeCommitment: LocalCommitment?
     @State private var showingSnoozeMenu = false
-    @State private var showingAIReview = false
-    @State private var pendingAIText: String?
-    @State private var pendingAICallback: ((String?) -> Void)?
+    @State private var itemInAIReview: ProcessingQueue?
+    @State private var errorMessage: String?
+    @State private var pasted: PastedText?
     @State private var undoState: UndoState?
     @State private var undoDismissTask: Task<Void, Never>?
-    // US-154: Retain handles to in-flight Tasks so we can cancel them when the
-    // view disappears or the app backgrounds. Prevents wasted work, AI-endpoint
-    // quota burn, and races with view teardown.
-    @State private var foregroundProcessTask: Task<Void, Never>?
-    @State private var syncTask: Task<Void, Never>?
-    @State private var scenePhaseBadgeTask: Task<Void, Never>?
-    @State private var aiReviewTask: Task<Void, Never>?
 
     init() {
         var descriptor = FetchDescriptor<LocalCommitment>(
@@ -66,113 +53,141 @@ struct LedgerView: View {
     private var awaitingAIReview: [ProcessingQueue]
 
     private var reviewQueueItems: [LocalCommitment] {
-        commitments.filter { $0.needsAIProcessing || ($0.confidenceScore >= 4 && $0.confidenceScore <= 6 && $0.source == .auto) }
+        commitments.filter(\.needsAIProcessing)
     }
 
+    /// Items that stopped with a reason, listed in the review queue.
+    @Query(
+        filter: #Predicate<ProcessingQueue> { $0.processingStatusRaw == "pending" && $0.failureReasonRaw != nil }
+    )
+    private var stoppedItems: [ProcessingQueue]
+
+    private var reviewCount: Int { reviewQueueItems.count + stoppedItems.count }
+
     @State private var showingBackfill = false
-    @AppStorage("showBackfillReviewBanner", store: appGroupDefaults) private var showBackfillReviewBanner = false
-    @AppStorage("isSignedIn", store: appGroupDefaults) private var isSignedIn = false
+    @AppStorage("showBackfillReviewBanner", store: AppGroupDefaults.store) private var showBackfillReviewBanner = false
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if visibleCommitments.isEmpty {
-                    EmptyLedgerView(
-                        onAddManually: { showingManualEntry = true },
-                        onScanScreenshots: { showingBackfill = true }
-                    )
-                } else {
-                    commitmentList
-                }
-            }
-            .navigationTitle("Seddly")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    if viewModel.isSelecting {
-                        Button("Done") {
-                            viewModel.clearSelection()
-                        }
-                    } else {
-                        Button {
-                            if subscriptionService.currentTier == .free &&
-                                activeCommitments.count >= AppConstants.maxFreeCommitments {
-                                showingUpgrade = true
-                            } else {
-                                showingManualEntry = true
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                    }
-                }
-                ToolbarItem(placement: .secondaryAction) {
-                    if !visibleCommitments.isEmpty {
-                        Button(viewModel.isSelecting ? "Cancel" : "Select") {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            if viewModel.isSelecting {
-                                viewModel.clearSelection()
-                            } else {
-                                viewModel.isSelecting = true
-                            }
-                        }
-                    }
-                }
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    Menu {
-                        Picker("Sort", selection: $viewModel.sortOrder) {
-                            ForEach(LedgerViewModel.SortOrder.allCases, id: \.self) { order in
-                                Text(order.rawValue).tag(order)
-                            }
-                        }
-                        Divider()
-                        // US-149: Let users reveal snoozed commitments or see
-                        // only snoozed ones without leaving the Ledger.
-                        Picker("Snoozed", selection: $viewModel.snoozeVisibility) {
-                            ForEach(LedgerViewModel.SnoozeVisibility.allCases, id: \.self) { vis in
-                                Text(vis.rawValue).tag(vis)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
+        // In parts, because the compiler can't check one long chain in time.
+        NavigationStack(path: $path) {
+            withHandlers(withSheets(withDialogs(withOverlays(content))))
+        }
+    }
 
-                    // US-148: Filter button with active-count badge so users see
-                    // at a glance how many filters are narrowing their ledger.
-                    Button {
-                        showingFilter.toggle()
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: viewModel.hasActiveFilters
-                                  ? "line.3.horizontal.decrease.circle.fill"
-                                  : "line.3.horizontal.decrease.circle")
-                            if viewModel.activeFilterCount > 0 {
-                                Text("\(viewModel.activeFilterCount)")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .frame(minWidth: 14, minHeight: 14)
-                                    .background(Color.accentColor)
-                                    .clipShape(Capsule())
-                                    .offset(x: 6, y: -6)
-                                    .accessibilityHidden(true)
-                            }
-                        }
+    private var content: some View {
+        Group {
+            if visibleCommitments.isEmpty {
+                EmptyLedgerView(
+                    onAddManually: { showingManualEntry = true },
+                    onScanScreenshots: { showingBackfill = true }
+                )
+            } else {
+                commitmentList
+            }
+        }
+        .navigationTitle("Seddly")
+        .toolbar { toolbarContent }
+        .searchable(text: $viewModel.searchText, prompt: "Search commitments")
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            if viewModel.isSelecting {
+                Button("Done") {
+                    viewModel.clearSelection()
+                }
+            } else {
+                Button {
+                    if subscriptionService.currentTier == .free &&
+                        activeCommitments.count >= AppConstants.maxFreeCommitments {
+                        showingUpgrade = true
+                    } else {
+                        showingManualEntry = true
                     }
-                    .accessibilityLabel(
-                        viewModel.activeFilterCount > 0
-                        ? "Filters, \(viewModel.activeFilterCount) active"
-                        : "Filters"
-                    )
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add commitment")
+            }
+        }
+        ToolbarItem(placement: .secondaryAction) {
+            // The system button, so iOS doesn't have to ask whether the
+            // app may read the clipboard.
+            PasteButton(payloadType: String.self) { strings in
+                Task { @MainActor in pasted = strings.first.map(PastedText.init) }
+            }
+        }
+        ToolbarItem(placement: .secondaryAction) {
+            if !visibleCommitments.isEmpty {
+                Button(viewModel.isSelecting ? "Cancel" : "Select") {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    if viewModel.isSelecting {
+                        viewModel.clearSelection()
+                    } else {
+                        viewModel.isSelecting = true
+                    }
                 }
             }
-            .searchable(text: $viewModel.searchText, prompt: "Search commitments")
+        }
+        ToolbarItemGroup(placement: .topBarLeading) {
+            Menu {
+                Picker("Sort", selection: $viewModel.sortOrder) {
+                    ForEach(LedgerViewModel.SortOrder.allCases, id: \.self) { order in
+                        Text(order.rawValue).tag(order)
+                    }
+                }
+                Divider()
+                // Let users reveal snoozed commitments or see
+                // only snoozed ones without leaving the Ledger.
+                Picker("Snoozed", selection: $viewModel.snoozeVisibility) {
+                    ForEach(LedgerViewModel.SnoozeVisibility.allCases, id: \.self) { vis in
+                        Text(vis.rawValue).tag(vis)
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+
+            // Filter button with active-count badge so users see
+            // at a glance how many filters are narrowing their ledger.
+            Button {
+                showingFilter.toggle()
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: viewModel.hasActiveFilters
+                          ? "line.3.horizontal.decrease.circle.fill"
+                          : "line.3.horizontal.decrease.circle")
+                    if viewModel.activeFilterCount > 0 {
+                        Text("\(viewModel.activeFilterCount)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 14, minHeight: 14)
+                            .background(Color.accentColor)
+                            .clipShape(Capsule())
+                            .offset(x: 6, y: -6)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .accessibilityLabel(
+                viewModel.activeFilterCount > 0
+                ? "Filters, \(viewModel.activeFilterCount) active"
+                : "Filters"
+            )
+        }
+    }
+
+    private func withOverlays(_ view: some View) -> some View {
+        view
             .overlay(alignment: .top) {
                 if !networkMonitor.isConnected {
                     offlineBanner
                 }
             }
             .overlay(alignment: .top) {
-                if isProcessing && networkMonitor.isConnected {
+                if services.processing.isRunning && networkMonitor.isConnected {
                     processingBanner
                 }
             }
@@ -186,7 +201,7 @@ struct LedgerView: View {
                     if !awaitingAIReview.isEmpty && !autoAnalyze {
                         aiReviewBanner
                     }
-                    if !reviewQueueItems.isEmpty {
+                    if reviewCount > 0 {
                         reviewQueueBanner
                     }
                     if subscriptionService.currentTier == .free && activeCommitments.count >= AppConstants.maxFreeCommitments {
@@ -204,6 +219,10 @@ struct LedgerView: View {
                     undoToast
                 }
             }
+    }
+
+    private func withDialogs(_ view: some View) -> some View {
+        view
             .confirmationDialog("Bulk Action", isPresented: $showingBulkAction) {
                 Menu("Set Status") {
                     ForEach(CommitmentStatus.allCases) { status in
@@ -253,7 +272,7 @@ struct LedgerView: View {
                     Text("\"\(commitment.summary)\" will be marked as fulfilled. You can undo this action for 5 seconds.")
                 }
             }
-            // US-149: Snooze preset picker
+            // Snooze preset picker
             .confirmationDialog(
                 "Snooze commitment",
                 isPresented: $showingSnoozeMenu,
@@ -281,25 +300,26 @@ struct LedgerView: View {
             } message: { commitment in
                 Text("Hide \"\(commitment.summary)\" from the active ledger. The deadline and reminders stay on the original date.")
             }
-            .sheet(isPresented: $showingAIReview) {
-                if let text = pendingAIText {
-                    AITextReviewView(
-                        extractedText: text,
-                        onApprove: {
-                            pendingAICallback?(text)
-                            showingAIReview = false
-                        },
-                        onEdit: { editedText in
-                            pendingAICallback?(editedText)
-                            showingAIReview = false
-                        },
-                        onSkip: {
-                            pendingAICallback?(nil)
-                            showingAIReview = false
-                        }
-                    )
-                }
+    }
+
+    private func withSheets(_ view: some View) -> some View {
+        view
+            .sheet(item: $itemInAIReview) { item in
+                AITextReviewView(
+                    extractedText: item.extractedText ?? "",
+                    onApprove: { finishAIReview(item, approvedText: item.extractedText) },
+                    onEdit: { finishAIReview(item, approvedText: $0) },
+                    onSkip: { finishAIReview(item, approvedText: nil) }
+                )
             }
+            .alert("Something went wrong", isPresented: Binding(
+                read: { errorMessage != nil }, write: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
+            .sheet(item: $pasted) { ClipboardCommitmentView(text: $0.text) }
             .sheet(isPresented: $showingManualEntry) {
                 ManualEntryView()
             }
@@ -341,45 +361,40 @@ struct LedgerView: View {
                     }
                 }
             }
-            .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active {
-                    scenePhaseBadgeTask?.cancel()
-                    scenePhaseBadgeTask = Task {
-                        await StatusUpdateService.processAndUpdateBadge(in: modelContext)
-                    }
-                    processOnForeground()
-                    syncIfProPlus()
-                    PhotoCleanupService.cleanupStaleReferences(in: modelContext)
-                    // US-149: Clear any snoozes whose date has passed so the
-                    // commitment re-enters the active ledger and a fresh
-                    // deadline reminder can be scheduled.
-                    wakeExpiredSnoozes()
-                    // US-151: Refresh the Live Activity for the next-due
-                    // pending commitment on every foreground.
-                    reconcileLiveActivity()
-                } else if newPhase == .background {
-                    // Mark current time so "New" badges clear next session
-                    (UserDefaults(suiteName: AppConstants.appGroupIdentifier) ?? .standard).set(Date.now, forKey: "lastViewedDate")
-                    // US-154: Cancel long-running tasks on background; the OS
-                    // will suspend us anyway, but explicit cancellation lets
-                    // batched operations short-circuit cleanly.
-                    cancelInFlightTasks()
-                }
-            }
-            .onDisappear {
-                // US-154: NavigationStack may reuse the LedgerView instance, but
-                // scene transitions route through here on tab swaps too. Cancel
-                // in-flight work to free up the main actor and stop burning
-                // network/AI quota while the user is elsewhere.
-                cancelInFlightTasks()
-            }
-        }
     }
 
-    // MARK: - Hero header stats (US-136)
+    private func withHandlers(_ view: some View) -> some View {
+        view
+            .onChange(of: scenePhase) { _, phase in
+                // Clears the "New" badges the next time the app is opened.
+                if phase == .background { AppGroupDefaults.store.set(Date.now, forKey: "lastViewedDate") }
+            }
+            .onChange(of: services.links.commitment, initial: true) { _, target in
+                guard let target else { return }
+                path = [target]
+                services.links.commitment = nil
+            }
+            .onChange(of: services.links.showsReviewQueue, initial: true) { _, isRequested in
+                guard isRequested else { return }
+                showingReviewQueue = true
+                services.links.showsReviewQueue = false
+            }
+            .onChange(of: services.links.showsSubscription, initial: true) { _, isRequested in
+                guard isRequested else { return }
+                showingUpgrade = true
+                services.links.showsSubscription = false
+            }
+            .task(id: services.foundCount) {
+                guard services.foundCount > 0 else { return }
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { withAnimation { services.clearFoundCount() } }
+            }
+    }
+
+    // MARK: - Hero header stats
 
     private var headerPendingCount: Int {
-        visibleCommitments.filter { $0.status == .pending || $0.status == .overdue }.count
+        visibleCommitments.filter { $0.isOpen }.count
     }
 
     private var headerWeeklyStats: (fulfilled: Int, total: Int, weekly: [Int]) {
@@ -390,15 +405,12 @@ struct LedgerView: View {
         var daily = Array(repeating: 0, count: 7)
         var fulfilled = 0
         var total = 0
-        for c in visibleCommitments {
-            if c.updatedAt >= weekStart {
-                total += 1
-                if c.status == .fulfilled {
-                    fulfilled += 1
-                    let dayIdx = cal.dateComponents([.day], from: weekStart, to: c.updatedAt).day ?? 0
-                    if dayIdx >= 0 && dayIdx < 7 { daily[dayIdx] += 1 }
-                }
-            }
+        for commitment in visibleCommitments where commitment.updatedAt >= weekStart {
+            total += 1
+            guard commitment.status == .fulfilled else { continue }
+            fulfilled += 1
+            let day = cal.dateComponents([.day], from: weekStart, to: commitment.updatedAt).day ?? 0
+            if daily.indices.contains(day) { daily[day] += 1 }
         }
         return (fulfilled, total, daily)
     }
@@ -433,7 +445,7 @@ struct LedgerView: View {
     }
 
     private var commitmentList: some View {
-        // US-148: Resolve the displayed set once per render so both the results-count
+        // Resolve the displayed set once per render so both the results-count
         // header and the ForEach below share the same slice without recomputing
         // (memoization in LedgerViewModel short-circuits repeat calls anyway).
         let displayed = viewModel.sortedCommitments(visibleCommitments)
@@ -465,14 +477,14 @@ struct LedgerView: View {
                 .listRowBackground(Color.clear)
             }
 
-            if newCommitmentsCount > 0 {
+            if services.foundCount > 0 {
                 Section {
                     HStack {
                         Image(systemName: "sparkles")
-                            .foregroundStyle(.accent)
-                        Text("\(newCommitmentsCount) new commitment\(newCommitmentsCount == 1 ? "" : "s") detected")
+                            .foregroundStyle(SeddlyColors.accentText)
+                        Text("\(services.foundCount) new commitment\(services.foundCount == 1 ? "" : "s") detected")
                             .font(.subheadline)
-                            .foregroundStyle(.accent)
+                            .foregroundStyle(SeddlyColors.accentText)
                     }
                 }
             }
@@ -484,7 +496,7 @@ struct LedgerView: View {
                     } label: {
                         HStack(spacing: SeddlySpacing.lg) {
                             Image(systemName: viewModel.isSelected(commitment) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(viewModel.isSelected(commitment) ? .accent : .secondary)
+                                .foregroundStyle(viewModel.isSelected(commitment) ? SeddlyColors.accentText : Color.secondary)
                             CommitmentCardView(commitment: commitment)
                         }
                     }
@@ -501,7 +513,7 @@ struct LedgerView: View {
                         } label: {
                             Label("Dismiss", systemImage: "xmark")
                         }
-                        // US-149: Full-swipe snooze (3 days) on the trailing
+                        // Full-swipe snooze (3 days) on the trailing
                         // edge as a secondary action. Tap to get preset menu.
                         Button {
                             pendingSnoozeCommitment = commitment
@@ -567,47 +579,7 @@ struct LedgerView: View {
         }
     }
 
-    /// US-151: Shared LiveActivityService instance so reconcile calls target
-    /// the same actor state across refresh cycles.
-    private static let liveActivityService = LiveActivityService()
-
-    /// Pushes the current pending-commitment snapshot to LiveActivityService
-    /// so the Lock Screen / Dynamic Island reflect the soonest deadline.
-    private func reconcileLiveActivity() {
-        let snapshot = commitments
-            .filter { $0.status == .pending && !$0.isSnoozed && $0.deadline != nil }
-            .map {
-                LiveActivityService.PendingCommitment(
-                    id: $0.id,
-                    entityName: $0.entityName,
-                    summary: $0.summary,
-                    deadline: $0.deadline ?? .now
-                )
-            }
-        Task.detached(priority: .utility) {
-            await LedgerView.liveActivityService.reconcile(pendingCommitments: snapshot)
-        }
-    }
-
-    /// US-149: Wakes up commitments whose snoozedUntil has passed and
-    /// reschedules their approach/overdue notifications so users get a
-    /// fresh nudge once the snooze window ends.
-    private func wakeExpiredSnoozes() {
-        let woken = viewModel.wakeExpiredSnoozes(in: Array(commitments))
-        guard !woken.isEmpty else { return }
-        let wokenSet = Set(woken)
-        let wokenCommitments = commitments.filter { wokenSet.contains($0.id) }
-        Task.detached(priority: .utility) {
-            let service = NotificationService()
-            for commitment in wokenCommitments {
-                await service.scheduleDeadlineApproaching(for: commitment)
-                await service.scheduleDeadlinePassed(for: commitment)
-            }
-        }
-        try? modelContext.save()
-    }
-
-    /// US-148: Reset all filters and the search field in one tap from the
+    /// Reset all filters and the search field in one tap from the
     /// zero-results affordance.
     private func clearAllFilters() {
         viewModel.filterStatus = nil
@@ -622,46 +594,8 @@ struct LedgerView: View {
     }
 
     private func refreshLedger() async {
-        await StatusUpdateService.processAndUpdateBadge(in: modelContext)
-
-        if subscriptionService.currentTier >= .pro {
-            let processingService = ScreenshotProcessingService()
-            let lastProcessed = UserDefaults(suiteName: AppConstants.appGroupIdentifier)?
-                .object(forKey: "lastProcessedDate") as? Date
-
-            let effectiveOffline = offlineMode || !networkMonitor.isConnected
-            let aiEndpoint = effectiveOffline ? nil : AppConfiguration.aiExtractionEndpoint
-            let authToken = aiEndpoint != nil ? await authService.validAccessToken() : nil
-
-            let result = await processingService.processNewScreenshots(
-                since: lastProcessed,
-                context: modelContext,
-                aiEndpoint: aiEndpoint,
-                authToken: authToken,
-                subscriptionTier: subscriptionService.currentTier,
-                autoAnalyze: autoAnalyze,
-                offlineMode: effectiveOffline
-            )
-
-            withAnimation {
-                newCommitmentsCount = result.commitmentsDetected
-            }
-
-            if newCommitmentsCount > 0 {
-                try? await Task.sleep(for: .seconds(5))
-                withAnimation { newCommitmentsCount = 0 }
-            }
-        }
-
-        if subscriptionService.currentTier == .proPlus, isSignedIn, networkMonitor.isConnected {
-            if let cfg = AppConfiguration.supabase {
-                let syncService = SyncService(supabaseURL: cfg.url, supabaseKey: cfg.anonKey, authService: authService)
-                try? await syncService.pullCommitments(context: modelContext)
-                try? await syncService.syncCommitments(context: modelContext)
-            }
-        }
-
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        await services.runForegroundPass()
+        HapticsService.success()
     }
 
     private var backfillReviewBanner: some View {
@@ -670,7 +604,7 @@ struct LedgerView: View {
         } label: {
             HStack {
                 Image(systemName: "checklist")
-                    .foregroundStyle(.accent)
+                    .foregroundStyle(SeddlyColors.accentText)
                 Text("Review your commitments — tap any to edit or dismiss")
                     .font(.caption)
                 Spacer()
@@ -688,7 +622,7 @@ struct LedgerView: View {
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
-    // US-153: Extracted to LedgerBannerViews for #Preview + reuse.
+    // Extracted to LedgerBannerViews for #Preview + reuse.
     private var offlineBanner: some View {
         LedgerOfflineBanner()
             .animation(.easeInOut, value: networkMonitor.isConnected)
@@ -720,43 +654,22 @@ struct LedgerView: View {
     }
 
     private func presentNextAIReview() {
-        guard let item = awaitingAIReview.first,
-              let text = item.extractedText else { return }
+        itemInAIReview = awaitingAIReview.first
+    }
 
-        pendingAIText = text
-        pendingAICallback = { approvedText in
-            aiReviewTask?.cancel()
-            aiReviewTask = Task {
-                defer { Task { @MainActor in aiReviewTask = nil } }
-                if let approvedText {
-                    if let endpoint = AppConfiguration.aiExtractionEndpoint, networkMonitor.isConnected {
-                        let service = ScreenshotProcessingService()
-                        let token = await authService.validAccessToken()
-                        _ = await service.processReviewedItem(
-                            item,
-                            approvedText: approvedText,
-                            aiEndpoint: endpoint,
-                            authToken: token,
-                            context: modelContext
-                        )
-                        @AppStorage("approvedExtractionCount", store: LedgerView.appGroupDefaults) var count = 0
-                        count += 1
-                    } else {
-                        // No AI endpoint configured (or offline) — preserve the
-                        // user's approval by marking completed; the on-device
-                        // rule-based path in processNewScreenshots already
-                        // created a fallback LocalCommitment for this asset.
-                        item.processingStatus = .completed
-                        try? modelContext.save()
-                    }
-                } else {
-                    // User skipped — mark as completed without AI
-                    item.processingStatus = .skipped
-                    try? modelContext.save()
-                }
+    /// - Parameter approvedText: what may be sent, or nil to keep it here.
+    private func finishAIReview(_ item: ProcessingQueue, approvedText: String?) {
+        itemInAIReview = nil
+        do {
+            if let approvedText {
+                try services.processing.approve(item, text: approvedText, in: modelContext)
+                Task { await services.processQueue() }
+            } else {
+                try services.processing.keepOnDevice(item, in: modelContext)
             }
+        } catch {
+            errorMessage = "Your choice wasn't saved: \(error.localizedDescription) Try again."
         }
-        showingAIReview = true
     }
 
     private var reviewQueueBanner: some View {
@@ -766,7 +679,7 @@ struct LedgerView: View {
             HStack {
                 Image(systemName: "eye.circle.fill")
                     .foregroundStyle(.yellow)
-                Text("\(reviewQueueItems.count) item\(reviewQueueItems.count == 1 ? "" : "s") to review")
+                Text("\(reviewCount) item\(reviewCount == 1 ? "" : "s") to review")
                     .font(.caption)
                 Spacer()
                 Text("Review")
@@ -839,7 +752,7 @@ struct LedgerView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Image(systemName: "arrow.up.circle.fill")
-                        .foregroundStyle(.accent)
+                        .foregroundStyle(SeddlyColors.accentText)
                     if hiddenCount > 0 {
                         Text("You have \(totalActiveCount) commitments but your free plan allows \(AppConstants.maxFreeCommitments).")
                             .font(.caption)
@@ -873,100 +786,11 @@ struct LedgerView: View {
         .padding(.bottom)
     }
 
-    private func processOnForeground() {
-        // Free tier: no auto-scan
-        guard subscriptionService.currentTier >= .pro else { return }
-        guard !isProcessing else { return }
-        isProcessing = true
+    private struct PastedText: Identifiable {
+        let id = UUID()
+        let text: String
 
-        foregroundProcessTask?.cancel()
-        foregroundProcessTask = Task {
-            defer { Task { @MainActor in foregroundProcessTask = nil } }
-            let processingService = ScreenshotProcessingService()
-            let lastProcessed = UserDefaults(suiteName: AppConstants.appGroupIdentifier)?
-                .object(forKey: "lastProcessedDate") as? Date
-
-            let effectiveOffline = offlineMode || !networkMonitor.isConnected
-            let aiEndpoint = effectiveOffline ? nil : AppConfiguration.aiExtractionEndpoint
-            let authToken = aiEndpoint != nil ? await authService.validAccessToken() : nil
-
-            let result = await processingService.processNewScreenshots(
-                since: lastProcessed,
-                context: modelContext,
-                aiEndpoint: aiEndpoint,
-                authToken: authToken,
-                subscriptionTier: subscriptionService.currentTier,
-                autoAnalyze: autoAnalyze,
-                offlineMode: effectiveOffline
-            )
-
-            withAnimation {
-                newCommitmentsCount = result.commitmentsDetected
-                isProcessing = false
-            }
-
-            // Update daily digest with real data
-            updateDailyDigest(
-                screenshotsProcessed: result.screenshotsProcessed,
-                commitmentsDetected: result.commitmentsDetected
-            )
-
-            if newCommitmentsCount > 0 {
-                try? await Task.sleep(for: .seconds(5))
-                withAnimation { newCommitmentsCount = 0 }
-            }
-        }
-    }
-
-    private func syncIfProPlus() {
-        guard subscriptionService.currentTier == .proPlus, isSignedIn, networkMonitor.isConnected else { return }
-
-        syncTask?.cancel()
-        syncTask = Task {
-            defer { Task { @MainActor in syncTask = nil } }
-            guard let cfg = AppConfiguration.supabase else { return }
-            let syncService = SyncService(supabaseURL: cfg.url, supabaseKey: cfg.anonKey, authService: authService)
-            if Task.isCancelled { return }
-            try? await syncService.pullCommitments(context: modelContext)
-            if Task.isCancelled { return }
-            try? await syncService.syncCommitments(context: modelContext)
-        }
-    }
-
-    /// US-154: Cancels every long-running Task this view started so they don't
-    /// continue doing work after the user has moved on.
-    private func cancelInFlightTasks() {
-        foregroundProcessTask?.cancel()
-        foregroundProcessTask = nil
-        syncTask?.cancel()
-        syncTask = nil
-        scenePhaseBadgeTask?.cancel()
-        scenePhaseBadgeTask = nil
-        aiReviewTask?.cancel()
-        aiReviewTask = nil
-    }
-
-    private func updateDailyDigest(screenshotsProcessed: Int, commitmentsDetected: Int) {
-        // Count upcoming deadlines this week
-        let weekFromNow = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
-        let upcomingDeadlines = visibleCommitments.filter { commitment in
-            guard let deadline = commitment.deadline,
-                  commitment.status == .pending else { return false }
-            return deadline > .now && deadline <= weekFromNow
-        }.count
-
-        // Get user-configured digest time
-        let digestTime = (UserDefaults(suiteName: AppConstants.appGroupIdentifier) ?? .standard).object(forKey: "dailyDigestTime") as? [String: Int]
-        let hour = digestTime?["hour"] ?? 20
-        let minute = digestTime?["minute"] ?? 0
-
-        DigestNotificationService.scheduleDailyDigest(
-            hour: hour,
-            minute: minute,
-            screenshotsProcessed: screenshotsProcessed,
-            commitmentsDetected: commitmentsDetected,
-            upcomingDeadlines: upcomingDeadlines
-        )
+        init(_ text: String) { self.text = text }
     }
 
     // MARK: - Undo Support
@@ -983,8 +807,7 @@ struct LedgerView: View {
         } else if newStatus == .dismissed {
             viewModel.dismiss(commitment)
         } else {
-            commitment.status = newStatus
-            commitment.updatedAt = .now
+            viewModel.setStatus(newStatus, for: [commitment])
         }
         showUndo(
             commitments: [(commitment, previousStatus)],
@@ -1023,14 +846,13 @@ struct LedgerView: View {
         undoDismissTask?.cancel()
 
         for (commitment, previousStatus) in state.commitments {
-            commitment.status = previousStatus
-            commitment.updatedAt = .now
+            viewModel.setStatus(previousStatus, for: [commitment])
         }
 
         withAnimation { undoState = nil }
     }
 
-    // US-153: Extracted to LedgerBannerViews.
+    // Extracted to LedgerBannerViews.
     private var undoToast: some View {
         LedgerUndoToast(
             label: undoState?.label ?? "",
@@ -1040,7 +862,5 @@ struct LedgerView: View {
 }
 
 #Preview {
-    LedgerView()
-        .modelContainer(for: [LocalCommitment.self, LocalEntity.self, ProcessingQueue.self], inMemory: true)
-        .environment(SubscriptionService())
+    LedgerView().previewServices()
 }

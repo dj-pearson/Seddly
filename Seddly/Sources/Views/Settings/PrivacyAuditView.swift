@@ -127,15 +127,11 @@ struct PrivacyAuditView: View {
     // MARK: - Export
 
     private func generateExport() {
-        let service = PrivacyAuditService()
-        Task {
-            do {
-                let text = try await service.exportReport(context: modelContext)
-                exportText = text
-                showExportSheet = true
-            } catch {
-                showExportError = true
-            }
+        do {
+            exportText = try PrivacyAuditService.exportReport(context: modelContext)
+            showExportSheet = true
+        } catch {
+            showExportError = true
         }
     }
 }
@@ -151,8 +147,5 @@ private struct ShareSheetView: UIViewControllerRepresentable {
 }
 
 #Preview {
-    NavigationStack {
-        PrivacyAuditView()
-    }
-    .modelContainer(for: [PrivacyAuditEntry.self], inMemory: true)
+    NavigationStack { PrivacyAuditView() }.previewServices()
 }

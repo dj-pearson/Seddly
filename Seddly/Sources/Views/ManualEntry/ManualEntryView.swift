@@ -5,6 +5,7 @@ import PhotosUI
 struct ManualEntryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppServices.self) private var services
     @Query private var existingEntities: [LocalEntity]
     @State private var viewModel = ManualEntryViewModel()
     @State private var selectedPhoto: PhotosPickerItem?
@@ -12,6 +13,7 @@ struct ManualEntryView: View {
     @State private var showingSuggestions = false
     @State private var showingTemplates = false
     @State private var showingSaveError = false
+    @State private var saveError = ""
     @State private var isSaving = false
     @State private var hasAttemptedSave = false
 
@@ -97,14 +99,10 @@ struct ManualEntryView: View {
                     if viewModel.hasDeadline {
                         DatePicker(
                             "Due by",
-                            selection: Binding(
-                                get: { viewModel.deadline ?? .now },
-                                set: { viewModel.deadline = $0 }
-                            ),
+                            selection: $viewModel.shownDeadline,
                             displayedComponents: .date
                         )
-                        if let deadline = viewModel.deadline,
-                           Calendar.current.startOfDay(for: deadline) < Calendar.current.startOfDay(for: .now) {
+                        if DeadlineRules.daysUntil(viewModel.shownDeadline) < 0 {
                             Label("This date is in the past — the commitment will be immediately overdue.", systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption)
                                 .foregroundStyle(.orange)
@@ -146,7 +144,9 @@ struct ManualEntryView: View {
                     } else {
                         PhotosPicker(
                             selection: $selectedPhoto,
-                            matching: .screenshots
+                            matching: .screenshots,
+                            // Needed for an identifier the app can keep.
+                            photoLibrary: .shared()
                         ) {
                             Label("Attach Screenshot", systemImage: "photo")
                         }
@@ -190,7 +190,7 @@ struct ManualEntryView: View {
             .alert("Couldn't Save Commitment", isPresented: $showingSaveError) {
                 Button("OK") {}
             } message: {
-                Text("Something went wrong while saving your commitment. Please try again.")
+                Text("\(saveError) Free up some storage and try again.")
             }
             .sheet(isPresented: $showingTemplates) {
                 TemplatePickerView { template in
@@ -209,12 +209,15 @@ struct ManualEntryView: View {
 
     private func saveCommitment() {
         isSaving = true
-        _ = viewModel.createCommitment(in: modelContext)
         do {
-            try modelContext.save()
+            viewModel.screenshotAssetID = attachedImage == nil ? nil : selectedPhoto?.itemIdentifier
+            try viewModel.createCommitment(in: modelContext)
+            // The first deadline is the moment when reminders become useful.
+            if viewModel.hasDeadline { Task { await services.prepareReminders() } }
             dismiss()
         } catch {
             isSaving = false
+            saveError = error.localizedDescription
             showingSaveError = true
         }
     }
@@ -275,6 +278,5 @@ private struct TemplatePickerView: View {
 }
 
 #Preview {
-    ManualEntryView()
-        .modelContainer(for: [LocalCommitment.self, LocalEntity.self], inMemory: true)
+    ManualEntryView().previewServices()
 }

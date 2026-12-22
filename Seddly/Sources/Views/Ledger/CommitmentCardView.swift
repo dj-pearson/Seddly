@@ -11,7 +11,7 @@ struct CommitmentCardView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: SeddlySpacing.lg) {
-            // Premium status rail (US-137)
+            // Premium status rail
             StatusRail(status: commitment.status)
                 .frame(maxHeight: .infinity)
 

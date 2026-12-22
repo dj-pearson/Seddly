@@ -1,15 +1,11 @@
-import SwiftUI
-import Photos
 import SwiftData
+import SwiftUI
 
 struct PrivacyInfoView: View {
-    @Environment(\.modelContext) private var modelContext
     @Query private var auditEntries: [PrivacyAuditEntry]
     @State private var screenshotCount: Int?
     @State private var accessLevel: String = "Unknown"
-    @State private var totalProcessed: Int = 0
     @State private var isLoadingInfo = false
-    @State private var loadError = false
 
     private var totalCharsSent: Int {
         auditEntries.reduce(0) { $0 + $1.textLengthSent }
@@ -35,11 +31,31 @@ struct PrivacyInfoView: View {
 
             // Processing pipeline visual
             Section("How Your Screenshots Are Processed") {
-                PipelineStepRow(number: 1, icon: "camera.viewfinder", title: "Screenshot Detected", detail: "Seddly checks your Screenshots album for new images.", location: "On your device")
-                PipelineStepRow(number: 2, icon: "text.viewfinder", title: "Text Extracted (OCR)", detail: "Apple Vision framework reads text from the image.", location: "On your device")
-                PipelineStepRow(number: 3, icon: "tag", title: "Classified", detail: "On-device classifier determines if it's a conversation, receipt, or irrelevant.", location: "On your device")
-                PipelineStepRow(number: 4, icon: "magnifyingglass", title: "Scanned for Commitments", detail: "Rule-based filter checks for promise language, dates, and amounts.", location: "On your device")
-                PipelineStepRow(number: 5, icon: "brain", title: "AI Analysis (Pro only)", detail: "Only the extracted text — never the image — is sent for AI commitment extraction.", location: "Cloud (encrypted)")
+                PipelineStepRow(
+                    number: 1, icon: "camera.viewfinder", title: "Screenshot Detected",
+                    detail: "Seddly checks your Screenshots album for new images.",
+                    location: "On your device"
+                )
+                PipelineStepRow(
+                    number: 2, icon: "text.viewfinder", title: "Text Extracted (OCR)",
+                    detail: "Apple Vision framework reads text from the image.",
+                    location: "On your device"
+                )
+                PipelineStepRow(
+                    number: 3, icon: "tag", title: "Classified",
+                    detail: "On-device classifier determines if it's a conversation, receipt, or irrelevant.",
+                    location: "On your device"
+                )
+                PipelineStepRow(
+                    number: 4, icon: "magnifyingglass", title: "Scanned for Commitments",
+                    detail: "Rule-based filter checks for promise language, dates, and amounts.",
+                    location: "On your device"
+                )
+                PipelineStepRow(
+                    number: 5, icon: "brain", title: "AI Analysis (Pro only)",
+                    detail: "Only the extracted text — never the image — is sent for AI commitment extraction.",
+                    location: "Cloud (encrypted)"
+                )
             }
 
             Section("What Seddly Can See") {
@@ -50,18 +66,10 @@ struct PrivacyInfoView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                } else if loadError {
-                    HStack {
-                        Image(systemName: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                        Text("Couldn't load photo access info")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
                 } else {
                     HStack {
                         Image(systemName: "photo.on.rectangle")
-                            .foregroundStyle(.accent)
+                            .foregroundStyle(SeddlyColors.accentText)
                         VStack(alignment: .leading) {
                             Text("Screenshots Album Only")
                                 .font(.subheadline.weight(.medium))
@@ -88,7 +96,7 @@ struct PrivacyInfoView: View {
 
             Section("What Leaves Your Device (Pro Only)") {
                 DataRow(icon: "text.bubble", text: "Filtered text snippets", detail: "Only text that passed commitment detection — sent for AI analysis")
-                DataRow(icon: "person.slash", text: "No identifiers attached", detail: "No name, email, phone, device ID, or IP logged")
+                DataRow(icon: "person.slash", text: "Linked to an anonymous account", detail: "Used to check your subscription. Not your name or email")
                 DataRow(icon: "photo.slash", text: "No images ever transmitted", detail: "Only plain text — no image data, metadata, or EXIF")
 
                 if !auditEntries.isEmpty {
@@ -109,7 +117,7 @@ struct PrivacyInfoView: View {
 
             Section("What Syncs to Cloud (Pro+ Only)") {
                 DataRow(icon: "icloud.and.arrow.up", text: "Commitment data", detail: "Entity names, summaries, deadlines, amounts, status")
-                DataRow(icon: "person.badge.key", text: "Account info", detail: "Apple ID identifier and subscription status only")
+                DataRow(icon: "person.badge.key", text: "Account info", detail: "Apple sign-in identifier, email address and subscription status")
                 DataRow(icon: "xmark.icloud", text: "Never synced", detail: "Screenshots, raw OCR text, processing queue, local preferences")
             }
 
@@ -117,7 +125,7 @@ struct PrivacyInfoView: View {
                 NeverRow(text: "Uploads your screenshots")
                 NeverRow(text: "Accesses personal photos or videos")
                 NeverRow(text: "Reads screenshots in the background without showing you")
-                NeverRow(text: "Shares data with third parties")
+                NeverRow(text: "Sells your data or shares it for advertising")
                 NeverRow(text: "Tracks you across apps or websites")
                 NeverRow(text: "Requires an account for the free tier")
             }
@@ -143,43 +151,14 @@ struct PrivacyInfoView: View {
     private func loadPhotoInfo() async {
         isLoadingInfo = true
 
-        // Timeout after 15 seconds
-        let loadTask = Task {
-            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-            switch status {
-            case .authorized: accessLevel = "Full (filtered to Screenshots only)"
-            case .limited: accessLevel = "Limited (user-selected)"
-            case .denied: accessLevel = "Denied"
-            case .restricted: accessLevel = "Restricted"
-            case .notDetermined: accessLevel = "Not yet requested"
-            @unknown default: accessLevel = "Unknown"
-            }
-
-            guard status == .authorized || status == .limited else { return }
-
-            guard let album = PHAssetCollection.fetchAssetCollections(
-                with: .smartAlbum,
-                subtype: .smartAlbumScreenshots,
-                options: nil
-            ).firstObject else { return }
-
-            screenshotCount = PHAsset.fetchAssets(in: album, options: nil).count
-
-            let descriptor = FetchDescriptor<ProcessingQueue>()
-            totalProcessed = (try? modelContext.fetchCount(descriptor)) ?? 0
+        let access = PhotoLibraryService.access()
+        accessLevel = switch access {
+        case .full: "All photos (Seddly reads only screenshots)"
+        case .limited: "Selected photos"
+        case .denied: "Off"
+        case .notAsked: "Not asked yet"
         }
-
-        let timeoutTask = Task {
-            try? await Task.sleep(for: .seconds(15))
-            if isLoadingInfo {
-                loadTask.cancel()
-                loadError = true
-                isLoadingInfo = false
-            }
-        }
-
-        await loadTask.value
-        timeoutTask.cancel()
+        if access.canRead { screenshotCount = await PhotoLibraryService.screenshots(since: nil).count }
         isLoadingInfo = false
     }
 }

@@ -28,7 +28,7 @@ struct WorkflowManagementView: View {
                                         .font(.caption2)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(.accent.opacity(0.15))
+                                        .background(Color.accentColor.opacity(0.15))
                                         .clipShape(Capsule())
                                 }
                             }

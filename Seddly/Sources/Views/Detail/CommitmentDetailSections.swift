@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - US-153 — Extracted sub-views for CommitmentDetailView
+// MARK: - Extracted sub-views for CommitmentDetailView
 
 /// Banner that shows when a commitment is currently snoozed. Used at the top
 /// of the detail view so users see at a glance that the row is hidden from

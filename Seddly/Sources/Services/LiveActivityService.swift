@@ -1,101 +1,71 @@
-import Foundation
 import ActivityKit
+import Foundation
 
-/// US-151: Starts, updates, and ends the Commitment Live Activity for the
-/// pending commitment with the soonest deadline.
-///
-/// Only one activity is kept alive at a time — we show the single most
-/// time-pressing commitment. The service auto-ends the activity when the
-/// deadline has passed by more than 24 hours, when the commitment is
-/// fulfilled/dismissed/snoozed, or when the user has no qualifying pending
-/// commitments.
-actor LiveActivityService {
+/// Shows the commitment that is due next on the Lock Screen and in the Dynamic
+/// Island, one at a time, from the day before its deadline until a day after.
+enum LiveActivityService {
+    struct Candidate: Equatable, Sendable {
+        var id: UUID
+        var entityName: String
+        var summary: String
+        /// The moment it becomes overdue: the end of the deadline's day.
+        var dueBy: Date
+    }
 
-    /// Only commitments whose deadline falls within this window are eligible
-    /// to promote to a Live Activity. Matches the user story's 24-hour cap.
-    static let eligibilityWindow: TimeInterval = 24 * 3600
+    private static let window: TimeInterval = 24 * 3_600
 
-    private var currentActivityID: String?
-    private var currentCommitmentID: UUID?
+    /// Runs one at a time, so two updates can't both start an activity.
+    @MainActor private static var last: Task<Void, Never>?
 
-    /// Evaluates the given list of commitments and ensures at most one Live
-    /// Activity is running for the soonest-due pending commitment.
-    func reconcile(pendingCommitments: [PendingCommitment]) async {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            await endAll()
-            return
+    @MainActor
+    static func reconcile(_ candidates: [Candidate]) {
+        let target = next(from: candidates)
+        let previous = last
+        last = Task {
+            await previous?.value
+            await show(target)
         }
+    }
 
-        let eligible = pendingCommitments
-            .filter { candidate in
-                let remaining = candidate.deadline.timeIntervalSinceNow
-                return remaining < Self.eligibilityWindow && remaining > -24 * 3600
+    static func next(from candidates: [Candidate], now: Date = .now) -> Candidate? {
+        candidates
+            .filter { abs($0.dueBy.timeIntervalSince(now)) < window }
+            .min { $0.dueBy < $1.dueBy }
+    }
+
+    private static func show(_ target: Candidate?) async {
+        let isAllowed = ActivityAuthorizationInfo().areActivitiesEnabled
+        var isShown = false
+        for activity in Activity<CommitmentActivityAttributes>.activities {
+            guard isAllowed, !isShown, let target, activity.attributes.commitmentID == target.id.uuidString,
+                  activity.attributes.entityName == target.entityName else {
+                await activity.end(nil, dismissalPolicy: .immediate)
+                continue
             }
-            .sorted { $0.deadline < $1.deadline }
-
-        guard let target = eligible.first else {
-            await endAll()
-            return
+            await activity.update(content(target))
+            isShown = true
         }
-
-        // If we already have an activity for the same commitment, update it.
-        if currentCommitmentID == target.id,
-           let id = currentActivityID,
-           let activity = Activity<CommitmentActivityAttributes>.activities
-            .first(where: { $0.id == id }) {
-            await activity.update(
-                ActivityContent(
-                    state: .init(summary: target.summary, deadline: target.deadline),
-                    staleDate: target.deadline.addingTimeInterval(3600)
-                )
-            )
-            return
-        }
-
-        // Otherwise end whatever is running and start a new one.
-        await endAll()
+        guard isAllowed, !isShown, let target else { return }
         do {
-            let activity = try Activity.request(
+            _ = try Activity.request(
                 attributes: CommitmentActivityAttributes(
-                    commitmentID: target.id.uuidString,
-                    entityName: target.entityName
+                    commitmentID: target.id.uuidString, entityName: target.entityName
                 ),
-                content: ActivityContent(
-                    state: .init(summary: target.summary, deadline: target.deadline),
-                    staleDate: target.deadline.addingTimeInterval(3600)
-                ),
+                content: content(target),
                 pushType: nil
             )
-            currentActivityID = activity.id
-            currentCommitmentID = target.id
         } catch {
-            AppLogger.general.error("Failed to start Live Activity: \(error.localizedDescription)")
+            // Not allowed to start from the background; the next launch will.
+            AppLogger.general.info("Live Activity not started: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    /// Ends every running Commitment Live Activity. Called when the user has
-    /// no qualifying commitments or the feature preference is off.
-    func endAll() async {
-        for activity in Activity<CommitmentActivityAttributes>.activities {
-            await activity.end(activity.content, dismissalPolicy: .immediate)
-        }
-        currentActivityID = nil
-        currentCommitmentID = nil
-    }
-
-    /// Input snapshot the caller passes to `reconcile` — lets us stay
-    /// decoupled from SwiftData types and keeps the actor easy to test.
-    struct PendingCommitment: Sendable, Equatable {
-        public let id: UUID
-        public let entityName: String
-        public let summary: String
-        public let deadline: Date
-
-        public init(id: UUID, entityName: String, summary: String, deadline: Date) {
-            self.id = id
-            self.entityName = entityName
-            self.summary = summary
-            self.deadline = deadline
-        }
+    private static func content(
+        _ target: Candidate
+    ) -> ActivityContent<CommitmentActivityAttributes.ContentState> {
+        ActivityContent(
+            state: .init(summary: target.summary, deadline: target.dueBy),
+            staleDate: target.dueBy.addingTimeInterval(3_600)
+        )
     }
 }

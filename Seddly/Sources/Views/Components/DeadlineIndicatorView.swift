@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DeadlineIndicatorView: View {
     let deadline: Date
-    let urgency: LocalCommitment.UrgencyLevel
+    let urgency: UrgencyLevel
     @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 12
     @ScaledMetric(relativeTo: .caption) private var spacing: CGFloat = 4
 

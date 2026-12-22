@@ -1,57 +1,40 @@
 import Foundation
 import SwiftData
 
-actor PrivacyAuditService {
-    func recordAIExtraction(
-        textLength: Int,
-        endpoint: URL,
-        commitmentID: UUID? = nil,
-        context: ModelContext
-    ) {
-        let entry = PrivacyAuditEntry(
+/// The user's own log of what left the device. Every upload adds an entry, so
+/// for free users it stays empty.
+enum PrivacyAuditService {
+    static func recordAIExtraction(textLength: Int, destination: String, in context: ModelContext) {
+        context.insert(PrivacyAuditEntry(
             eventType: .aiExtraction,
-            destination: endpoint.host ?? endpoint.absoluteString,
-            dataSummary: "Sent \(textLength) characters of extracted OCR text for AI commitment analysis",
-            textLengthSent: textLength,
-            commitmentID: commitmentID
-        )
-        context.insert(entry)
-        try? context.save()
+            destination: destination,
+            dataSummary: "Sent \(textLength) characters of recognised text to find commitments",
+            textLengthSent: textLength
+        ))
     }
 
-    func recordDisputeSummary(
-        commitmentCount: Int,
-        textLength: Int,
-        endpoint: URL,
-        context: ModelContext
+    static func recordDisputeSummary(
+        commitmentCount: Int, textLength: Int, destination: String, in context: ModelContext
     ) {
-        let entry = PrivacyAuditEntry(
+        context.insert(PrivacyAuditEntry(
             eventType: .disputeSummary,
-            destination: endpoint.host ?? endpoint.absoluteString,
-            dataSummary: "Sent timeline data for \(commitmentCount) commitment(s) (\(textLength) chars) for dispute summary generation",
-            textLengthSent: textLength,
-            commitmentID: nil
-        )
-        context.insert(entry)
-        try? context.save()
+            destination: destination,
+            dataSummary: "Sent a timeline of \(commitmentCount) commitment\(commitmentCount == 1 ? "" : "s") "
+                + "for a dispute summary",
+            textLengthSent: textLength
+        ))
     }
 
-    func recordCloudSync(
-        commitmentCount: Int,
-        context: ModelContext
-    ) {
-        let entry = PrivacyAuditEntry(
+    static func recordCloudSync(commitmentCount: Int, in context: ModelContext) {
+        context.insert(PrivacyAuditEntry(
             eventType: .cloudSync,
-            destination: "Supabase (Pro+ cloud backup)",
-            dataSummary: "Synced \(commitmentCount) commitment(s) to cloud storage",
-            textLengthSent: 0,
-            commitmentID: nil
-        )
-        context.insert(entry)
-        try? context.save()
+            destination: "Your Seddly sync account",
+            dataSummary: "Synced \(commitmentCount) commitment\(commitmentCount == 1 ? "" : "s")",
+            textLengthSent: 0
+        ))
     }
 
-    func generateReport(context: ModelContext) throws -> PrivacyAuditReport {
+    static func generateReport(context: ModelContext) throws -> PrivacyAuditReport {
         let descriptor = FetchDescriptor<PrivacyAuditEntry>(
             sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
         )
@@ -78,7 +61,7 @@ actor PrivacyAuditService {
         )
     }
 
-    func exportReport(context: ModelContext) throws -> String {
+    static func exportReport(context: ModelContext) throws -> String {
         let report = try generateReport(context: context)
         let dateFormatter = DateFormatter()
         dateFormatter.dateStyle = .medium

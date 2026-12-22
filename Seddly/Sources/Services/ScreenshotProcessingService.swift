@@ -1,299 +1,328 @@
+import Foundation
+import Observation
 import SwiftData
-import Photos
 import UIKit
 
-/// Orchestrates the full screenshot processing pipeline:
-/// PhotoKit → OCR → Classifier → Rule Filter → AI Extraction → SwiftData
-actor ScreenshotProcessingService {
-    private let screenshotService = ScreenshotService()
-    private let ocrService = OCRService()
-    private let classifierService = ClassifierService()
-    private let notificationService = NotificationService()
-    private let privacyAuditService = PrivacyAuditService()
+/// Turns screenshots and shared text into commitments.
+///
+/// Every screenshot first gets a queue row; the row records how far it got.
+/// Work can therefore stop anywhere (offline, app closed, server down) and
+/// continue later without losing or repeating anything.
+@MainActor
+@Observable
+final class ScreenshotProcessingService {
+    struct Options: Equatable, Sendable {
+        var tier: SubscriptionTier
+        /// Send text to the AI without asking for each item.
+        var autoAnalyze: Bool
+        /// The user's Offline Mode switch: nothing is ever sent.
+        var staysOnDevice: Bool
+        /// False in the background, where AI items wait for the next launch.
+        var allowsNetwork = true
 
-    /// OCR text cache keyed by screenshot asset ID to avoid re-processing.
-    private var ocrCache: [String: String] = []
-    private static let maxCommitmentsPerResponse = 100
+        var usesAI: Bool { tier >= .pro && !staysOnDevice }
 
-    struct ProcessingResult {
-        var screenshotsFound: Int = 0
-        var screenshotsProcessed: Int = 0
-        var commitmentsDetected: Int = 0
+        static func current(tier: SubscriptionTier, allowsNetwork: Bool = true) -> Options {
+            Options(
+                tier: tier,
+                autoAnalyze: AppGroupDefaults.isAutoAnalyzeOn,
+                staysOnDevice: AppGroupDefaults.isOfflineModeOn,
+                allowsNetwork: allowsNetwork
+            )
+        }
     }
 
-    func processNewScreenshots(
-        since date: Date?,
-        context: ModelContext,
-        aiEndpoint: URL?,
-        authToken: String? = nil,
-        subscriptionTier: SubscriptionService.SubscriptionTier,
-        autoAnalyze: Bool = false,
-        offlineMode: Bool = false
-    ) async -> ProcessingResult {
-        var result = ProcessingResult()
+    struct Progress: Equatable, Sendable {
+        var total = 0
+        var done = 0
+        var commitmentsFound = 0
+        /// Items that stopped with a reason; they stay in the queue.
+        var failed = 0
+    }
 
-        let allAssets = screenshotService.fetchNewScreenshots(since: date)
-        let assets = Array(allAssets.prefix(100))
-        result.screenshotsFound = allAssets.count
+    private(set) var isRunning = false
+    private(set) var progress = Progress()
 
-        // Pre-fetch all ProcessingQueue asset IDs to avoid N+1 queries
-        let allQueueDescriptor = FetchDescriptor<ProcessingQueue>()
-        let queuedAssetIDs = Set((try? context.fetch(allQueueDescriptor))?.map(\.screenshotAssetID) ?? [])
+    /// Reads one item's text and returns what the server found.
+    typealias Extractor = @MainActor (String) async throws -> [ExtractedCommitment]
+    /// Reads the text of a screenshot.
+    typealias Reader = @Sendable (_ assetID: String, _ allowsDownload: Bool) async throws -> String
 
-        // Cache threshold once per batch instead of per screenshot
-        let adjustedThreshold = ClassifierFeedbackService.currentThreshold()
+    @ObservationIgnored private let store: CommitmentStore
+    @ObservationIgnored private let destination: String
+    @ObservationIgnored private let extract: Extractor
+    @ObservationIgnored private let read: Reader
 
-        for asset in assets {
-            let assetID = asset.localIdentifier
+    init(
+        store: CommitmentStore,
+        destination: String,
+        extract: @escaping Extractor,
+        read: @escaping Reader = { id, allowsDownload in
+            try await TextRecognizer.text(in: PhotoLibraryService.image(for: id, allowsDownload: allowsDownload))
+        }
+    ) {
+        self.store = store
+        self.destination = destination
+        self.extract = extract
+        self.read = read
+    }
 
-            // Skip already-queued screenshots
-            if queuedAssetIDs.contains(assetID) { continue }
+    // MARK: - Finding screenshots
 
-            // Layer 1: OCR (check cache first to avoid re-processing)
-            let ocrText: String
-            if let cached = ocrCache[assetID] {
-                ocrText = cached
-            } else {
-                guard let image = await loadImage(from: asset) else { continue }
-                guard let recognized = try? await ocrService.recognizeText(in: image) else { continue }
-                ocrText = recognized
-                ocrCache[assetID] = recognized
-            }
+    /// Queues screenshots taken since the last scan. The first scan starts with
+    /// today's; older ones are only read when the user asks for a backfill.
+    func scan(in context: ModelContext, now: Date = .now) async throws {
+        let cursor = AppGroupDefaults.scanCursor ?? Calendar.current.startOfDay(for: now)
+        let items = await PhotoLibraryService.screenshots(since: cursor)
+        let recorded = try enqueue(items, in: context)
+        AppGroupDefaults.scanCursor = ScanCursor.advance(from: cursor, items: items, recorded: recorded)
+    }
 
-            // Layer 2: Classification
-            let category = await classifierService.classify(image, ocrText: ocrText)
-            guard category.shouldProcess else {
-                let skipped = ProcessingQueue(screenshotAssetID: assetID)
-                skipped.extractedText = ocrText
-                skipped.classifierResult = category.rawValue
-                skipped.processingStatus = .skipped
-                context.insert(skipped)
-                continue
-            }
+    /// Queues everything since `date`. Returns how many screenshots are new.
+    func enqueueBackfill(since date: Date?, in context: ModelContext) async throws -> Int {
+        let items = await PhotoLibraryService.screenshots(since: date)
+        let before = try queuedIDs(in: context)
+        return try enqueue(items, in: context).subtracting(before).count
+    }
 
-            // Layer 3: Rule-based filter (use feedback-adjusted threshold cached above)
-            let ruleScore = RuleFilterService.score(text: ocrText)
+    /// Adds rows for items not seen before; returns all identifiers that now
+    /// have one. Saves in batches so an interruption keeps the finished part.
+    private func enqueue(_ items: [ScanCursor.Item], in context: ModelContext) throws -> Set<String> {
+        var recorded = try queuedIDs(in: context)
+        for (index, item) in ScanCursor.pending(items, alreadyQueued: recorded).enumerated() {
+            context.insert(ProcessingQueue(screenshotAssetID: item.id, screenshotDate: item.createdAt))
+            recorded.insert(item.id)
+            if (index + 1).isMultiple(of: ScanCursor.batchSize) { try context.save() }
+        }
+        try context.save()
+        return recorded
+    }
 
-            let queueItem = ProcessingQueue(screenshotAssetID: assetID)
-            queueItem.extractedText = ocrText
-            queueItem.classifierResult = category.rawValue
-            queueItem.ruleBasedScore = ruleScore
-            context.insert(queueItem)
+    private func queuedIDs(in context: ModelContext) throws -> Set<String> {
+        Set(try context.fetch(FetchDescriptor<ProcessingQueue>()).map(\.screenshotAssetID))
+    }
 
-            result.screenshotsProcessed += 1
+    // MARK: - Working through the queue
 
-            // Layer 4: AI extraction (Pro+ only, requires network + threshold + not offline)
-            // Skip AI extraction if text exceeds length limit
-            if subscriptionTier >= .pro,
-               !offlineMode,
-               ruleScore >= adjustedThreshold,
-               ocrText.count <= AIExtractionService.maxTextLength,
-               let endpoint = aiEndpoint {
-                if autoAnalyze {
-                    // Auto-analyze: send directly to AI without user review
-                    let commitments = await extractWithAI(
-                        text: ocrText,
-                        endpoint: endpoint,
-                        authToken: authToken,
-                        assetID: assetID,
-                        screenshotDate: asset.creationDate,
-                        context: context,
-                        autoAnalyze: true
-                    )
-                    result.commitmentsDetected += commitments
-                    queueItem.processingStatus = .completed
-                } else {
-                    // Needs user review before AI send (PRD §5.4)
-                    queueItem.processingStatus = .awaitingReview
+    /// Processes every row that is due, newest first so recent promises appear
+    /// first. Returns when done, cancelled, or already running elsewhere.
+    @discardableResult
+    func drain(in context: ModelContext, options: Options, now: Date = .now) async -> Progress {
+        guard !isRunning else { return progress }
+        isRunning = true
+        defer { isRunning = false }
+
+        progress = Progress()
+        // Rows can become due while this runs, for example when the user
+        // approves one. The limit stops a row that never settles.
+        var attempts: [UUID: Int] = [:]
+        while !Task.isCancelled {
+            let due = Self.due(in: context, options: options, now: now).filter { attempts[$0, default: 0] < 3 }
+            guard !due.isEmpty else { break }
+            progress.total += due.count
+            for id in due {
+                if Task.isCancelled { break }
+                attempts[id, default: 0] += 1
+                // Look it up again: it may have been deleted while waiting.
+                guard let row = Self.row(id, in: context), row.processingStatus == .pending else {
+                    progress.done += 1
+                    continue
                 }
-            } else if ruleScore >= adjustedThreshold {
-                // On-device only: create commitment from rule-based analysis
-                let commitment = LocalCommitment(
-                    entityName: "Unknown",
-                    summary: String(ocrText.prefix(200)),
-                    fullText: ocrText,
-                    screenshotAssetID: assetID,
-                    screenshotDate: asset.creationDate,
-                    needsAIProcessing: !autoAnalyze
-                )
-                context.insert(commitment)
-
-                // Schedule notifications for any commitment with a deadline
-                if commitment.deadline != nil {
-                    await notificationService.scheduleDeadlineApproaching(for: commitment)
-                    await notificationService.scheduleDeadlinePassed(for: commitment)
+                progress.commitmentsFound += await process(row, in: context, options: options)
+                progress.done += 1
+                guard let failure = Self.row(id, in: context)?.failure else { continue }
+                progress.failed += 1
+                // Every other item would fail the same way.
+                if options.allowsNetwork, [.offline, .signedOut, .subscriptionRequired, .rateLimited].contains(failure) {
+                    return progress
                 }
-
-                result.commitmentsDetected += 1
-                queueItem.processingStatus = .completed
-            } else {
-                queueItem.processingStatus = .completed
             }
         }
+        return progress
+    }
 
+    /// Rows to work on, newest screenshot first.
+    private static func due(in context: ModelContext, options: Options, now: Date) -> [UUID] {
+        let pending = ProcessingQueue.ProcessingStatus.pending.rawValue
+        let descriptor = FetchDescriptor<ProcessingQueue>(predicate: #Predicate { $0.processingStatusRaw == pending })
+        return ((try? context.fetch(descriptor)) ?? [])
+            .filter { isDue($0, options: options, now: now) }
+            .sorted { ($0.screenshotDate ?? $0.createdAt) > ($1.screenshotDate ?? $1.createdAt) }
+            .map(\.id)
+    }
+
+    private static func row(_ id: UUID, in context: ModelContext) -> ProcessingQueue? {
+        try? context.fetch(FetchDescriptor<ProcessingQueue>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    /// False once the row was deleted, for example by Delete All Data while a
+    /// request was running. Its other properties must not be read then.
+    private static func exists(_ row: ProcessingQueue) -> Bool { row.modelContext != nil && !row.isDeleted }
+
+    private static func isDue(_ row: ProcessingQueue, options: Options, now: Date) -> Bool {
+        if row.failure != nil {
+            guard let next = row.nextAttemptAt, next <= now else { return false }
+        }
+        // Text is known, so all that is left is the AI call.
+        let waitsForAI = row.extractedText != nil && options.usesAI && !options.allowsNetwork
+        return !waitsForAI
+    }
+
+    /// Takes one row as far as it can go. Returns the number of commitments added.
+    private func process(_ row: ProcessingQueue, in context: ModelContext, options: Options) async -> Int {
         do {
-            try context.save()
+            let text = try await recognizedText(of: row, options: options)
+            guard isWorthAnalysing(row, text: text) else {
+                row.finish(.skipped)
+                try context.save()
+                return 0
+            }
+            guard options.usesAI, text.utf16.count <= BackendClient.maxTextLength else {
+                return try analyseOnDevice(row, text: text, in: context)
+            }
+            guard row.isApprovedForAI || options.autoAnalyze else {
+                row.finish(.awaitingReview)
+                try context.save()
+                return 0
+            }
+            guard options.allowsNetwork else {
+                try context.save()
+                return 0
+            }
+            return try await analyseWithAI(row, text: text, options: options, in: context)
         } catch {
-            AppLogger.processing.error("Failed to save processing context: \(error.localizedDescription)")
-        }
-
-        // Clear OCR cache after batch completes
-        ocrCache.removeAll()
-
-        UserDefaults(suiteName: AppConstants.appGroupIdentifier)?
-            .set(Date.now, forKey: "lastProcessedDate")
-
-        return result
-    }
-
-    private func extractWithAI(
-        text: String,
-        endpoint: URL,
-        authToken: String? = nil,
-        assetID: String,
-        screenshotDate: Date?,
-        context: ModelContext,
-        autoAnalyze: Bool = false
-    ) async -> Int {
-        let aiService = AIExtractionService(endpointURL: endpoint, authToken: authToken)
-
-        guard let response = try? await aiService.extractCommitments(from: text) else {
+            fail(row, error, in: context)
             return 0
         }
-
-        // Record data transmission in privacy audit log
-        await privacyAuditService.recordAIExtraction(
-            textLength: text.count,
-            endpoint: endpoint,
-            context: context
-        )
-
-        var count = 0
-
-        // Validate AI response: cap at maxCommitmentsPerResponse to prevent abuse
-        let validatedCommitments = Array(response.commitments.prefix(Self.maxCommitmentsPerResponse))
-
-        // Pre-fetch entities to avoid N+1 queries
-        let uniqueEntityNames = Set(validatedCommitments.filter { $0.confidence >= 4 }.map(\.madeBy))
-        var entityCache: [String: LocalEntity] = [:]
-        for name in uniqueEntityNames {
-            let entityDescriptor = FetchDescriptor<LocalEntity>(
-                predicate: #Predicate { $0.name == name }
-            )
-            if let existing = try? context.fetch(entityDescriptor).first {
-                entityCache[name] = existing
-            }
-        }
-
-        for extracted in validatedCommitments {
-            guard extracted.confidence >= 4 else { continue }
-
-            let deadline: Date? = if let dateStr = extracted.deadline {
-                ISO8601DateFormatter().date(from: dateStr) ??
-                    dateFromString(dateStr)
-            } else {
-                nil
-            }
-
-            // High confidence (7+): auto-add. Medium (4-6): review queue unless auto-analyze is on.
-            let needsReview = extracted.confidence < 7 && !autoAnalyze
-
-            let commitment = LocalCommitment(
-                entityName: extracted.madeBy,
-                summary: extracted.text,
-                fullText: text,
-                deadline: deadline,
-                dollarAmount: extracted.dollarAmount.map { Decimal($0) },
-                status: .pending,
-                confidenceScore: extracted.confidence,
-                aiReasoning: extracted.reasoning,
-                source: .auto,
-                commitmentType: CommitmentType(rawValue: extracted.type),
-                screenshotAssetID: assetID,
-                screenshotDate: screenshotDate,
-                needsAIProcessing: needsReview
-            )
-
-            // Apply AI-detected category
-            if let categoryStr = extracted.category,
-               let detectedCategory = CommitmentCategory(rawValue: categoryStr) {
-                commitment.category = detectedCategory
-            }
-
-            // Find or create entity (using pre-fetched cache)
-            let entityName = extracted.madeBy
-            if let existingEntity = entityCache[entityName] {
-                commitment.entity = existingEntity
-            } else {
-                let newEntity = LocalEntity(name: entityName)
-                context.insert(newEntity)
-                entityCache[entityName] = newEntity
-                commitment.entity = newEntity
-            }
-
-            context.insert(commitment)
-
-            // Schedule notifications for all commitments with deadlines
-            if commitment.deadline != nil {
-                await notificationService.scheduleDeadlineApproaching(for: commitment)
-                await notificationService.scheduleDeadlinePassed(for: commitment)
-            }
-
-            count += 1
-        }
-
-        return count
     }
 
-    /// Process a single queue item after user approves the text for AI analysis.
-    func processReviewedItem(
-        _ queueItem: ProcessingQueue,
-        approvedText: String,
-        aiEndpoint: URL,
-        authToken: String? = nil,
-        context: ModelContext
-    ) async -> Int {
-        let commitments = await extractWithAI(
-            text: approvedText,
-            endpoint: aiEndpoint,
-            authToken: authToken,
-            assetID: queueItem.screenshotAssetID,
-            screenshotDate: queueItem.createdAt,
-            context: context,
-            autoAnalyze: false
-        )
-        queueItem.processingStatus = .completed
+    private func fail(_ row: ProcessingQueue, _ error: any Error, in context: ModelContext) {
+        guard Self.exists(row) else { return }
+        let failure = BackendError(wrapping: error)
+        // Closing the app is not a problem the user has to know about.
+        guard failure.failure != .cancelled else { return }
+        row.recordFailure(failure.failure, retryAfter: failure.retryAfter)
+        AppLogger.processing.error("Item stays queued: \(failure.failure.rawValue, privacy: .public)")
         do {
             try context.save()
         } catch {
-            AppLogger.processing.error("Failed to save processing context: \(error.localizedDescription)")
+            AppLogger.processing.error("Queue not saved: \(error.localizedDescription, privacy: .public)")
         }
-        return commitments
     }
 
-    private func loadImage(from asset: PHAsset) async -> UIImage? {
-        await withCheckedContinuation { continuation in
-            let options = PHImageRequestOptions()
-            options.deliveryMode = .highQualityFormat
-            options.isSynchronous = false
+    private func recognizedText(of row: ProcessingQueue, options: Options) async throws -> String {
+        if let text = row.extractedText { return text }
+        let text = try await read(row.screenshotAssetID, options.allowsNetwork)
+        guard Self.exists(row) else { throw CancellationError() }
+        row.extractedText = text
+        return text
+    }
 
-            PHImageManager.default().requestImage(
-                for: asset,
-                targetSize: CGSize(width: 1024, height: 1024),
-                contentMode: .aspectFit,
-                options: options
-            ) { image, _ in
-                continuation.resume(returning: image)
+    private func isWorthAnalysing(_ row: ProcessingQueue, text: String) -> Bool {
+        let category = ClassifierService.classify(text: text)
+        let score = RuleFilterService.score(text: text)
+        row.classifierResult = category.rawValue
+        row.ruleBasedScore = score
+        // Text the user shared or approved is analysed whatever the rules say.
+        if row.source != .auto || row.isApprovedForAI { return !text.isEmpty }
+        return score >= ClassifierFeedbackService.currentThreshold()
+    }
+
+    // MARK: - Results
+
+    private func analyseOnDevice(_ row: ProcessingQueue, text: String, in context: ModelContext) throws -> Int {
+        guard let draft = Self.onDeviceDraft(
+            text: text, capturedAt: row.screenshotDate ?? row.createdAt, source: row.source, assetID: row.screenshotAssetID
+        ) else {
+            row.finish(.completed)
+            try context.save()
+            return 0
+        }
+        // One save for both, so a crash can't leave a commitment whose row
+        // would create it again.
+        row.finish(.completed)
+        try store.add(draft, in: context)
+        return 1
+    }
+
+    static func onDeviceDraft(
+        text: String, capturedAt: Date, source: CommitmentSource, assetID: String?
+    ) -> CommitmentDraft? {
+        guard let parsed = OnDeviceParser.parse(text, capturedAt: capturedAt) else { return nil }
+        return CommitmentDraft(parsed, text: text, capturedAt: capturedAt, source: source, assetID: assetID)
+    }
+
+    private func analyseWithAI(
+        _ row: ProcessingQueue, text: String, options: Options, in context: ModelContext
+    ) async throws -> Int {
+        let found: [ExtractedCommitment]
+        do {
+            found = try await extract(text)
+        } catch {
+            // An answer, even an error, means that the text left the device.
+            if BackendError(wrapping: error).status != nil {
+                PrivacyAuditService.recordAIExtraction(textLength: text.count, destination: destination, in: context)
             }
+            throw error
         }
+        PrivacyAuditService.recordAIExtraction(textLength: text.count, destination: destination, in: context)
+        guard Self.exists(row) else { return 0 }
+
+        let captured = row.screenshotDate ?? row.createdAt
+        // Read on the device too: the phone number is never asked of the AI.
+        let phone = OnDeviceParser.parse(text, capturedAt: captured)?.phone
+        let drafts = found.filter { $0.clampedConfidence >= 4 }.map { item in
+            CommitmentDraft(
+                entityName: item.counterparty ?? OnDeviceParser.unknownCounterparty,
+                summary: String(item.text.prefix(500)),
+                fullText: text,
+                deadline: item.deadline.flatMap { WireDate.day($0) },
+                dollarAmount: item.amount,
+                confidence: item.clampedConfidence,
+                reasoning: item.reasoning,
+                source: row.source,
+                type: item.commitmentType,
+                category: item.commitmentCategory ?? .uncategorized,
+                screenshotAssetID: row.screenshotAssetID,
+                screenshotDate: captured,
+                phone: phone,
+                needsReview: item.clampedConfidence < 7 && !options.autoAnalyze
+            )
+        }
+        row.finish(.completed)
+        if drafts.isEmpty { try context.save() } else { try store.add(drafts, in: context) }
+        return drafts.count
     }
 
-    private func dateFromString(_ string: String) -> Date? {
-        let formatter = DateFormatter()
-        for format in ["yyyy-MM-dd", "MM/dd/yyyy", "M/d/yyyy", "MM-dd-yyyy"] {
-            formatter.dateFormat = format
-            if let date = formatter.date(from: string) { return date }
+    // MARK: - Decisions made by the user
+
+    /// The user checked the text and agreed to send it.
+    func approve(_ row: ProcessingQueue, text: String, in context: ModelContext) throws {
+        row.extractedText = text
+        row.isApprovedForAI = true
+        row.requestRetry()
+        try context.save()
+    }
+
+    /// The user doesn't want this text sent. It is still read on the device.
+    @discardableResult
+    func keepOnDevice(_ row: ProcessingQueue, in context: ModelContext) throws -> Int {
+        guard let text = row.extractedText else {
+            row.finish(.skipped)
+            try context.save()
+            return 0
         }
-        return nil
+        return try analyseOnDevice(row, text: text, in: context)
+    }
+
+    func retry(_ rows: [ProcessingQueue], in context: ModelContext) throws {
+        for row in rows { row.requestRetry() }
+        try context.save()
+    }
+
+    /// Gives up on an item but remembers it, so a scan won't queue it again.
+    func discard(_ row: ProcessingQueue, in context: ModelContext) throws {
+        row.finish(.skipped)
+        try context.save()
     }
 }

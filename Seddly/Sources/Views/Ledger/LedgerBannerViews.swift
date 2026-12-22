@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - US-153 — Extracted banner views
+// MARK: - Extracted banner views
 //
 // These are self-contained presentations previously inlined as computed
 // properties inside LedgerView. Extracting them shrinks LedgerView, gives
@@ -40,7 +40,7 @@ struct LedgerProcessingBanner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(.accent)
+        .background(Color.accentColor)
         .clipShape(Capsule())
         .padding(.top, 4)
         .transition(.move(edge: .top).combined(with: .opacity))

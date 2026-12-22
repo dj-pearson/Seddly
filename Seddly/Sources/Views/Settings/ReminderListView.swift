@@ -1,22 +1,17 @@
-import SwiftUI
 import SwiftData
-import UserNotifications
+import SwiftUI
+@preconcurrency import UserNotifications
 
-/// US-152: Scheduled-reminder management.
-///
-/// Lists every pending UNNotificationRequest Seddly has registered and lets the
-/// user cancel individual reminders. Each reminder is correlated back to its
-/// commitment by parsing the request identifier (`approaching-<uuid>` /
-/// `overdue-<uuid>`), which is the naming scheme used in NotificationService.
+/// Every scheduled reminder, with a way to cancel each one.
 struct ReminderListView: View {
     @Query private var commitments: [LocalCommitment]
     @State private var reminders: [Reminder] = []
-    @State private var authorizationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var permission: ReminderScheduler.Permission = .notAsked
     @State private var isLoading = true
 
     var body: some View {
         List {
-            if authorizationStatus == .denied {
+            if permission == .denied {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Notifications are turned off", systemImage: "bell.slash")
@@ -94,17 +89,15 @@ struct ReminderListView: View {
 
     private func load() async {
         isLoading = true
-        let center = UNUserNotificationCenter.current()
-        authorizationStatus = await center.notificationSettings().authorizationStatus
-        let requests = await center.pendingNotificationRequests()
+        permission = await ReminderScheduler.permission()
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
         reminders = requests.compactMap { Reminder(request: $0, commitments: commitments) }
             .sorted { $0.fireDate < $1.fireDate }
         isLoading = false
     }
 
     private func cancel(_ reminder: Reminder) {
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [reminder.id])
+        ReminderScheduler.cancel(reminder.id)
         reminders.removeAll { $0.id == reminder.id }
     }
 }
@@ -202,11 +195,13 @@ extension ReminderListView {
         }
 
         private static func parse(identifier: String) -> (Kind, String?) {
-            if identifier.hasPrefix("approaching-") {
-                return (.approaching, String(identifier.dropFirst("approaching-".count)))
-            }
-            if identifier.hasPrefix("overdue-") {
-                return (.overdue, String(identifier.dropFirst("overdue-".count)))
+            let kinds: [(prefix: String, kind: Kind)] = [
+                (ReminderScheduler.Identifier.approaching, .approaching),
+                (ReminderScheduler.Identifier.overdue, .overdue),
+                (ReminderScheduler.Identifier.custom, .other),
+            ]
+            for item in kinds where identifier.hasPrefix(item.prefix) {
+                return (item.kind, String(identifier.dropFirst(item.prefix.count)))
             }
             return (.other, nil)
         }
@@ -214,8 +209,5 @@ extension ReminderListView {
 }
 
 #Preview {
-    NavigationStack {
-        ReminderListView()
-            .modelContainer(for: LocalCommitment.self, inMemory: true)
-    }
+    NavigationStack { ReminderListView() }.previewServices()
 }

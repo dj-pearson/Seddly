@@ -1,95 +1,305 @@
+import Foundation
+import Observation
 import StoreKit
 
+/// A subscription as the paywall shows it. Every price and period comes from
+/// the App Store, so nothing here can disagree with what is charged.
+struct SubscriptionPlan: Identifiable, Equatable, Sendable {
+    enum Period: String, CaseIterable, Sendable {
+        case monthly, yearly
+    }
+
+    var id: String
+    var tier: SubscriptionTier
+    var period: Period
+    var price: Decimal
+    /// Localised price, for example "$4.99".
+    var displayPrice: String
+    /// Localised price of a yearly plan per month. Nil for monthly plans.
+    var monthlyEquivalent: String?
+    /// "1 week" while this Apple ID can still use the free trial.
+    var freeTrial: String?
+
+    var priceWithPeriod: String { displayPrice + (period == .monthly ? " / month" : " / year") }
+
+    /// What happens after the tap, in the words App Review expects.
+    var renewalTerms: String {
+        let start = freeTrial.map { "Free for \($0), then \(priceWithPeriod)." } ?? "\(priceWithPeriod)."
+        return start + " Renews automatically until you cancel. Cancel at least 24 hours before the period "
+            + "ends in your App Store account settings."
+    }
+}
+
+/// StoreKit 2: which plans exist, what the user owns, buying and restoring.
+@MainActor
 @Observable
 final class SubscriptionService {
-    private(set) var currentTier: SubscriptionTier = .free
-    private(set) var previousTier: SubscriptionTier = .free
-    private(set) var tierDowngradeDetected = false
-    private var updateListenerTask: Task<Void, Never>?
+    enum PlanLoad: Equatable {
+        case notLoaded
+        case loading
+        case loaded
+        /// Message to show next to a Try Again button.
+        case failed(String)
+    }
 
-    enum SubscriptionTier: Comparable {
-        case free, pro, proPlus
+    enum PurchaseOutcome: Equatable {
+        case purchased(SubscriptionTier)
+        /// Waiting for approval, for example by a parent.
+        case pending
+        case cancelled
+        case failed(String)
 
-        var displayName: String {
+        /// Text for the user, or nil when they cancelled and expect nothing.
+        var message: String? {
             switch self {
-            case .free: "Free"
-            case .pro: "Pro"
-            case .proPlus: "Pro+"
+            case .purchased(let tier): "You're on Seddly \(tier.displayName)."
+            case .pending: "Your purchase needs approval. It unlocks by itself once it's approved."
+            case .cancelled: nil
+            case .failed(let reason): reason
             }
         }
     }
 
-    var downgradeMessage: String {
-        "Your subscription changed from \(previousTier.displayName) to \(currentTier.displayName). Some features have been adjusted."
+    enum RestoreOutcome: Equatable {
+        case restored(SubscriptionTier)
+        case nothingToRestore
+        case cancelled
+        case failed(String)
+
+        var message: String? {
+            switch self {
+            case .restored(let tier): "Your \(tier.displayName) subscription is active on this device."
+            case .nothingToRestore:
+                "No active subscription was found for this Apple ID. Check that you're signed in to the App Store "
+                    + "with the Apple ID you used to subscribe."
+            case .cancelled: nil
+            case .failed(let reason): reason
+            }
+        }
     }
 
-    var isSyncEnabled: Bool {
-        currentTier == .proPlus
+    private(set) var currentTier: SubscriptionTier
+    private(set) var plans: [SubscriptionPlan] = []
+    private(set) var planLoad: PlanLoad = .notLoaded
+    /// Set when a paid tier ended or was lowered. The root view announces it.
+    private(set) var downgradeMessage: String?
+
+    var isSyncEnabled: Bool { currentTier == .proPlus }
+    var isAIExtractionEnabled: Bool { currentTier >= .pro }
+
+    /// Token attached to purchases. Injected so that a Keychain error surfaces.
+    @ObservationIgnored private let accountToken: @Sendable () throws -> UUID
+    @ObservationIgnored private var products: [String: Product] = [:]
+    @ObservationIgnored private var updates: Task<Void, Never>?
+    /// Runs whenever ownership may have changed: launch, purchase, renewal.
+    @ObservationIgnored var entitlementsDidRefresh: @MainActor () -> Void = {}
+
+    private static let productIDs = [
+        AppConstants.SubscriptionProductID.proMonthly,
+        AppConstants.SubscriptionProductID.proYearly,
+        AppConstants.SubscriptionProductID.proPlusMonthly,
+        AppConstants.SubscriptionProductID.proPlusYearly,
+    ]
+
+    init(accountToken: @escaping @Sendable () throws -> UUID = { try KeychainStore().appAccountToken() }) {
+        self.accountToken = accountToken
+        // Start from the last known tier, so a paying user never sees the free
+        // version flash by while StoreKit answers.
+        currentTier = AppGroupDefaults.lastKnownTier ?? .free
     }
 
-    var isAIExtractionEnabled: Bool {
-        currentTier >= .pro
+    /// Follows purchases made elsewhere, renewals and refunds. Call once.
+    func start() {
+        guard updates == nil else { return }
+        updates = Task { [weak self] in
+            for await result in Transaction.updates {
+                await self?.handleUpdate(result)
+            }
+        }
     }
 
-    init() {
-        updateListenerTask = Task { await listenForTransactions() }
-        Task { await refreshSubscriptionStatus() }
+    private func handleUpdate(_ result: VerificationResult<Transaction>) async {
+        if case .verified(let transaction) = result { await transaction.finish() }
+        await refresh()
     }
 
-    deinit {
-        updateListenerTask?.cancel()
-    }
+    // MARK: - Ownership
 
-    func dismissDowngradeAlert() {
-        tierDowngradeDetected = false
-    }
-
-    func refreshSubscriptionStatus() async {
-        var highestTier: SubscriptionTier = .free
-
+    /// Works offline: StoreKit answers from its signed local copy.
+    func refresh() async {
+        var records: [EntitlementRecord] = []
         for await result in Transaction.currentEntitlements {
-            guard case .verified(let transaction) = result else { continue }
+            if case .verified(let transaction) = result { records.append(Self.record(transaction)) }
+        }
+        apply(EntitlementRules.tier(from: records))
+        entitlementsDidRefresh()
+    }
 
-            if transaction.productID.contains("proplus") {
-                highestTier = max(highestTier, .proPlus)
-            } else if transaction.productID.contains("pro") {
-                highestTier = max(highestTier, .pro)
+    /// `currentEntitlements` contains only what still grants access, including
+    /// billing grace periods, so an expiry date in the past does not count
+    /// against the user here.
+    private static func record(_ transaction: Transaction) -> EntitlementRecord {
+        EntitlementRecord(
+            productID: transaction.productID,
+            expiresAt: transaction.expirationDate,
+            revokedAt: transaction.revocationDate,
+            isInGracePeriod: true
+        )
+    }
+
+    func apply(_ tier: SubscriptionTier) {
+        if case .downgraded(let from, let to) = EntitlementRules.change(from: AppGroupDefaults.lastKnownTier, to: tier) {
+            downgradeMessage = Self.downgradeMessage(from: from, to: to)
+        }
+        AppGroupDefaults.lastKnownTier = tier
+        currentTier = tier
+    }
+
+    static func downgradeMessage(from: SubscriptionTier, to: SubscriptionTier) -> String {
+        let change = "Your \(from.displayName) subscription ended, so you're now on \(to.displayName). "
+        return change + "Everything you saved stays on this device. You can subscribe again in Settings."
+    }
+
+    func dismissDowngradeMessage() { downgradeMessage = nil }
+
+    /// Signed proof of the best current purchase, for the server.
+    func currentPurchase() async -> String? {
+        var owned: [(record: EntitlementRecord, jws: String)] = []
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let transaction) = result {
+                owned.append((Self.record(transaction), result.jwsRepresentation))
             }
         }
+        guard let best = EntitlementRules.best(owned.map(\.record)) else { return nil }
+        return owned.first { $0.record == best }?.jws
+    }
 
-        let oldTier = currentTier
-        currentTier = highestTier
+    // MARK: - Plans
 
-        if highestTier < oldTier {
-            previousTier = oldTier
-            tierDowngradeDetected = true
+    func loadPlans() async {
+        guard planLoad != .loading else { return }
+        planLoad = .loading
+        do {
+            let found = try await Product.products(for: Self.productIDs)
+            var plans: [SubscriptionPlan] = []
+            for product in found {
+                if let plan = await Self.plan(for: product) { plans.append(plan) }
+            }
+            guard !plans.isEmpty else {
+                planLoad = .failed("Subscriptions aren't available in the App Store right now. Try again later.")
+                return
+            }
+            products = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            self.plans = plans.sorted { ($0.tier, $0.price) < ($1.tier, $1.price) }
+            planLoad = .loaded
+        } catch {
+            planLoad = .failed("Couldn't load prices from the App Store. Check your connection and try again.")
         }
     }
 
-    func purchase(_ productID: String) async throws -> Transaction? {
-        let products = try await Product.products(for: [productID])
-        guard let product = products.first else { return nil }
+    func plan(_ tier: SubscriptionTier, _ period: SubscriptionPlan.Period) -> SubscriptionPlan? {
+        plans.first { $0.tier == tier && $0.period == period }
+    }
 
-        let result = try await product.purchase()
+    /// Whole percent saved by paying yearly, from the real prices.
+    func yearlySaving(for tier: SubscriptionTier) -> Int? {
+        guard let monthly = plan(tier, .monthly)?.price, let yearly = plan(tier, .yearly)?.price, monthly > 0 else {
+            return nil
+        }
+        let share = NSDecimalNumber(decimal: (monthly * 12 - yearly) / (monthly * 12)).doubleValue
+        let percent = Int((share * 100).rounded(.down))
+        return percent > 0 ? percent : nil
+    }
 
-        switch result {
-        case .success(let verification):
-            guard case .verified(let transaction) = verification else { return nil }
-            await transaction.finish()
-            await refreshSubscriptionStatus()
-            return transaction
-        case .userCancelled, .pending:
-            return nil
-        @unknown default:
-            return nil
+    private static func plan(for product: Product) async -> SubscriptionPlan? {
+        let tier = EntitlementRules.tier(forProductID: product.id)
+        guard tier > .free, let subscription = product.subscription else { return nil }
+        let isYearly = subscription.subscriptionPeriod.unit == .year
+
+        var trial: String?
+        if let offer = subscription.introductoryOffer, offer.paymentMode == .freeTrial,
+           await subscription.isEligibleForIntroOffer {
+            trial = describe(offer.period)
+        }
+        return SubscriptionPlan(
+            id: product.id,
+            tier: tier,
+            period: isYearly ? .yearly : .monthly,
+            price: product.price,
+            displayPrice: product.displayPrice,
+            monthlyEquivalent: isYearly ? (product.price / 12).formatted(product.priceFormatStyle) : nil,
+            freeTrial: trial
+        )
+    }
+
+    private static func describe(_ period: Product.SubscriptionPeriod) -> String {
+        // The App Store reports a one-week offer as either 1 week or 7 days.
+        if period.unit == .day, period.value == 7 { return "1 week" }
+        let unit = switch period.unit {
+        case .day: "day"
+        case .week: "week"
+        case .month: "month"
+        case .year: "year"
+        @unknown default: "period"
+        }
+        return "\(period.value) \(unit)\(period.value == 1 ? "" : "s")"
+    }
+
+    // MARK: - Buying
+
+    func purchase(_ plan: SubscriptionPlan) async -> PurchaseOutcome {
+        guard let product = products[plan.id] else {
+            return .failed("This plan isn't available right now. Reopen this screen and try again.")
+        }
+        do {
+            let token = try accountToken()
+            switch try await product.purchase(options: [.appAccountToken(token)]) {
+            case .success(.verified(let transaction)):
+                await transaction.finish()
+                await refresh()
+                return .purchased(max(currentTier, EntitlementRules.tier(forProductID: transaction.productID)))
+            case .success(.unverified):
+                return .failed(
+                    "The App Store's receipt couldn't be verified, so nothing was unlocked. "
+                        + "Tap Restore Purchases, or contact Apple Support if you were charged."
+                )
+            case .pending:
+                return .pending
+            case .userCancelled:
+                return .cancelled
+            @unknown default:
+                return .failed("The App Store gave an unexpected answer. Tap Restore Purchases to check the result.")
+            }
+        } catch StoreKitError.userCancelled {
+            return .cancelled
+        } catch {
+            return .failed(Self.message(for: error))
         }
     }
 
-    private func listenForTransactions() async {
-        for await result in Transaction.updates {
-            guard case .verified(let transaction) = result else { continue }
-            await transaction.finish()
-            await refreshSubscriptionStatus()
+    /// Asks the App Store for this Apple ID's purchases. May show a sign-in.
+    func restore() async -> RestoreOutcome {
+        do {
+            try await AppStore.sync()
+        } catch StoreKitError.userCancelled {
+            return .cancelled
+        } catch {
+            return .failed(Self.message(for: error))
+        }
+        await refresh()
+        return currentTier > .free ? .restored(currentTier) : .nothingToRestore
+    }
+
+    private static func message(for error: any Error) -> String {
+        switch error {
+        case StoreKitError.networkError:
+            "The App Store couldn't be reached. Check your connection and try again."
+        case StoreKitError.notAvailableInStorefront, Product.PurchaseError.productUnavailable:
+            "This subscription isn't available in your country or region."
+        case Product.PurchaseError.purchaseNotAllowed:
+            "Purchases are turned off on this device. Check Screen Time restrictions in the Settings app."
+        default:
+            "The App Store couldn't finish: \(error.localizedDescription) Try again in a moment."
         }
     }
 }

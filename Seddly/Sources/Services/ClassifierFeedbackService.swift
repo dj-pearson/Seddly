@@ -1,11 +1,10 @@
 import Foundation
-import SwiftData
 
 /// Tracks user feedback (dismissals, manual additions) to improve
 /// the rule-based classifier thresholds over time.
-struct ClassifierFeedbackService {
+enum ClassifierFeedbackService {
     private static let feedbackKey = "classifierFeedback"
-    private static let defaults = UserDefaults(suiteName: AppConstants.appGroupIdentifier)
+    private static var defaults: UserDefaults { AppGroupDefaults.store }
 
     struct FeedbackStats: Codable {
         var totalAutoDetected: Int = 0
@@ -44,7 +43,7 @@ struct ClassifierFeedbackService {
     }
 
     static func loadStats() -> FeedbackStats {
-        guard let data = defaults?.data(forKey: feedbackKey),
+        guard let data = defaults.data(forKey: feedbackKey),
               let stats = try? JSONDecoder().decode(FeedbackStats.self, from: data) else {
             return FeedbackStats()
         }
@@ -72,7 +71,7 @@ struct ClassifierFeedbackService {
 
     private static func saveStats(_ stats: FeedbackStats) {
         if let data = try? JSONEncoder().encode(stats) {
-            defaults?.set(data, forKey: feedbackKey)
+            defaults.set(data, forKey: feedbackKey)
         }
     }
 }

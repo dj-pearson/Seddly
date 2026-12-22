@@ -1,10 +1,11 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Floating Tab Bar Appearance (US-143)
+// MARK: - Floating Tab Bar Appearance
 //
 // Applies a premium floating tab bar treatment: translucent material
 // background, inset from edges, continuous corners, subtle accent glow.
+@MainActor
 private enum SeddlyTabBarAppearance {
     static func configure() {
         let appearance = UITabBarAppearance()
@@ -40,7 +41,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(BiometricService.self) private var biometricService
-    @State private var clipboardMonitor = ClipboardMonitorService()
+    @Environment(AppServices.self) private var services
     @State private var didRunColdLaunchLockCheck = false
 
     init() {
@@ -86,7 +87,7 @@ struct ContentView: View {
                     OnboardingView()
                 }
             }
-            // US-150: Opaque lock overlay covers the entire app whenever
+            // Opaque lock overlay covers the entire app whenever
             // BiometricService.isLocked is true. Prevents screenshot / task
             // switcher leakage of commitment contents.
             if biometricService.isLocked {
@@ -100,8 +101,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                clipboardMonitor.checkClipboard()
-                // US-150: Decide whether to lock whenever the app becomes
+                // Decide whether to lock whenever the app becomes
                 // active. Cold launches always lock (no prior backgrounding
                 // timestamp), foreground returns check the inactivity window.
                 if biometricService.shouldLockOnForeground() {
@@ -121,25 +121,25 @@ struct ContentView: View {
             }
             didRunColdLaunchLockCheck = true
         }
-        .sheet(isPresented: $clipboardMonitor.showClipboardPrompt) {
-            if let text = clipboardMonitor.detectedText {
-                ClipboardCommitmentView(
-                    text: text,
-                    confidenceScore: clipboardMonitor.confidenceScore,
-                    onDismiss: { clipboardMonitor.dismiss() }
-                )
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active: Task { await services.runForegroundPass() }
+            case .background: services.cancelForegroundPass()
+            default: break
             }
+        }
+        .onChange(of: services.links.isPending, initial: true) { _, isPending in
+            // Links open in the ledger, whatever tab was used last.
+            if isPending { selectedTab = 0 }
         }
     }
 }
 
 #Preview {
-    ContentView()
-        .environment(BiometricService())
-        .modelContainer(for: [LocalCommitment.self, LocalEntity.self, ProcessingQueue.self], inMemory: true)
+    ContentView().previewServices()
 }
 
-// MARK: - US-150 — App Lock Overlay
+// MARK: - App Lock Overlay
 
 /// Full-screen overlay shown when the app is locked awaiting biometric auth.
 /// Avoids revealing any commitment content while the user is being prompted.
@@ -156,7 +156,7 @@ struct AppLockOverlayView: View {
             VStack(spacing: 24) {
                 Image(systemName: icon)
                     .font(.system(size: 72, weight: .regular))
-                    .foregroundStyle(.accent)
+                    .foregroundStyle(SeddlyColors.accentText)
                 Text("Seddly is locked")
                     .font(.title2.weight(.semibold))
                 Text("Authenticate to continue.")

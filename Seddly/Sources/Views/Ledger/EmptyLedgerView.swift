@@ -30,7 +30,7 @@ struct EmptyLedgerView: View {
         VStack(spacing: SeddlySpacing.xxl) {
             Spacer()
 
-            // Floating hero illustration with animated glow (US-138)
+            // Floating hero illustration with animated glow
             ZStack {
                 Circle()
                     .fill(SeddlyGradient.hero)
@@ -174,7 +174,7 @@ private struct AlternativeRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.title3)
-                .foregroundStyle(.accent)
+                .foregroundStyle(SeddlyColors.accentText)
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

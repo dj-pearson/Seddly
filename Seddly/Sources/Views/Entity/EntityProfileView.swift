@@ -2,8 +2,7 @@ import SwiftUI
 
 struct EntityProfileView: View {
     let entity: LocalEntity
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.authService) private var authService
+    @Environment(AppServices.self) private var services
     @Environment(SubscriptionService.self) private var subscriptionService
     @State private var disputeSummary: String?
     @State private var isGeneratingSummary = false
@@ -34,18 +33,18 @@ struct EntityProfileView: View {
                             .stroke(Color.secondary.opacity(0.2), lineWidth: 6)
                             .frame(width: 50, height: 50)
                         Circle()
-                            .trim(from: 0, to: Double(entity.accountabilityScore) / 100.0)
+                            .trim(from: 0, to: Double(entity.accountabilityScore ?? 0) / 100.0)
                             .stroke(scoreColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                             .frame(width: 50, height: 50)
                             .rotationEffect(.degrees(-90))
-                        Text(entity.accountabilityGrade)
+                        Text(entity.accountabilityGrade ?? "–")
                             .font(.title3.bold())
                             .foregroundStyle(scoreColor)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Accountability Score")
                             .font(.subheadline.weight(.medium))
-                        Text("\(entity.accountabilityScore)/100")
+                        Text(entity.accountabilityScore.map { "\($0)/100" } ?? "Not enough data yet")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -94,7 +93,7 @@ struct EntityProfileView: View {
                         HStack {
                             Image(systemName: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
-                            Text("AI unavailable — using local summary. \(summaryError)")
+                            Text("\(summaryError) This is the version made on your device.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -185,10 +184,11 @@ struct EntityProfileView: View {
 
     private var scoreColor: Color {
         switch entity.accountabilityScore {
-        case 80...100: .green
-        case 60..<80: .yellow
-        case 40..<60: .orange
-        default: .red
+        case nil: .secondary
+        case .some(80...): .green
+        case .some(60..<80): .yellow
+        case .some(40..<60): .orange
+        case .some: .red
         }
     }
 
@@ -202,82 +202,19 @@ struct EntityProfileView: View {
         }
     }
 
+    /// The AI version, or the one made on the device together with the reason.
     private func generateDisputeSummary() {
         isGeneratingSummary = true
         summaryError = nil
-
-        Task { @MainActor in
-            // Start a 15-second timeout
-            let timeoutTask = Task {
-                try? await Task.sleep(for: .seconds(15))
-                if isGeneratingSummary {
-                    isGeneratingSummary = false
-                    summaryError = "Request timed out. Please try again."
-                    disputeSummary = DisputeSummaryService.generateLocalSummary(
-                        entityName: entity.name,
-                        commitments: entity.commitments
-                    )
-                    showingSummary = true
-                }
-            }
-            defer { timeoutTask.cancel() }
-
-            guard let cfg = AppConfiguration.supabase else {
-                // No Supabase URL configured — use local fallback
-                disputeSummary = DisputeSummaryService.generateLocalSummary(
-                    entityName: entity.name,
-                    commitments: entity.commitments
-                )
-                isGeneratingSummary = false
-                showingSummary = true
-                return
-            }
-
-            let endpointURL = cfg.url.appendingPathComponent("functions/v1/generate-dispute-summary")
-            let token = await authService.validAccessToken()
-            let service = DisputeSummaryService(endpointURL: endpointURL, authToken: token)
-
+        Task {
             do {
-                // Try AI-powered summary via Edge Function
-                let summary = try await service.generateSummary(
-                    entityName: entity.name,
-                    commitments: entity.commitments,
-                    context: modelContext
-                )
-                disputeSummary = summary
-            } catch DisputeSummaryService.DisputeSummaryError.unauthorized {
-                // Token expired mid-request — refresh and retry once
-                if let newToken = await authService.handleUnauthorizedResponse() {
-                    let retryService = DisputeSummaryService(endpointURL: endpointURL, authToken: newToken)
-                    if let summary = try? await retryService.generateSummary(
-                        entityName: entity.name,
-                        commitments: entity.commitments,
-                        context: modelContext
-                    ) {
-                        disputeSummary = summary
-                    } else {
-                        summaryError = "Retry failed after token refresh."
-                        disputeSummary = DisputeSummaryService.generateLocalSummary(
-                            entityName: entity.name,
-                            commitments: entity.commitments
-                        )
-                    }
-                } else {
-                    summaryError = "Session expired. Please sign in again."
-                    disputeSummary = DisputeSummaryService.generateLocalSummary(
-                        entityName: entity.name,
-                        commitments: entity.commitments
-                    )
-                }
+                disputeSummary = try await services.disputeSummary(for: entity)
             } catch {
-                // Fallback to local generation
                 summaryError = error.localizedDescription
                 disputeSummary = DisputeSummaryService.generateLocalSummary(
-                    entityName: entity.name,
-                    commitments: entity.commitments
+                    entityName: entity.name, commitments: entity.commitments
                 )
             }
-
             isGeneratingSummary = false
             showingSummary = true
         }

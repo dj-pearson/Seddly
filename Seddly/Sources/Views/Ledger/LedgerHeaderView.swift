@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Hero Accountability Header (US-136)
+// MARK: - Hero Accountability Header
 //
 // Visible at the top of the Ledger. Celebrates the user's momentum with a
 // weekly fulfilled % ring, a streak counter, and a pending count — giving the

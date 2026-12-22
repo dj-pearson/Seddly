@@ -2,7 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct EntityMergeView: View {
-    @Environment(\.modelContext) private var modelContext
+    @Environment(AppServices.self) private var services
+    @State private var problem: String?
     @Query(sort: \LocalEntity.name) private var entities: [LocalEntity]
     @State private var suggestions: [EntityMergingService.MergeSuggestion] = []
     @State private var hasScanned = false
@@ -56,19 +57,13 @@ struct EntityMergeView: View {
                                 }
                             }
 
-                            Text(suggestion.reason)
+                            Text("Similar names, \(suggestion.confidence.formatted(.percent.precision(.fractionLength(0)))) match")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
 
                             HStack {
                                 Button {
-                                    EntityMergingService.merge(
-                                        primary: suggestion.primary,
-                                        duplicates: suggestion.duplicates,
-                                        context: modelContext
-                                    )
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                    suggestions.removeAll { $0.id == suggestion.id }
+                                    merge(suggestion)
                                 } label: {
                                     Label("Merge", systemImage: "arrow.triangle.merge")
                                 }
@@ -91,5 +86,22 @@ struct EntityMergeView: View {
         .navigationTitle("Merge Entities")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search entities")
+        .alert("Not merged", isPresented: Binding(read: { problem != nil }, write: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    private func merge(_ suggestion: EntityMergingService.MergeSuggestion) {
+        // Merging deletes the duplicates, so the id has to be read first.
+        let id = suggestion.id
+        do {
+            try services.store.mergeEntities(suggestion.duplicates, into: suggestion.primary)
+            suggestions.removeAll { $0.id == id }
+            HapticsService.success()
+        } catch {
+            problem = "\(error.localizedDescription) Nothing was changed. Try again."
+        }
     }
 }

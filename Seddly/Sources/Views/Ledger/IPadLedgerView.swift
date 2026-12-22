@@ -2,10 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct IPadLedgerView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppServices.self) private var services
     @Environment(SubscriptionService.self) private var subscriptionService
-    @Environment(\.authService) private var authService
     @Query(sort: \LocalCommitment.createdAt, order: .reverse) private var commitments: [LocalCommitment]
     @State private var viewModel = LedgerViewModel()
     @State private var selectedCommitment: LocalCommitment?
@@ -15,8 +13,8 @@ struct IPadLedgerView: View {
     @State private var showingFulfillConfirm = false
     @State private var pendingSwipeCommitment: LocalCommitment?
     @State private var columnVisibility = NavigationSplitViewVisibility.all
-    private static let appGroupDefaults = UserDefaults(suiteName: AppConstants.appGroupIdentifier)
-    @AppStorage("isSignedIn", store: appGroupDefaults) private var isSignedIn = false
+    @State private var showingReviewQueue = false
+    @State private var showingUpgrade = false
 
     private var visibleCommitments: [LocalCommitment] {
         viewModel.applyHistoryLimit(Array(commitments), tier: subscriptionService.currentTier)
@@ -70,8 +68,37 @@ struct IPadLedgerView: View {
                 selectedEntityName: $viewModel.filterEntityName,
                 hasDeadlineOnly: $viewModel.filterHasDeadlineOnly,
                 dateRangeStart: $viewModel.filterDateStart,
-                dateRangeEnd: $viewModel.filterDateEnd
+                dateRangeEnd: $viewModel.filterDateEnd,
+                selectedCategory: $viewModel.filterCategory,
+                amountMin: $viewModel.filterAmountMin,
+                amountMax: $viewModel.filterAmountMax
             )
+        }
+        .sheet(isPresented: $showingReviewQueue) { ReviewQueueView() }
+        .sheet(isPresented: $showingUpgrade) {
+            NavigationStack {
+                SubscriptionView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showingUpgrade = false }
+                        }
+                    }
+            }
+        }
+        .onChange(of: services.links.commitment, initial: true) { _, target in
+            guard let target else { return }
+            selectedCommitment = target
+            services.links.commitment = nil
+        }
+        .onChange(of: services.links.showsReviewQueue, initial: true) { _, isRequested in
+            guard isRequested else { return }
+            showingReviewQueue = true
+            services.links.showsReviewQueue = false
+        }
+        .onChange(of: services.links.showsSubscription, initial: true) { _, isRequested in
+            guard isRequested else { return }
+            showingUpgrade = true
+            services.links.showsSubscription = false
         }
     }
 
@@ -191,25 +218,21 @@ struct IPadLedgerView: View {
     // MARK: - Refresh
 
     private func refreshLedger() async {
-        await StatusUpdateService.processAndUpdateBadge(in: modelContext)
-
-        if subscriptionService.currentTier == .proPlus, isSignedIn {
-            if let cfg = AppConfiguration.supabase {
-                let syncService = SyncService(supabaseURL: cfg.url, supabaseKey: cfg.anonKey, authService: authService)
-                try? await syncService.pullCommitments(context: modelContext)
-                try? await syncService.syncCommitments(context: modelContext)
-            }
-        }
-
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        await services.runForegroundPass()
+        HapticsService.success()
     }
 
     // MARK: - Detail pane
 
     @ViewBuilder
     private var detailPane: some View {
-        if let commitment = selectedCommitment {
-            CommitmentDetailView(commitment: commitment)
+        if let commitment = selectedCommitment, commitment.modelContext != nil {
+            // A new stack per item, so links inside it start from that item.
+            NavigationStack {
+                CommitmentDetailView(commitment: commitment)
+                    .navigationDestination(for: LocalCommitment.self) { CommitmentDetailView(commitment: $0) }
+            }
+            .id(commitment.id)
         } else {
             ContentUnavailableView(
                 "Select a Commitment",

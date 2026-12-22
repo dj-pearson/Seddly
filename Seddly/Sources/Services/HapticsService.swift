@@ -1,6 +1,6 @@
 import UIKit
 
-/// Centralized haptic feedback (US-139).
+/// Centralized haptic feedback.
 ///
 /// Using a single entry-point keeps haptic "language" consistent across the
 /// app — taps feel identical everywhere, and the generators get reused instead
@@ -60,7 +60,8 @@ enum HapticsService {
     /// Celebratory moment — streak extended, big milestone. A crisp double-tap.
     static func celebrate() {
         rigidImpact.impactOccurred()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(80))
             softImpact.impactOccurred(intensity: 0.85)
         }
     }

@@ -1,87 +1,74 @@
 import EventKit
-import SwiftData
+import Foundation
+import Observation
 
+/// Puts deadlines into the user's calendar, when they ask for it.
+@MainActor
 @Observable
 final class CalendarService {
-    private let eventStore = EKEventStore()
-    private(set) var authorizationStatus: EKAuthorizationStatus = .notDetermined
-    private(set) var isAuthorized = false
+    enum CalendarError: LocalizedError {
+        case noAccess, noDeadline, noCalendar
 
-    init() {
-        authorizationStatus = EKEventStore.authorizationStatus(for: .event)
-        isAuthorized = authorizationStatus == .fullAccess || authorizationStatus == .authorized
+        var errorDescription: String? {
+            switch self {
+            case .noAccess: "Seddly has no access to your calendar. Allow it in Settings, Privacy & Security, Calendars."
+            case .noDeadline: "This commitment has no deadline. Add one first."
+            case .noCalendar: "There is no calendar to add events to. Create one in the Calendar app first."
+            }
+        }
     }
+
+    @ObservationIgnored private let eventStore = EKEventStore()
+    private(set) var isAuthorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
 
     func requestAccess() async -> Bool {
         do {
-            let granted = try await eventStore.requestFullAccessToEvents()
-            authorizationStatus = EKEventStore.authorizationStatus(for: .event)
-            isAuthorized = granted
-            return granted
+            isAuthorized = try await eventStore.requestFullAccessToEvents()
         } catch {
-            return false
+            AppLogger.general.error("Calendar access: \(error.localizedDescription, privacy: .public)")
+            isAuthorized = false
         }
+        return isAuthorized
     }
 
-    /// Creates a calendar event for a commitment deadline and returns the event identifier.
-    func createEvent(for commitment: LocalCommitment) -> String? {
-        guard isAuthorized, let deadline = commitment.deadline else { return nil }
+    /// Adds an all-day event on the deadline and returns its identifier.
+    func createEvent(for commitment: LocalCommitment) throws -> String {
+        guard isAuthorized else { throw CalendarError.noAccess }
+        guard commitment.deadline != nil else { throw CalendarError.noDeadline }
+        guard let calendar = eventStore.defaultCalendarForNewEvents else { throw CalendarError.noCalendar }
 
         let event = EKEvent(eventStore: eventStore)
+        event.calendar = calendar
+        // The morning before, at 9:00.
+        event.addAlarm(EKAlarm(relativeOffset: -15 * 3_600))
+        fill(event, from: commitment)
+        try eventStore.save(event, span: .thisEvent)
+        return event.eventIdentifier
+    }
+
+    /// Does nothing if the user already removed the event.
+    func removeEvent(identifier: String) throws {
+        guard isAuthorized, let event = eventStore.event(withIdentifier: identifier) else { return }
+        try eventStore.remove(event, span: .thisEvent)
+    }
+
+    func updateEvent(identifier: String, commitment: LocalCommitment) throws {
+        guard isAuthorized, let event = eventStore.event(withIdentifier: identifier) else { return }
+        fill(event, from: commitment)
+        try eventStore.save(event, span: .thisEvent)
+    }
+
+    private func fill(_ event: EKEvent, from commitment: LocalCommitment) {
         event.title = "\(commitment.entityName): \(commitment.summary)"
-        event.startDate = deadline
-        event.endDate = deadline.addingTimeInterval(3600) // 1 hour
-        event.notes = buildEventNotes(for: commitment)
-        event.calendar = eventStore.defaultCalendarForNewEvents
-
-        // Add an alert 24 hours before
-        event.addAlarm(EKAlarm(relativeOffset: -86400))
-
-        do {
-            try eventStore.save(event, span: .thisEvent)
-            return event.eventIdentifier
-        } catch {
-            return nil
-        }
-    }
-
-    /// Removes a calendar event by identifier.
-    func removeEvent(identifier: String) {
-        guard isAuthorized,
-              let event = eventStore.event(withIdentifier: identifier) else { return }
-        try? eventStore.remove(event, span: .thisEvent)
-    }
-
-    /// Checks if a calendar event has been completed/deleted and returns true if so.
-    func isEventCompleted(identifier: String) -> Bool {
-        guard isAuthorized else { return false }
-        return eventStore.event(withIdentifier: identifier) == nil
-    }
-
-    /// Syncs commitment status changes to the calendar event.
-    func updateEvent(identifier: String, commitment: LocalCommitment) {
-        guard isAuthorized,
-              let event = eventStore.event(withIdentifier: identifier) else { return }
-
-        event.title = "\(commitment.entityName): \(commitment.summary)"
+        event.isAllDay = true
         if let deadline = commitment.deadline {
             event.startDate = deadline
-            event.endDate = deadline.addingTimeInterval(3600)
+            event.endDate = deadline
         }
-        event.notes = buildEventNotes(for: commitment)
-
-        try? eventStore.save(event, span: .thisEvent)
-    }
-
-    private func buildEventNotes(for commitment: LocalCommitment) -> String {
-        var notes = "Tracked by Seddly\n"
-        notes += "Status: \(commitment.status.label)\n"
-        if let amount = commitment.dollarAmount {
-            notes += "Amount: $\(amount)\n"
-        }
-        if let userNotes = commitment.notes, !userNotes.isEmpty {
-            notes += "\n\(userNotes)"
-        }
-        return notes
+        var notes = "Tracked by Seddly\nStatus: \(commitment.status.label)"
+        if let amount = commitment.dollarAmount { notes += "\nAmount: \(amount.asDollars)" }
+        if let text = commitment.notes, !text.isEmpty { notes += "\n\n\(text)" }
+        event.notes = notes
+        event.url = DeepLink.url(forCommitment: commitment.id)
     }
 }

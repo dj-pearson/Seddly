@@ -1,15 +1,13 @@
 import SwiftUI
-import SwiftData
-import Photos
 
 struct AICoachView: View {
-    @Environment(\.modelContext) private var modelContext
     var onComplete: () -> Void
 
     @State private var currentStep = 0
-    @State private var screenshots: [PHAsset] = []
+    @State private var total = 0
     @State private var processedResults: [CoachResult] = []
     @State private var isProcessing = false
+    @State private var isTextRead = false
     @State private var currentImage: UIImage?
     @ScaledMetric(relativeTo: .title) private var largeIconSize: CGFloat = 60
     @ScaledMetric(relativeTo: .title) private var mediumIconSize: CGFloat = 50
@@ -56,9 +54,9 @@ struct AICoachView: View {
 
             Image(systemName: "sparkles")
                 .font(.system(size: largeIconSize))
-                .foregroundStyle(.accent)
+                .foregroundStyle(SeddlyColors.accentText)
 
-            Text("Let's See Seddly in Action")
+            Text("See How Seddly Works")
                 .font(.title2.bold())
 
             Text("We'll grab a few of your recent screenshots and show you exactly how Seddly analyzes them — step by step.")
@@ -106,13 +104,13 @@ struct AICoachView: View {
                 VStack(spacing: 12) {
                     ProgressView()
                         .scaleEffect(1.3)
-                    Text("Analyzing screenshot \(processedResults.count + 1) of \(min(screenshots.count, 3))...")
+                    Text("Analyzing screenshot \(processedResults.count + 1) of \(total)...")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        CoachStatusRow(icon: "text.viewfinder", label: "Reading text (OCR)", done: true)
-                        CoachStatusRow(icon: "tag", label: "Classifying screenshot type", done: processedResults.count > 0 || currentImage != nil)
+                        CoachStatusRow(icon: "text.viewfinder", label: "Reading text", done: isTextRead)
+                        CoachStatusRow(icon: "tag", label: "Classifying screenshot type", done: isTextRead)
                         CoachStatusRow(icon: "magnifyingglass", label: "Scanning for commitments", done: false)
                     }
                     .padding()
@@ -154,7 +152,7 @@ struct AICoachView: View {
                 CoachResultCard(result: result)
             }
 
-            Text("This is exactly what happens every time you take a screenshot — Seddly handles it automatically.")
+            Text("This was a demonstration on your device. Nothing was saved or sent. Next, choose which screenshots to scan.")
                 .font(.caption)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.tertiary)
@@ -176,28 +174,28 @@ struct AICoachView: View {
 
             Image(systemName: "hand.thumbsup.fill")
                 .font(.system(size: largeIconSize))
-                .foregroundStyle(.accent)
+                .foregroundStyle(SeddlyColors.accentText)
 
             Text("You're All Set")
                 .font(.title2.bold())
 
-            Text("Seddly will now watch for commitments in your screenshots. You can always add commitments manually, edit anything Seddly detects, or adjust settings anytime.")
+            Text("Next you can scan older screenshots. You can always add commitments yourself, edit anything Seddly finds, and change the settings.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    Image(systemName: "plus.circle.fill").foregroundStyle(.accent)
+                    Image(systemName: "plus.circle.fill").foregroundStyle(SeddlyColors.accentText)
                     Text("Tap + to add commitments manually")
                         .font(.subheadline)
                 }
                 HStack(spacing: 12) {
-                    Image(systemName: "hand.draw.fill").foregroundStyle(.accent)
+                    Image(systemName: "hand.draw.fill").foregroundStyle(SeddlyColors.accentText)
                     Text("Swipe right to mark fulfilled, left to dismiss")
                         .font(.subheadline)
                 }
                 HStack(spacing: 12) {
-                    Image(systemName: "square.and.arrow.up.fill").foregroundStyle(.accent)
+                    Image(systemName: "square.and.arrow.up.fill").foregroundStyle(SeddlyColors.accentText)
                     Text("Share screenshots directly to Seddly from any app")
                         .font(.subheadline)
                 }
@@ -209,7 +207,7 @@ struct AICoachView: View {
             Button {
                 onComplete()
             } label: {
-                Text("Open Ledger")
+                Text("Continue")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -224,78 +222,48 @@ struct AICoachView: View {
         isProcessing = true
 
         Task {
-            let service = ScreenshotService()
             let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: .now)
-            screenshots = await service.fetchNewScreenshots(since: cutoff)
-
-            let ocrService = OCRService()
-            let classifierService = ClassifierService()
-            let limit = min(screenshots.count, 3)
-
-            for i in 0..<limit {
-                let asset = screenshots[i]
-                guard let image = await loadImage(from: asset) else { continue }
-
-                await MainActor.run { currentImage = image }
-
-                // Slight delay so user can see each step
+            let recent = await PhotoLibraryService.screenshots(since: cutoff).suffix(3).reversed()
+            total = recent.count
+            for item in recent {
+                // Screenshots that are only in iCloud are skipped here.
+                guard let image = try? await PhotoLibraryService.image(for: item.id, allowsDownload: false) else {
+                    total -= 1
+                    continue
+                }
+                currentImage = image
+                isTextRead = false
+                let text = (try? await TextRecognizer.text(in: image)) ?? ""
+                isTextRead = true
+                // Long enough to follow what is happening.
                 try? await Task.sleep(for: .milliseconds(800))
-
-                let ocrText = (try? await ocrService.recognizeText(in: image)) ?? ""
-                let category = await classifierService.classify(image, ocrText: ocrText)
-                let ruleScore = RuleFilterService.score(text: ocrText)
-
-                let commitmentFound = category.shouldProcess && ruleScore >= AppConstants.defaultConfidenceThreshold
-
-                let explanation: String
-                if ocrText.isEmpty {
-                    explanation = "No readable text found in this screenshot."
-                } else if !category.shouldProcess {
-                    explanation = "This looks like a \(category.rawValue) screenshot — not the type that typically contains commitments. Skipped."
-                } else if ruleScore < AppConstants.defaultConfidenceThreshold {
-                    explanation = "Text was found but the commitment language score (\(ruleScore)/100) is below the threshold (\(AppConstants.defaultConfidenceThreshold)). No strong promises, deadlines, or amounts detected."
-                } else {
-                    explanation = "Commitment language detected! Score: \(ruleScore)/100. This screenshot contains promise indicators and would be queued for AI extraction."
-                }
-
-                let result = CoachResult(
-                    image: image,
-                    ocrText: String(ocrText.prefix(200)),
-                    ruleScore: ruleScore,
-                    classification: category.rawValue,
-                    commitmentFound: commitmentFound,
-                    explanation: explanation
-                )
-
-                await MainActor.run {
-                    processedResults.append(result)
-                }
-
-                try? await Task.sleep(for: .milliseconds(500))
+                processedResults.append(Self.result(image: image, text: text, capturedAt: item.createdAt))
             }
-
-            await MainActor.run {
-                isProcessing = false
-                currentStep = 2
-            }
+            isProcessing = false
+            currentStep = 2
         }
     }
 
-    private func loadImage(from asset: PHAsset) async -> UIImage? {
-        await withCheckedContinuation { continuation in
-            let options = PHImageRequestOptions()
-            options.deliveryMode = .highQualityFormat
-            options.isSynchronous = false
-
-            PHImageManager.default().requestImage(
-                for: asset,
-                targetSize: CGSize(width: 600, height: 600),
-                contentMode: .aspectFit,
-                options: options
-            ) { image, _ in
-                continuation.resume(returning: image)
-            }
+    /// The same rules as the real scan.
+    private static func result(image: UIImage, text: String, capturedAt: Date) -> CoachResult {
+        let category = ClassifierService.classify(text: text)
+        let score = RuleFilterService.score(text: text)
+        let found = category.shouldProcess ? OnDeviceParser.parse(text, capturedAt: capturedAt) : nil
+        let explanation = if text.isEmpty {
+            "No readable text found in this screenshot."
+        } else if let found {
+            "\(found.explanation) “\(found.summary)”"
+        } else {
+            "There is text, but nothing in it reads like a promise."
         }
+        return CoachResult(
+            image: image,
+            ocrText: String(text.prefix(200)),
+            ruleScore: score,
+            classification: category.rawValue.replacingOccurrences(of: "_", with: " "),
+            commitmentFound: found != nil,
+            explanation: explanation
+        )
     }
 }
 
@@ -312,7 +280,7 @@ private struct CoachBullet: View {
                 .font(.caption.bold())
                 .foregroundStyle(.white)
                 .frame(width: bulletSize, height: bulletSize)
-                .background(.accent)
+                .background(Color.accentColor)
                 .clipShape(Circle())
             Text(text)
                 .font(.subheadline)

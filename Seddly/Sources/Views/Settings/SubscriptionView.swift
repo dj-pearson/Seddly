@@ -1,24 +1,16 @@
-import SwiftUI
 import StoreKit
+import SwiftUI
 
-// MARK: - Premium Paywall (US-140)
-//
-// Redesigned subscription screen that feels like an aspirational showroom:
-// hero gradient header, horizontally scrolling feature showcase cards with
-// shimmer, annual toggle with savings pill, social proof, and prominent CTAs.
-
+/// The paywall. Prices, trials and savings come from the App Store.
 struct SubscriptionView: View {
     @Environment(SubscriptionService.self) private var subscriptionService
-    @State private var billingPeriod: BillingPeriod = .yearly
-    @State private var selectedTier: Tier = .pro
-    @State private var isPurchasing: Bool = false
+    @State private var billingPeriod: SubscriptionPlan.Period = .yearly
+    @State private var selectedTier: SubscriptionTier = .pro
+    @State private var isWorking = false
+    @State private var showsManageSubscriptions = false
+    @State private var result: String?
 
-    enum BillingPeriod: String, CaseIterable {
-        case monthly = "Monthly"
-        case yearly = "Yearly"
-    }
-
-    enum Tier { case pro, proPlus }
+    private var selectedPlan: SubscriptionPlan? { subscriptionService.plan(selectedTier, billingPeriod) }
 
     var body: some View {
         ScrollView {
@@ -28,17 +20,28 @@ struct SubscriptionView: View {
                 featureShowcase
                     .padding(.top, -SeddlySpacing.xxl)
 
-                billingToggle
-                    .padding(.horizontal)
+                switch subscriptionService.planLoad {
+                case .notLoaded, .loading:
+                    ProgressView("Loading prices…")
+                        .padding(SeddlySpacing.xxl)
+                case .failed(let message):
+                    VStack(spacing: SeddlySpacing.lg) {
+                        Text(message)
+                            .multilineTextAlignment(.center)
+                        Button("Try Again") { Task { await subscriptionService.loadPlans() } }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding()
+                case .loaded:
+                    billingToggle
+                        .padding(.horizontal)
 
-                tierCards
-                    .padding(.horizontal)
+                    tierCards
+                        .padding(.horizontal)
 
-                socialProof
-                    .padding(.horizontal)
-
-                ctaButton
-                    .padding(.horizontal)
+                    purchaseSection
+                        .padding(.horizontal)
+                }
 
                 footerLinks
                     .padding(.bottom, SeddlySpacing.xxl)
@@ -48,6 +51,16 @@ struct SubscriptionView: View {
         .ignoresSafeArea(edges: .top)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if subscriptionService.currentTier > .free { selectedTier = subscriptionService.currentTier }
+            if subscriptionService.planLoad != .loaded { await subscriptionService.loadPlans() }
+        }
+        .manageSubscriptionsSheet(isPresented: $showsManageSubscriptions)
+        .alert("Subscription", isPresented: Binding(read: { result != nil }, write: { if !$0 { result = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(result ?? "")
+        }
     }
 
     // MARK: - Hero Header
@@ -70,7 +83,7 @@ struct SubscriptionView: View {
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
 
-                Text("AI extraction. Unlimited commitments. Cross-device sync.")
+                Text("AI extraction. Unlimited commitments. Sync with Pro+.")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.88))
                     .multilineTextAlignment(.center)
@@ -90,11 +103,11 @@ struct SubscriptionView: View {
     }
 
     private let features: [Showcase] = [
-        .init(icon: "sparkles", title: "AI Extraction", benefit: "Never miss a promise — Seddly reads your screenshots for you."),
-        .init(icon: "infinity", title: "Unlimited Ledger", benefit: "Track as many commitments as life throws at you."),
-        .init(icon: "icloud.and.arrow.up", title: "Cloud Sync", benefit: "Stay accountable from iPhone, iPad, and Mac."),
-        .init(icon: "bell.badge.fill", title: "Smart Reminders", benefit: "Get nudged at exactly the right moment."),
-        .init(icon: "doc.text.magnifyingglass", title: "Dispute Summaries", benefit: "AI-ready timelines when you need to escalate.")
+        .init(icon: "sparkles", title: "AI Extraction", benefit: "Finds who promised what, by when, in the text of your screenshots."),
+        .init(icon: "infinity", title: "Unlimited Ledger", benefit: "Track as many open commitments as you need."),
+        .init(icon: "icloud.and.arrow.up", title: "Cloud Sync", benefit: "Pro+: the same ledger on your iPhone and iPad."),
+        .init(icon: "photo.stack", title: "Automatic Scan", benefit: "New screenshots are checked when you open Seddly."),
+        .init(icon: "doc.text.magnifyingglass", title: "Dispute Summaries", benefit: "Pro+: a clear timeline for when you need to escalate.")
     ]
 
     private var featureShowcase: some View {
@@ -143,16 +156,16 @@ struct SubscriptionView: View {
 
     private var billingToggle: some View {
         HStack(spacing: 0) {
-            ForEach(BillingPeriod.allCases, id: \.self) { period in
+            ForEach(SubscriptionPlan.Period.allCases, id: \.self) { period in
                 Button {
                     HapticsService.select()
                     withAnimation(SeddlyMotion.snappy) { billingPeriod = period }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(period.rawValue)
+                        Text(period == .monthly ? "Monthly" : "Yearly")
                             .font(.subheadline.weight(.semibold))
-                        if period == .yearly {
-                            Text("Save 33%")
+                        if period == .yearly, let saving = subscriptionService.yearlySaving(for: selectedTier) {
+                            Text("Save \(saving)%")
                                 .font(.caption2.weight(.heavy))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -182,47 +195,35 @@ struct SubscriptionView: View {
 
     private var tierCards: some View {
         VStack(spacing: SeddlySpacing.lg) {
-            tierCard(
-                tier: .pro,
-                name: "Pro",
-                price: billingPeriod == .monthly ? "$4.99" : "$39.99",
-                period: billingPeriod == .monthly ? "/mo" : "/yr",
-                tagline: "For serious accountability",
-                highlights: [
-                    "Auto-scan Screenshots album",
-                    "Unlimited commitments",
-                    "AI extraction",
-                    "Full notification suite"
-                ]
-            )
-
-            tierCard(
-                tier: .proPlus,
-                name: "Pro+",
-                price: billingPeriod == .monthly ? "$9.99" : "$79.99",
-                period: billingPeriod == .monthly ? "/mo" : "/yr",
-                tagline: "Everything in Pro, plus sync & disputes",
-                highlights: [
-                    "Cross-device sync",
-                    "AI dispute summaries",
-                    "Unlimited history",
-                    "Priority processing"
-                ]
-            )
+            if let plan = subscriptionService.plan(.pro, billingPeriod) {
+                tierCard(
+                    plan: plan,
+                    tagline: "Seddly reads your screenshots for you",
+                    highlights: [
+                        "New screenshots checked automatically",
+                        "Unlimited open commitments",
+                        "AI extraction",
+                    ]
+                )
+            }
+            if let plan = subscriptionService.plan(.proPlus, billingPeriod) {
+                tierCard(
+                    plan: plan,
+                    tagline: "Everything in Pro, plus sync and disputes",
+                    highlights: [
+                        "Sync between your devices",
+                        "AI dispute summaries",
+                        "API access",
+                    ]
+                )
+            }
         }
     }
 
-    private func tierCard(
-        tier: Tier,
-        name: String,
-        price: String,
-        period: String,
-        tagline: String,
-        highlights: [String]
-    ) -> some View {
+    private func tierCard(plan: SubscriptionPlan, tagline: String, highlights: [String]) -> some View {
+        let tier = plan.tier
         let isSelected = selectedTier == tier
-        let isCurrent = (tier == .pro && subscriptionService.currentTier == .pro) ||
-                        (tier == .proPlus && subscriptionService.currentTier == .proPlus)
+        let isCurrent = subscriptionService.currentTier == tier
 
         return Button {
             HapticsService.tap()
@@ -230,7 +231,7 @@ struct SubscriptionView: View {
         } label: {
             VStack(alignment: .leading, spacing: SeddlySpacing.md) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(name)
+                    Text(tier.displayName)
                         .font(SeddlyDisplayFont.accent)
                     if tier == .proPlus {
                         Image(systemName: "crown.fill")
@@ -238,12 +239,14 @@ struct SubscriptionView: View {
                             .foregroundStyle(Color(red: 0.95, green: 0.78, blue: 0.25))
                     }
                     Spacer()
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(price)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(plan.priceWithPeriod)
                             .font(.title3.weight(.bold))
-                        Text(period)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if let monthly = plan.monthlyEquivalent {
+                            Text("\(monthly) / month")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -259,6 +262,12 @@ struct SubscriptionView: View {
                         Text(h)
                             .font(.caption)
                     }
+                }
+
+                if let trial = plan.freeTrial, !isCurrent {
+                    Text("\(trial) free")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SeddlyColors.accentText)
                 }
 
                 if isCurrent {
@@ -283,87 +292,81 @@ struct SubscriptionView: View {
             .scaleEffect(isSelected ? 1.0 : 0.98)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    // MARK: - Social Proof
+    // MARK: - Purchase
 
-    private var socialProof: some View {
-        VStack(spacing: SeddlySpacing.sm) {
-            HStack(spacing: 2) {
-                ForEach(0..<5) { _ in
-                    Image(systemName: "star.fill")
-                        .font(.caption)
-                        .foregroundStyle(Color(red: 0.95, green: 0.78, blue: 0.25))
+    @ViewBuilder
+    private var purchaseSection: some View {
+        VStack(spacing: SeddlySpacing.md) {
+            Button {
+                guard let selectedPlan else { return }
+                Task { await purchase(selectedPlan) }
+            } label: {
+                HStack {
+                    if isWorking {
+                        ProgressView()
+                            .tint(.white)
+                    }
+                    Text(purchaseTitle)
                 }
-                Text("4.9 · 2,400+ reviews")
-                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.seddlyPrimary)
+            .disabled(isWorking || selectedPlan == nil)
+
+            if let selectedPlan {
+                Text(selectedPlan.renewalTerms)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-            }
-
-            Text("“Seddly caught a $1,200 refund I would have forgotten. Worth every penny.”")
-                .font(.caption.italic())
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-        }
-        .padding(SeddlySpacing.lg)
-        .frame(maxWidth: .infinity)
-        .background(SeddlyAdaptiveColors.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: SeddlyRadius.large, style: .continuous))
-    }
-
-    // MARK: - CTA
-
-    private var ctaButton: some View {
-        Button {
-            Task { await purchaseSelected() }
-        } label: {
-            HStack {
-                if isPurchasing {
-                    ProgressView()
-                        .tint(.white)
-                }
-                Text(selectedTier == .pro ? "Start Pro" : "Start Pro+")
+                    .multilineTextAlignment(.center)
             }
         }
-        .buttonStyle(.seddlyPrimary)
-        .disabled(isPurchasing)
     }
 
-    private func purchaseSelected() async {
-        isPurchasing = true
-        defer { isPurchasing = false }
-        let productID: String
-        switch (selectedTier, billingPeriod) {
-        case (.pro, .monthly): productID = AppConstants.SubscriptionProductID.proMonthly
-        case (.pro, .yearly): productID = AppConstants.SubscriptionProductID.proYearly
-        case (.proPlus, .monthly): productID = AppConstants.SubscriptionProductID.proPlusMonthly
-        case (.proPlus, .yearly): productID = AppConstants.SubscriptionProductID.proPlusYearly
+    private var purchaseTitle: String {
+        if selectedPlan?.freeTrial != nil { return "Start Free Trial" }
+        return "Subscribe to \(selectedTier.displayName)"
+    }
+
+    private func purchase(_ plan: SubscriptionPlan) async {
+        isWorking = true
+        defer { isWorking = false }
+        let outcome = await subscriptionService.purchase(plan)
+        switch outcome {
+        case .purchased: HapticsService.celebrate()
+        case .failed: HapticsService.error()
+        case .pending, .cancelled: break
         }
-        do {
-            _ = try await subscriptionService.purchase(productID)
-            HapticsService.celebrate()
-        } catch {
-            HapticsService.error()
-        }
+        result = outcome.message
+    }
+
+    private func restore() async {
+        isWorking = true
+        defer { isWorking = false }
+        result = await subscriptionService.restore().message
     }
 
     // MARK: - Footer
 
     private var footerLinks: some View {
         VStack(spacing: SeddlySpacing.md) {
-            Button("Restore Purchases") {
-                Task { await subscriptionService.refreshSubscriptionStatus() }
+            Button("Restore Purchases") { Task { await restore() } }
+                .disabled(isWorking)
+
+            if subscriptionService.currentTier > .free {
+                Button("Manage Subscription") { showsManageSubscriptions = true }
             }
-            .font(.caption)
 
             HStack(spacing: SeddlySpacing.xl) {
-                Link("Terms", destination: URL(string: "https://seddly.com/terms")!)
-                Link("Privacy", destination: URL(string: "https://seddly.com/privacy")!)
+                Link("Terms", destination: AppConfiguration.termsURL)
+                Link("Privacy", destination: AppConfiguration.privacyURL)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
+        .font(.footnote)
     }
+}
+
+#Preview {
+    NavigationStack { SubscriptionView() }.previewServices()
 }

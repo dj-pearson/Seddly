@@ -1,15 +1,17 @@
-import SwiftUI
 import SwiftData
-import PhotosUI
+import SwiftUI
 
 struct CommitmentDetailView: View {
     @Bindable var commitment: LocalCommitment
+    @Environment(AppServices.self) private var services
     @Environment(SubscriptionService.self) private var subscriptionService
     @Environment(CalendarService.self) private var calendarService
     @Query(sort: \CustomWorkflow.createdAt) private var workflows: [CustomWorkflow]
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var isEditing = false
+    @State private var hasUnsavedNotes = false
+    @FocusState private var isEditingNotes: Bool
     @State private var showingCustomReminder = false
     @State private var showDeleteConfirmation = false
     @State private var showDismissConfirmation = false
@@ -17,22 +19,21 @@ struct CommitmentDetailView: View {
     @State private var screenshotImage: UIImage?
     @State private var isLoadingScreenshot = false
     @State private var screenshotLoadFailed = false
-    @State private var showDeleteError = false
+    /// What went wrong and what to do; shown in an alert.
+    @State private var problem: String?
     @State private var showReminderToast = false
     @State private var reminderToastMessage = ""
     @State private var showNotificationPermissionAlert = false
-    // US-149
     @State private var showingSnoozePicker = false
     @State private var snoozeCustomDate = Calendar.current.date(byAdding: .day, value: 3, to: .now) ?? .now
 
     var body: some View {
         List {
-            // US-149 + US-153: Snooze banner extracted to CommitmentDetailSections.
+            // Snooze banner extracted to CommitmentDetailSections.
             if commitment.isSnoozed, let until = commitment.snoozedUntil {
                 Section {
                     CommitmentSnoozeBanner(until: until) {
-                        commitment.snoozedUntil = nil
-                        commitment.updatedAt = .now
+                        services.store.snooze(commitment, until: nil)
                     }
                 }
                 .listRowBackground(Color.orange.opacity(0.08))
@@ -116,8 +117,8 @@ struct CommitmentDetailView: View {
                     DatePicker(
                         "Deadline",
                         selection: Binding(
-                            get: { commitment.deadline ?? .now },
-                            set: { commitment.deadline = $0 }
+                            read: { commitment.deadline ?? .now },
+                            write: { commitment.deadline = $0 }
                         ),
                         displayedComponents: .date
                     )
@@ -160,25 +161,10 @@ struct CommitmentDetailView: View {
                 }
 
                 Picker("Status", selection: Binding(
-                    get: { commitment.status },
-                    set: { newStatus in
+                    read: { commitment.status },
+                    write: { newStatus in
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        commitment.status = newStatus
-                        commitment.updatedAt = .now
-                        // Sync status to calendar event
-                        if let eventID = commitment.calendarEventID {
-                            if newStatus == .fulfilled || newStatus == .dismissed {
-                                calendarService.removeEvent(identifier: eventID)
-                                commitment.calendarEventID = nil
-                            } else {
-                                calendarService.updateEvent(identifier: eventID, commitment: commitment)
-                            }
-                        }
-                        WatchSyncService.shared.sendCommitmentUpdate(
-                            id: commitment.id, action: "updated",
-                            entityName: commitment.entityName, summary: commitment.summary,
-                            statusRaw: commitment.statusRaw
-                        )
+                        setStatus(newStatus)
                     }
                 )) {
                     ForEach(CommitmentStatus.allCases) { status in
@@ -187,11 +173,8 @@ struct CommitmentDetailView: View {
                 }
 
                 Picker("Category", selection: Binding(
-                    get: { commitment.category },
-                    set: {
-                        commitment.category = $0
-                        commitment.updatedAt = .now
-                    }
+                    read: { commitment.category },
+                    write: { category in services.store.update(commitment) { $0.category = category } }
                 )) {
                     ForEach(CommitmentCategory.allCases) { category in
                         Label(category.label, systemImage: category.icon).tag(category)
@@ -203,11 +186,12 @@ struct CommitmentDetailView: View {
                 Section("Custom Workflow") {
                     let activeWorkflow = workflows.first { $0.id == commitment.workflowID }
                     Picker("Workflow", selection: Binding(
-                        get: { commitment.workflowID },
-                        set: { newID in
-                            commitment.workflowID = newID
-                            commitment.customStatusLabel = nil
-                            commitment.updatedAt = .now
+                        read: { commitment.workflowID },
+                        write: { newID in
+                            services.store.update(commitment) {
+                                $0.workflowID = newID
+                                $0.customStatusLabel = nil
+                            }
                         }
                     )) {
                         Text("None").tag(UUID?.none)
@@ -218,11 +202,8 @@ struct CommitmentDetailView: View {
 
                     if let workflow = activeWorkflow {
                         Picker("Step", selection: Binding(
-                            get: { commitment.customStatusLabel ?? workflow.steps.first ?? "" },
-                            set: {
-                                commitment.customStatusLabel = $0
-                                commitment.updatedAt = .now
-                            }
+                            read: { commitment.customStatusLabel ?? workflow.steps.first ?? "" },
+                            write: { step in services.store.update(commitment) { $0.customStatusLabel = step } }
                         )) {
                             ForEach(workflow.steps, id: \.self) { step in
                                 Text(step).tag(step)
@@ -253,10 +234,14 @@ struct CommitmentDetailView: View {
 
             Section("Notes") {
                 TextField("Add notes...", text: Binding(
-                    get: { commitment.notes ?? "" },
-                    set: { commitment.notes = $0.isEmpty ? nil : $0 }
+                    read: { commitment.notes ?? "" },
+                    write: { commitment.notes = $0.isEmpty ? nil : $0; hasUnsavedNotes = true }
                 ), axis: .vertical)
                 .lineLimit(3...6)
+                .focused($isEditingNotes)
+                .onChange(of: isEditingNotes) { _, isEditing in
+                    if !isEditing { saveNotes() }
+                }
             }
 
             // Related screenshots from same entity
@@ -333,9 +318,7 @@ struct CommitmentDetailView: View {
                 if commitment.deadline != nil {
                     if let eventID = commitment.calendarEventID {
                         Button {
-                            calendarService.removeEvent(identifier: eventID)
-                            commitment.calendarEventID = nil
-                            commitment.updatedAt = .now
+                            removeFromCalendar(eventID)
                         } label: {
                             Label("Remove from Calendar", systemImage: "calendar.badge.minus")
                         }
@@ -355,19 +338,18 @@ struct CommitmentDetailView: View {
                 }
                 .accessibilityHint("Opens a date picker to schedule a notification reminder")
 
-                // US-149: Snooze keeps the deadline intact but hides the row
+                // Snooze keeps the deadline intact but hides the row
                 // from the active ledger until the chosen date.
                 if commitment.isSnoozed {
                     Button {
-                        commitment.snoozedUntil = nil
-                        commitment.updatedAt = .now
+                        services.store.snooze(commitment, until: nil)
                     } label: {
                         Label("Unsnooze", systemImage: "bell.and.waves.left.and.right")
                     }
                     .accessibilityHint("Returns this commitment to the active ledger immediately.")
                 } else {
                     Menu {
-                        Button("1 day")  { snooze(days: 1) }
+                        Button("1 day") { snooze(days: 1) }
                         Button("3 days") { snooze(days: 3) }
                         Button("7 days") { snooze(days: 7) }
                         Button("Custom…") { showingSnoozePicker = true }
@@ -396,13 +378,7 @@ struct CommitmentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert("Dismiss Commitment?", isPresented: $showDismissConfirmation) {
             Button("Dismiss", role: .destructive) {
-                commitment.status = .dismissed
-                commitment.updatedAt = .now
-                WatchSyncService.shared.sendCommitmentUpdate(
-                    id: commitment.id, action: "updated",
-                    entityName: commitment.entityName, summary: commitment.summary,
-                    statusRaw: commitment.statusRaw
-                )
+                setStatus(.dismissed)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -416,7 +392,7 @@ struct CommitmentDetailView: View {
         } message: {
             Text("This will permanently delete this commitment and cannot be undone.")
         }
-        // US-149: Custom snooze date picker
+        // Custom snooze date picker
         .sheet(isPresented: $showingSnoozePicker) {
             NavigationStack {
                 Form {
@@ -440,8 +416,7 @@ struct CommitmentDetailView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Snooze") {
-                            commitment.snoozedUntil = snoozeCustomDate
-                            commitment.updatedAt = .now
+                            services.store.snooze(commitment, until: snoozeCustomDate)
                             showingSnoozePicker = false
                         }
                     }
@@ -453,16 +428,21 @@ struct CommitmentDetailView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button(isEditing ? "Done" : "Edit") {
                     isEditing.toggle()
-                    if !isEditing {
-                        commitment.updatedAt = .now
-                    }
+                    if !isEditing { commitEdits() }
                 }
             }
         }
-        .alert("Couldn't Delete Commitment", isPresented: $showDeleteError) {
-            Button("OK") {}
+        .alert("Something went wrong", isPresented: Binding(
+            read: { problem != nil }, write: { if !$0 { problem = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
         } message: {
-            Text("Something went wrong while deleting. Please try again.")
+            Text(problem ?? "")
+        }
+        .onDisappear {
+            // Leaving the screen keeps what was typed.
+            if isEditing { commitEdits() }
+            saveNotes()
         }
         .sheet(isPresented: $showingCustomReminder) {
             customReminderSheet
@@ -530,80 +510,106 @@ struct CommitmentDetailView: View {
         .presentationDetents([.medium])
     }
 
-    /// US-149: Snoozes the commitment by N days from now.
+    /// Snoozes the commitment by N days from now.
     private func snooze(days: Int) {
         let target = Calendar.current.date(byAdding: .day, value: days, to: .now) ?? .now
-        commitment.snoozedUntil = target
-        commitment.updatedAt = .now
+        services.store.snooze(commitment, until: target)
         HapticsService.tap()
     }
 
-    private func deleteCommitment() {
-        let commitmentID = commitment.id
-        let entityName = commitment.entityName
-        let summary = commitment.summary
-        // Remove calendar event if linked
-        if let eventID = commitment.calendarEventID {
-            calendarService.removeEvent(identifier: eventID)
+    private func setStatus(_ status: CommitmentStatus) {
+        services.store.setStatus(status, for: commitment)
+        guard let eventID = commitment.calendarEventID else { return }
+        if status == .fulfilled || status == .dismissed {
+            removeFromCalendar(eventID)
+        } else {
+            attempt("The calendar event wasn't updated") {
+                try calendarService.updateEvent(identifier: eventID, commitment: commitment)
+            }
         }
-        // Remove notifications
-        let notificationService = NotificationService()
-        notificationService.removeNotifications(for: commitmentID)
-        // Delete from SwiftData
-        modelContext.delete(commitment)
-        do {
-            try modelContext.save()
-            WatchSyncService.shared.sendCommitmentUpdate(
-                id: commitmentID, action: "deleted",
-                entityName: entityName, summary: summary,
-                statusRaw: "deleted"
-            )
-            dismiss()
-        } catch {
-            showDeleteError = true
+    }
+
+    private func commitEdits() {
+        services.store.commitEdits(to: commitment)
+        guard let eventID = commitment.calendarEventID else { return }
+        attempt("The calendar event wasn't updated") {
+            try calendarService.updateEvent(identifier: eventID, commitment: commitment)
+        }
+    }
+
+    private func saveNotes() {
+        guard hasUnsavedNotes, !commitment.isDeleted else { return }
+        hasUnsavedNotes = false
+        // The binding already changed the text; this records the edit.
+        services.store.update(commitment) { _ in }
+    }
+
+    private func deleteCommitment() {
+        let eventID = commitment.calendarEventID
+        isEditing = false
+        hasUnsavedNotes = false
+        // Close first: a deleted commitment must not be drawn again.
+        dismiss()
+        Task {
+            do {
+                try services.store.delete([commitment], in: modelContext)
+            } catch {
+                services.store.saveErrorMessage = "The commitment wasn't deleted: \(error.localizedDescription) Try again."
+                return
+            }
+            guard let eventID else { return }
+            do {
+                try calendarService.removeEvent(identifier: eventID)
+            } catch {
+                AppLogger.general.error("Calendar event left behind: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
     private func addToCalendar() {
         Task {
-            if !calendarService.isAuthorized {
-                let granted = await calendarService.requestAccess()
-                guard granted else { return }
-            }
-            if let eventID = calendarService.createEvent(for: commitment) {
+            if !calendarService.isAuthorized { _ = await calendarService.requestAccess() }
+            attempt("The event wasn't added") {
+                let eventID = try calendarService.createEvent(for: commitment)
+                // The event exists only on this device, so nothing is synced.
                 commitment.calendarEventID = eventID
-                commitment.updatedAt = .now
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                try modelContext.save()
+                HapticsService.success()
             }
+        }
+    }
+
+    private func removeFromCalendar(_ eventID: String) {
+        attempt("The event wasn't removed") {
+            try calendarService.removeEvent(identifier: eventID)
+            commitment.calendarEventID = nil
+            try modelContext.save()
+        }
+    }
+
+    private func attempt(_ problemTitle: String, _ action: () throws -> Void) {
+        do {
+            try action()
+        } catch {
+            problem = "\(problemTitle): \(error.localizedDescription)"
         }
     }
 
     private func scheduleCustomReminder() {
         Task {
-            let center = UNUserNotificationCenter.current()
-            let settings = await center.notificationSettings()
-
-            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+            guard await ReminderScheduler.requestPermissionIfNeeded() else {
                 showNotificationPermissionAlert = true
                 return
             }
-
-            let content = UNMutableNotificationContent()
-            content.title = "Reminder: \(commitment.entityName)"
-            content.body = commitment.summary
-            content.sound = .default
-
-            let components = Calendar.current.dateComponents(
-                [.year, .month, .day, .hour, .minute],
-                from: customReminderDate
-            )
-            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-            let request = UNNotificationRequest(
-                identifier: "custom-\(commitment.id.uuidString)",
-                content: content,
-                trigger: trigger
-            )
-            try? await center.add(request)
+            do {
+                try await ReminderScheduler.scheduleCustom(
+                    for: commitment.id, title: "Reminder: \(commitment.entityName)", body: commitment.summary,
+                    at: customReminderDate
+                )
+            } catch {
+                problem = "The reminder wasn't set: \(error.localizedDescription)"
+                return
+            }
 
             let formatted = customReminderDate.formatted(.dateTime.month(.wide).day().hour().minute())
             reminderToastMessage = "Reminder set for \(formatted)"
@@ -618,70 +624,33 @@ struct CommitmentDetailView: View {
     }
 
     private func loadScreenshot() async {
-        guard let assetID = commitment.screenshotAssetID,
-              !assetID.starts(with: "share-") else { return }
-
+        guard screenshotImage == nil, let assetID = commitment.screenshotAssetID,
+              !assetID.hasPrefix(AppConstants.sharedItemPrefix) else { return }
         isLoadingScreenshot = true
-
-        let results = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil)
-        guard let asset = results.firstObject else {
-            isLoadingScreenshot = false
-            screenshotLoadFailed = true
-            return
-        }
-
-        let options = PHImageRequestOptions()
-        options.deliveryMode = .highQualityFormat
-        options.isSynchronous = false
-
-        // 10-second timeout for screenshot loading
-        let image: UIImage? = await withTaskGroup(of: UIImage?.self) { group in
-            group.addTask {
-                await withCheckedContinuation { continuation in
-                    PHImageManager.default().requestImage(
-                        for: asset,
-                        targetSize: CGSize(width: 600, height: 600),
-                        contentMode: .aspectFit,
-                        options: options
-                    ) { image, _ in
-                        continuation.resume(returning: image)
-                    }
-                }
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(10))
-                return nil
-            }
-
-            // Return whichever finishes first
-            for await result in group {
-                group.cancelAll()
-                return result
-            }
-            return nil
-        }
-
-        isLoadingScreenshot = false
-        if let image {
-            screenshotImage = image
-        } else {
+        defer { isLoadingScreenshot = false }
+        do {
+            screenshotImage = try await PhotoLibraryService.image(for: assetID, allowsDownload: true)
+        } catch {
             screenshotLoadFailed = true
         }
     }
 
+    private static let relativeDates = [
+        "next monday", "next tuesday", "next wednesday", "next thursday", "next friday", "next saturday",
+        "next sunday", "next week", "this week",
+    ]
+
     private func containsDateInterpretation(_ reasoning: String) -> Bool {
-        let keywords = ["interpreted", "resolved", "next friday", "next week", "end of", "by tomorrow", "next monday", "next tuesday", "next wednesday", "next thursday", "next saturday", "next sunday", "this week", "this month"]
+        let keywords = ["interpreted", "resolved", "end of", "by tomorrow", "this month"] + Self.relativeDates
         let lower = reasoning.lowercased()
         return keywords.contains { lower.contains($0) }
     }
 
     private func extractDeadlineNote(from fullText: String) -> String {
-        let datePatterns = ["next friday", "next week", "next monday", "next tuesday", "next wednesday", "next thursday", "next saturday", "next sunday", "end of week", "end of month", "end of day", "by tomorrow", "this friday", "this week"]
+        let patterns = Self.relativeDates + ["end of week", "end of month", "end of day", "by tomorrow", "this friday"]
         let lower = fullText.lowercased()
-        for pattern in datePatterns {
-            if lower.contains(pattern) {
-                return "Interpreted from \"\(pattern)\" in original text"
-            }
+        if let pattern = patterns.first(where: lower.contains) {
+            return "Interpreted from \"\(pattern)\" in original text"
         }
         return "Deadline resolved from original text"
     }
@@ -696,7 +665,7 @@ struct CommitmentDetailView: View {
             text += "\nDeadline: \(deadline.formatted(date: .long, time: .omitted))"
         }
         if let amount = commitment.dollarAmount {
-            text += "\nAmount: $\(amount)"
+            text += "\nAmount: \(amount.asDollars)"
         }
         text += "\nStatus: \(commitment.status.label)"
         if let notes = commitment.notes, !notes.isEmpty {

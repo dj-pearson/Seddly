@@ -1,126 +1,103 @@
 import SwiftUI
-import SwiftData
 
+/// Adds a commitment from text the user pasted. Who, when and how much are
+/// filled in on the device; nothing is sent.
 struct ClipboardCommitmentView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    let text: String
-    let confidenceScore: Int
-    var onDismiss: () -> Void
+    @Environment(AppServices.self) private var services
 
-    @State private var entityName = ""
-    @State private var summary = ""
-    @State private var deadline: Date?
-    @State private var hasDeadline = false
-    @State private var showingError = false
+    private let text: String
+    private let found: ParsedCommitment?
+    @State private var entityName: String
+    @State private var summary: String
+    @State private var deadline: Date
+    @State private var hasDeadline: Bool
+    @State private var saveError: String?
     @State private var showingDiscardConfirmation = false
+
+    init(text: String) {
+        self.text = text
+        let parsed = OnDeviceParser.parse(text, capturedAt: .now)
+        found = parsed
+        _entityName = State(initialValue: parsed?.counterparty ?? "")
+        _summary = State(initialValue: parsed?.summary ?? String(text.prefix(200)))
+        _deadline = State(initialValue: parsed?.deadline ?? .now.addingTimeInterval(7 * 86_400))
+        _hasDeadline = State(initialValue: parsed?.deadline != nil)
+    }
+
+    private var isComplete: Bool {
+        ![entityName, summary].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Detected from Clipboard") {
+                Section("Pasted text") {
                     Text(text)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(6)
                 }
-
-                Section("Commitment Details") {
+                Section("Commitment details") {
                     TextField("Who made this promise?", text: $entityName)
-                    TextField("What did they promise?", text: $summary)
-                    Toggle("Has Deadline", isOn: $hasDeadline)
+                    TextField("What did they promise?", text: $summary, axis: .vertical)
+                    Toggle("Has a deadline", isOn: $hasDeadline)
                     if hasDeadline {
-                        DatePicker("Deadline", selection: Binding(
-                            get: { deadline ?? .now.addingTimeInterval(86400 * 7) },
-                            set: { deadline = $0 }
-                        ), displayedComponents: .date)
+                        DatePicker("Due by", selection: $deadline, displayedComponents: .date)
+                    }
+                    if let amount = found?.dollarAmount {
+                        LabeledContent("Amount", value: amount.asDollars)
                     }
                 }
             }
-            .navigationTitle("Add from Clipboard")
+            .navigationTitle("Add from Text")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Skip") {
-                        if hasUnsavedChanges {
-                            showingDiscardConfirmation = true
-                        } else {
-                            onDismiss()
-                            dismiss()
-                        }
-                    }
+                    Button("Cancel") { showingDiscardConfirmation = true }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        saveCommitment()
-                    }
-                    .disabled(entityName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                             summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Add", action: save)
+                        .disabled(!isComplete)
                 }
             }
-            .alert("Couldn't Save Commitment", isPresented: $showingError) {
-                Button("OK") {}
+            .alert("Couldn't save the commitment", isPresented: Binding(
+                read: { saveError != nil }, write: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
             } message: {
-                Text("Something went wrong while saving. Please try again.")
+                Text("\(saveError ?? "") Free up some storage and try again.")
             }
-            .confirmationDialog("Discard Changes?", isPresented: $showingDiscardConfirmation, titleVisibility: .visible) {
-                Button("Discard", role: .destructive) {
-                    onDismiss()
-                    dismiss()
-                }
+            .confirmationDialog("Discard this text?", isPresented: $showingDiscardConfirmation, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
-            } message: {
-                Text("You have unsaved changes. Are you sure you want to skip?")
             }
         }
     }
 
-    private var hasUnsavedChanges: Bool {
-        !entityName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-        !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-        hasDeadline
-    }
-
-    private func saveCommitment() {
-        let trimmedEntity = entityName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let entityNameValue = trimmedEntity
-        let entityDescriptor = FetchDescriptor<LocalEntity>(
-            predicate: #Predicate { $0.name == entityNameValue }
-        )
-        let entity: LocalEntity
-        if let existing = try? modelContext.fetch(entityDescriptor).first {
-            entity = existing
-        } else {
-            entity = LocalEntity(name: trimmedEntity)
-            modelContext.insert(entity)
-        }
-
-        let commitment = LocalCommitment(
-            entityName: trimmedEntity,
-            summary: trimmedSummary,
-            fullText: text,
-            deadline: hasDeadline ? deadline : nil,
-            status: .pending,
-            confidenceScore: confidenceScore,
-            source: .manual,
-            needsAIProcessing: false
-        )
-        commitment.entity = entity
-        modelContext.insert(commitment)
-
+    private func save() {
         do {
-            try modelContext.save()
-            WatchSyncService.shared.sendCommitmentUpdate(
-                id: commitment.id, action: "created",
-                entityName: commitment.entityName, summary: commitment.summary,
-                statusRaw: commitment.statusRaw
+            try services.store.add(
+                CommitmentDraft(
+                    entityName: entityName,
+                    summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
+                    fullText: text,
+                    deadline: hasDeadline ? deadline : nil,
+                    dollarAmount: found?.dollarAmount,
+                    source: .manual,
+                    type: found?.type,
+                    phone: found?.phone
+                ),
+                in: modelContext
             )
-            onDismiss()
             dismiss()
         } catch {
-            showingError = true
+            saveError = error.localizedDescription
         }
     }
+}
+
+#Preview {
+    ClipboardCommitmentView(text: "Mike: I'll fix the tap by Friday and refund you $45.").previewServices()
 }

@@ -1,13 +1,19 @@
 import SwiftUI
-import SwiftData
 
 struct BackfillView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(SubscriptionService.self) private var subscriptionService
+    @Environment(AppServices.self) private var services
     @State private var selectedRange: BackfillRange = .thirtyDays
-    @State private var isProcessing = false
-    @State private var progress = BackfillProgress()
-    @State private var isComplete = false
+    @State private var step: Step = .selection
+
+    private enum Step: Equatable {
+        case selection
+        /// Adding the screenshots to the queue.
+        case searching
+        case scanning
+        case complete(ScreenshotProcessingService.Progress)
+        case failed(String)
+    }
 
     var onComplete: () -> Void
 
@@ -27,23 +33,16 @@ struct BackfillView: View {
         }
     }
 
-    struct BackfillProgress {
-        var screenshotsFound = 0
-        var screenshotsProcessed = 0
-        var commitmentsDetected = 0
-        var conversationGroups = 0
-    }
-
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
 
-            if isComplete {
-                completeView
-            } else if isProcessing {
-                processingView
-            } else {
-                selectionView
+            switch step {
+            case .selection: selectionView
+            case .searching: ProgressView("Looking for screenshots…")
+            case .scanning: scanningView
+            case .complete(let progress): completeView(progress)
+            case .failed(let message): failedView(message)
             }
 
             Spacer()
@@ -55,7 +54,7 @@ struct BackfillView: View {
         VStack(spacing: 24) {
             Image(systemName: "clock.arrow.circlepath")
                 .font(.system(size: 60))
-                .foregroundStyle(.accent)
+                .foregroundStyle(SeddlyColors.accentText)
 
             Text("Scan Existing Screenshots")
                 .font(.title2)
@@ -75,7 +74,7 @@ struct BackfillView: View {
                             Spacer()
                             if selectedRange == range {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.accent)
+                                    .foregroundStyle(SeddlyColors.accentText)
                             }
                         }
                         .padding()
@@ -102,33 +101,25 @@ struct BackfillView: View {
         }
     }
 
-    private var processingView: some View {
-        VStack(spacing: 20) {
-            ProgressView()
-                .scaleEffect(1.5)
+    private var scanningView: some View {
+        let progress = services.processing.progress
+        return VStack(spacing: 20) {
+            ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
 
-            Text("Scanning...")
+            Text("Scanning \(progress.done) of \(progress.total)")
                 .font(.title3)
                 .fontWeight(.semibold)
 
-            VStack(spacing: 8) {
-                Text("\(progress.screenshotsFound) screenshots found")
-                    .foregroundStyle(.secondary)
-                if progress.conversationGroups > 0 {
-                    Text("\(progress.conversationGroups) conversation thread\(progress.conversationGroups == 1 ? "" : "s") detected")
-                        .foregroundStyle(.secondary)
-                }
-                Text("\(progress.screenshotsProcessed) processed")
-                    .foregroundStyle(.secondary)
-                Text("\(progress.commitmentsDetected) potential commitments detected")
-                    .fontWeight(.medium)
-                    .foregroundStyle(.accent)
-            }
-            .font(.subheadline)
+            Text("\(progress.commitmentsFound) possible commitment\(progress.commitmentsFound == 1 ? "" : "s") found")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Button("Continue Later") { onComplete() }
+                .foregroundStyle(.secondary)
         }
     }
 
-    private var completeView: some View {
+    private func completeView(_ progress: ScreenshotProcessingService.Progress) -> some View {
         VStack(spacing: 20) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 60))
@@ -139,22 +130,24 @@ struct BackfillView: View {
                 .fontWeight(.bold)
 
             VStack(spacing: 8) {
-                Text("\(progress.screenshotsProcessed) screenshots scanned")
+                Text("\(progress.done) screenshot\(progress.done == 1 ? "" : "s") scanned")
                     .foregroundStyle(.secondary)
 
-                if progress.commitmentsDetected > 0 {
-                    Text("\(progress.commitmentsDetected) commitments found!")
+                if progress.commitmentsFound > 0 {
+                    Text("\(progress.commitmentsFound) possible commitment\(progress.commitmentsFound == 1 ? "" : "s") found")
                         .fontWeight(.semibold)
-                        .foregroundStyle(.accent)
+                        .foregroundStyle(SeddlyColors.accentText)
                 } else {
-                    Text("No commitments detected yet.")
+                    Text("No commitments saved yet. Add one yourself, or share a screenshot of a promise to Seddly.")
                         .foregroundStyle(.secondary)
-                    Text("Take a screenshot of a promise, or add one manually.")
-                        .font(.caption)
+                }
+                if progress.failed > 0 {
+                    Text("\(progress.failed) couldn't be finished. Find them in the review queue.")
                         .foregroundStyle(.secondary)
                 }
             }
             .font(.subheadline)
+            .multilineTextAlignment(.center)
 
             Button {
                 onComplete()
@@ -167,36 +160,39 @@ struct BackfillView: View {
         }
     }
 
-    private func startBackfill() {
-        isProcessing = true
-
-        Task {
-            let screenshotService = ScreenshotService()
-            let assets = await screenshotService.fetchNewScreenshots(since: selectedRange.date)
-            progress.screenshotsFound = assets.count
-
-            // Smart grouping: cluster related screenshots from the same conversation
-            let smartBackfill = SmartBackfillService()
-            let groups = await smartBackfill.groupRelatedScreenshots(assets: assets)
-            progress.conversationGroups = groups.filter { $0.assets.count > 1 }.count
-
-            // Process using standard pipeline (groups' combined text gives better context)
-            let processingService = ScreenshotProcessingService()
-            let result = await processingService.processNewScreenshots(
-                since: selectedRange.date,
-                context: modelContext,
-                aiEndpoint: nil, // Backfill uses on-device only for speed
-                subscriptionTier: subscriptionService.currentTier
-            )
-
-            progress.screenshotsProcessed = result.screenshotsProcessed
-            progress.commitmentsDetected = result.commitmentsDetected
-            isComplete = true
-            isProcessing = false
-
-            if progress.commitmentsDetected > 0 {
-                (UserDefaults(suiteName: AppConstants.appGroupIdentifier) ?? .standard).set(true, forKey: "showBackfillReviewBanner")
-            }
+    private func failedView(_ message: String) -> some View {
+        VStack(spacing: 20) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 60))
+                .foregroundStyle(.orange)
+            Text(message)
+                .multilineTextAlignment(.center)
+            Button("Try Again") { step = .selection }
+                .buttonStyle(.borderedProminent)
+            Button("Skip") { onComplete() }
+                .foregroundStyle(.secondary)
         }
     }
+
+    private func startBackfill() {
+        step = .searching
+        Task {
+            do {
+                _ = try await services.processing.enqueueBackfill(since: selectedRange.date, in: modelContext)
+            } catch {
+                step = .failed("The scan couldn't start: \(error.localizedDescription)")
+                return
+            }
+            step = .scanning
+            let progress = await services.processQueue()
+            if progress.commitmentsFound > 0 {
+                AppGroupDefaults.store.set(true, forKey: "showBackfillReviewBanner")
+            }
+            step = .complete(progress)
+        }
+    }
+}
+
+#Preview {
+    BackfillView {}.previewServices()
 }

@@ -1,7 +1,7 @@
 import SwiftUI
-import Photos
 
 struct OnboardingView: View {
+    @Environment(AppServices.self) private var services
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
     @State private var viewModel = OnboardingViewModel()
     @State private var showBackfill = false
@@ -10,7 +10,7 @@ struct OnboardingView: View {
     var body: some View {
         if showAICoach {
             AICoachView {
-                if viewModel.photoAuthStatus == .authorized || viewModel.photoAuthStatus == .limited {
+                if viewModel.photoAccess.canRead {
                     showAICoach = false
                     showBackfill = true
                 } else {
@@ -38,7 +38,7 @@ struct OnboardingView: View {
 
                     Spacer()
 
-                    Text("Step \(viewModel.currentPage + 1) of 5")
+                    Text("Step \(viewModel.currentPage + 1) of \(viewModel.totalPages)")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
 
@@ -61,7 +61,7 @@ struct OnboardingView: View {
                             .frame(height: 4)
                         Capsule()
                             .fill(Color.accentColor)
-                            .frame(width: geo.size.width * CGFloat(viewModel.currentPage + 1) / 5.0, height: 4)
+                            .frame(width: geo.size.width * CGFloat(viewModel.currentPage + 1) / CGFloat(viewModel.totalPages), height: 4)
                             .animation(.easeInOut, value: viewModel.currentPage)
                     }
                 }
@@ -80,7 +80,7 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: - Cinematic Pages (US-142)
+    // MARK: - Cinematic Pages
 
     private var welcomePage: some View {
         CinematicPage(
@@ -108,8 +108,8 @@ struct OnboardingView: View {
             subtitle: "Three steps to accountability.",
             bullets: [
                 ("camera.viewfinder", "Screenshot", "Take a screenshot of any promise or agreement."),
-                ("text.viewfinder", "Extract", "AI detects who promised what — automatically."),
-                ("bell.badge.fill", "Remind", "Get nudged when deadlines approach or pass.")
+                ("text.viewfinder", "Extract", "Seddly finds who promised what in the text."),
+                ("bell.badge.fill", "Remind", "Get reminded before a deadline and when it has passed.")
             ],
             cta: nextButton
         )
@@ -131,7 +131,7 @@ struct OnboardingView: View {
             bullets: [
                 ("checkmark.circle.fill", "On-device", "All text extraction happens on your iPhone."),
                 ("xmark.circle.fill", "No uploads", "Screenshots are never sent to our servers."),
-                ("xmark.circle.fill", "No tracking", "We don't share data with anyone.")
+                ("checkmark.circle.fill", "Your choice", "With Pro, only text you approve is sent for AI analysis.")
             ],
             cta: nextButton
         )
@@ -142,7 +142,7 @@ struct OnboardingView: View {
             Spacer()
             Image(systemName: "photo.on.rectangle")
                 .font(.system(size: 60))
-                .foregroundStyle(.accent)
+                .foregroundStyle(SeddlyColors.accentText)
             Text("Screenshot Access")
                 .font(.title2)
                 .fontWeight(.bold)
@@ -178,7 +178,7 @@ struct OnboardingView: View {
             Spacer()
             Image(systemName: "bell.badge")
                 .font(.system(size: 60))
-                .foregroundStyle(.accent)
+                .foregroundStyle(SeddlyColors.accentText)
             Text("Stay on Top of Deadlines")
                 .font(.title2)
                 .fontWeight(.bold)
@@ -190,7 +190,7 @@ struct OnboardingView: View {
 
             Button {
                 Task {
-                    await viewModel.requestNotificationAccess()
+                    await services.prepareReminders()
                     finishOnboarding()
                 }
             } label: {
@@ -227,7 +227,7 @@ struct OnboardingView: View {
     }
 
     private func finishOnboarding() {
-        if viewModel.photoAuthStatus == .authorized || viewModel.photoAuthStatus == .limited {
+        if viewModel.photoAccess.canRead {
             showAICoach = true
         } else {
             hasCompletedOnboarding = true
@@ -235,43 +235,7 @@ struct OnboardingView: View {
     }
 }
 
-private struct StepRow: View {
-    let icon: String
-    let title: String
-    let description: String
-
-    var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: icon)
-                .font(.title)
-                .foregroundStyle(.accent)
-                .frame(width: 44)
-            VStack(alignment: .leading) {
-                Text(title).fontWeight(.semibold)
-                Text(description)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-private struct PrivacyRow: View {
-    let icon: String
-    let text: String
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(color)
-            Text(text)
-                .font(.subheadline)
-        }
-    }
-}
-
-// MARK: - Cinematic Page (US-142)
+// MARK: - Cinematic Page
 
 private struct CinematicPage<CTA: View>: View {
     let gradient: LinearGradient
@@ -369,5 +333,5 @@ private struct CinematicPage<CTA: View>: View {
 }
 
 #Preview {
-    OnboardingView()
+    OnboardingView().previewServices()
 }

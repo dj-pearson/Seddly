@@ -1,38 +1,14 @@
 import SwiftUI
-import Security
 
 struct APIAccessView: View {
     @Environment(SubscriptionService.self) private var subscriptionService
-    @State private var showingToken = false
+    @Environment(AccountService.self) private var account
     @State private var copiedEndpoint = false
     @State private var copiedToken = false
+    @State private var tokenProblem: String?
 
-    @AppStorage("isSignedIn", store: UserDefaults(suiteName: AppConstants.appGroupIdentifier)) private var isSignedIn = false
-
-    private var apiToken: String {
-        // Read JWT from Keychain if signed in
-        guard isSignedIn else { return "Sign in with Apple first" }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.pearsonmedia.Seddly.auth",
-            kSecAttrAccount as String: "accessToken",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data,
-              let token = String(data: data, encoding: .utf8) else {
-            return "Token unavailable — sign in again"
-        }
-        return "Bearer \(token)"
-    }
-
-    private var baseEndpoint: String {
-        guard let cfg = AppConfiguration.supabase else {
-            return "https://your-project.supabase.co/functions/v1/api-commitments"
-        }
-        return cfg.url.appendingPathComponent("functions/v1/api-commitments").absoluteString
+    private var baseEndpoint: String? {
+        AppConfiguration.backend?.functionsURL.appendingPathComponent("api-commitments").absoluteString
     }
 
     var body: some View {
@@ -49,7 +25,11 @@ struct APIAccessView: View {
                         SubscriptionView()
                     }
                 }
-            } else {
+            } else if !account.isSignedInForSync {
+                Section {
+                    Text("Sign in with Apple under Settings, Account and Sync, to use the API.")
+                }
+            } else if let baseEndpoint {
                 Section("Endpoint") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(baseEndpoint)
@@ -58,7 +38,8 @@ struct APIAccessView: View {
                         Button {
                             UIPasteboard.general.string = baseEndpoint
                             copiedEndpoint = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
                                 copiedEndpoint = false
                             }
                         } label: {
@@ -69,18 +50,19 @@ struct APIAccessView: View {
                 }
 
                 Section("Authentication") {
-                    Text("Include your Supabase JWT token in the Authorization header.")
+                    Text("Send this token in the Authorization header. It gives access to your whole ledger and stops working after about an hour, so keep it secret and copy a new one when needed.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
                     Button {
-                        UIPasteboard.general.string = apiToken
-                        copiedToken = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                            copiedToken = false
-                        }
+                        copyToken()
                     } label: {
                         Label(copiedToken ? "Copied!" : "Copy Auth Token", systemImage: copiedToken ? "checkmark" : "key")
+                    }
+                    if let tokenProblem {
+                        Text(tokenProblem)
+                            .font(.caption)
+                            .foregroundStyle(.red)
                     }
                 }
 
@@ -93,7 +75,7 @@ struct APIAccessView: View {
                 }
 
                 Section("Example — cURL") {
-                    Text(curlExample)
+                    Text(curlExample(baseEndpoint))
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
                         .padding(8)
@@ -101,21 +83,29 @@ struct APIAccessView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
 
-                Section("Integrations") {
-                    Label("Zapier — Use webhooks with the endpoint above", systemImage: "bolt.fill")
-                        .font(.caption)
-                    Label("Notion — POST new commitments from Notion databases", systemImage: "doc.fill")
-                        .font(.caption)
-                    Label("Airtable — Sync commitment status with Airtable scripts", systemImage: "tablecells")
-                        .font(.caption)
-                }
+            } else {
+                Text("Online features aren't set up in this build.")
             }
         }
         .navigationTitle("API Access")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var curlExample: String {
+    private func copyToken() {
+        tokenProblem = nil
+        Task {
+            do {
+                UIPasteboard.general.string = "Bearer \(try await account.apiToken())"
+                copiedToken = true
+                try? await Task.sleep(for: .seconds(2))
+                copiedToken = false
+            } catch {
+                tokenProblem = error.localizedDescription
+            }
+        }
+    }
+
+    private func curlExample(_ baseEndpoint: String) -> String {
         """
         curl -X GET \\
           '\(baseEndpoint)?status=pending&limit=10' \\

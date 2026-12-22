@@ -1,24 +1,21 @@
 import Foundation
 import Network
+import Observation
 
+@MainActor
 @Observable
 final class NetworkMonitorService {
     static let shared = NetworkMonitorService()
 
     private(set) var isConnected = true
-    private let monitor = NWPathMonitor()
-    private let queue = DispatchQueue(label: "com.pearsonmedia.Seddly.networkMonitor")
+    @ObservationIgnored private let monitor = NWPathMonitor()
 
     private init() {
-        monitor.pathUpdateHandler = { [weak self] path in
-            Task { @MainActor in
-                self?.isConnected = path.status == .satisfied
-            }
+        // `@Sendable`, because Network calls this on its own queue.
+        monitor.pathUpdateHandler = { @Sendable [weak self] path in
+            let isConnected = path.status == .satisfied
+            Task { @MainActor in self?.isConnected = isConnected }
         }
-        monitor.start(queue: queue)
-    }
-
-    deinit {
-        monitor.cancel()
+        monitor.start(queue: DispatchQueue(label: "com.pearsonmedia.Seddly.networkMonitor"))
     }
 }

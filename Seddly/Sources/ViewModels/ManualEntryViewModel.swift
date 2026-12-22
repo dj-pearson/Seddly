@@ -1,6 +1,8 @@
-import SwiftUI
+import Foundation
+import Observation
 import SwiftData
 
+@MainActor
 @Observable
 final class ManualEntryViewModel {
     var entityName = ""
@@ -10,6 +12,9 @@ final class ManualEntryViewModel {
     var dollarAmount = ""
     var notes = ""
     var category: CommitmentCategory = .uncategorized
+
+    /// Identifier of an attached screenshot in the photo library.
+    var screenshotAssetID: String?
 
     static let entityNameMaxLength = 100
     static let summaryMaxLength = 500
@@ -49,59 +54,31 @@ final class ManualEntryViewModel {
         entityNameError == nil && summaryError == nil && dollarAmountError == nil
     }
 
-    func createCommitment(in context: ModelContext) -> LocalCommitment {
-        let amount: Decimal? = if dollarAmount.isEmpty {
-            nil
-        } else {
-            Decimal(string: dollarAmount.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: ""))
-        }
+    /// The day shown in the picker until another one is chosen.
+    var shownDeadline: Date {
+        get { deadline ?? .now }
+        set { deadline = newValue }
+    }
 
-        let commitment = LocalCommitment(
-            entityName: entityName.trimmingCharacters(in: .whitespaces),
-            summary: summary.trimmingCharacters(in: .whitespaces),
-            fullText: summary.trimmingCharacters(in: .whitespaces),
-            deadline: hasDeadline ? deadline : nil,
-            dollarAmount: amount,
-            source: .manual,
-            notes: notes.isEmpty ? nil : notes
+    @discardableResult
+    func createCommitment(in context: ModelContext, store: CommitmentStore = .shared) throws -> LocalCommitment {
+        let cleaned = dollarAmount.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")
+        let promise = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let commitment = try store.add(
+            CommitmentDraft(
+                entityName: entityName,
+                summary: promise,
+                fullText: promise,
+                deadline: hasDeadline ? shownDeadline : nil,
+                dollarAmount: Decimal(string: cleaned),
+                source: .manual,
+                category: category,
+                screenshotAssetID: screenshotAssetID,
+                notes: notes.isEmpty ? nil : notes
+            ),
+            in: context
         )
-        commitment.category = category
-
-        // Find or create entity using case-insensitive match to prevent duplicates
-        let name = commitment.entityName
-        let descriptor = FetchDescriptor<LocalEntity>(predicate: #Predicate {
-            $0.name.localizedStandardContains(name) || $0.name == name
-        })
-        let existingEntities = (try? context.fetch(descriptor)) ?? []
-        // Prefer exact match, then case-insensitive match
-        if let exact = existingEntities.first(where: { $0.name == name }) {
-            commitment.entity = exact
-        } else if let similar = existingEntities.first {
-            commitment.entity = similar
-        } else {
-            let entity = LocalEntity(name: name)
-            context.insert(entity)
-            commitment.entity = entity
-        }
-
-        context.insert(commitment)
         ClassifierFeedbackService.recordManualAddition()
-
-        // Schedule notifications for commitments with deadlines
-        if commitment.deadline != nil {
-            let notificationService = NotificationService()
-            Task {
-                await notificationService.scheduleDeadlineApproaching(for: commitment)
-                await notificationService.scheduleDeadlinePassed(for: commitment)
-            }
-        }
-
-        WatchSyncService.shared.sendCommitmentUpdate(
-            id: commitment.id, action: "created",
-            entityName: commitment.entityName, summary: commitment.summary,
-            statusRaw: commitment.statusRaw
-        )
-
         return commitment
     }
 
@@ -113,5 +90,6 @@ final class ManualEntryViewModel {
         dollarAmount = ""
         notes = ""
         category = .uncategorized
+        screenshotAssetID = nil
     }
 }

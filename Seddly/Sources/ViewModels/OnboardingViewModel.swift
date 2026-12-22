@@ -1,36 +1,22 @@
-import SwiftUI
-import Photos
+import Observation
 
+@MainActor
 @Observable
 final class OnboardingViewModel {
     var currentPage = 0
-    var photoAuthStatus: PHAuthorizationStatus = .notDetermined
-    var isRequestingPermission = false
+    private(set) var photoAccess = PhotoLibraryService.access()
+    private(set) var isRequestingPermission = false
 
     let totalPages = 5
 
+    /// iOS lets the user choose between all photos and selected ones.
     func requestPhotoAccess() async {
         isRequestingPermission = true
-        // Request limited access first per PRD §5.1 — less intimidating to users
-        photoAuthStatus = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        photoAccess = await PhotoLibraryService.requestAccess()
         isRequestingPermission = false
-    }
-
-    /// Request limited access only — user selects specific photos/albums
-    func requestLimitedPhotoAccess() async {
-        isRequestingPermission = true
-        photoAuthStatus = await PHPhotoLibrary.requestAuthorization(for: .limited)
-        isRequestingPermission = false
-    }
-
-    func requestNotificationAccess() async {
-        let service = NotificationService()
-        _ = try? await service.requestAuthorization()
     }
 
     func advancePage() {
-        if currentPage < totalPages - 1 {
-            currentPage += 1
-        }
+        if currentPage < totalPages - 1 { currentPage += 1 }
     }
 }

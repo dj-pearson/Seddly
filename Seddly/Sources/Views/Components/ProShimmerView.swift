@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Pro Shimmer (US-141)
+// MARK: - Pro Shimmer
 //
 // A subtle animated shimmer used to signal premium/locked features. The
 // shimmer moves a soft gold highlight across a masked surface, making paid
@@ -79,7 +79,7 @@ struct ProBadge: View {
 struct ProLockWrapper<Content: View>: View {
     let isLocked: Bool
     let content: () -> Content
-    var onTap: (() -> Void)? = nil
+    var onTap: (() -> Void)?
 
     init(isLocked: Bool, onTap: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.isLocked = isLocked
