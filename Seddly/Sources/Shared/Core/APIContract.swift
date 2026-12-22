@@ -44,6 +44,46 @@ struct ExtractionResponse: Decodable, Equatable, Sendable {
     var commitments: [ExtractedCommitment]
 }
 
+/// `generate-dispute-summary` request, within the limits its validator enforces.
+struct DisputeSummaryRequest: Codable, Equatable, Sendable {
+    struct Item: Codable, Equatable, Sendable {
+        var summary: String
+        var screenshotDate: String
+        var deadline: String?
+        var dollarAmount: Decimal?
+        var status: String
+        var source: String
+
+        enum CodingKeys: String, CodingKey {
+            case summary, deadline, status, source
+            case screenshotDate = "screenshot_date"
+            case dollarAmount = "dollar_amount"
+        }
+
+        init(
+            summary: String, madeOn: Date, deadline: Date?, dollarAmount: Decimal?,
+            status: CommitmentStatus, source: CommitmentSource
+        ) {
+            self.summary = String(summary.prefix(500))
+            screenshotDate = WireDate.string(madeOn)
+            self.deadline = deadline.map(WireDate.string)
+            self.dollarAmount = dollarAmount
+            self.status = status.rawValue
+            self.source = source.wireValue
+        }
+    }
+
+    static let maxItems = 100
+
+    var entityName: String
+    var commitments: [Item]
+
+    enum CodingKeys: String, CodingKey {
+        case entityName = "entity_name"
+        case commitments
+    }
+}
+
 struct DisputeSummaryResponse: Codable, Equatable, Sendable {
     var summary: String
 }
