@@ -50,8 +50,9 @@ import { COMPANY, EMAIL } from '../../config';
         to Anthropic, return the result to your device and do not store the text on our server.
       </li>
       <li>
-        <strong>A record of AI requests.</strong> The date, the type of request, the length of the text and how many promises
-        were found, but not the text. You can see this, and we use it to apply usage limits.
+        <strong>A record of AI requests.</strong> The date, the type of request, the length of the text and, for a dispute
+        summary, how many promises were sent, but not the text. You can see this. Separately, we count requests to apply
+        usage limits.
       </li>
       <li>
         <strong>A device token,</strong> on iPhone only, so that the app can be woken to update.
@@ -135,7 +136,20 @@ import { COMPANY, EMAIL } from '../../config';
         <tr><th scope="row">Data on your device</th><td>Until you delete it or remove the app</td></tr>
         <tr><th scope="row">Account, plan and synced ledger</th><td>Until you delete your account</td></tr>
         <tr><th scope="row">Items you delete from a synced ledger</th><td>30 days, so that your other devices can remove them too</td></tr>
+        <tr>
+          <th scope="row">IDs of those deleted items</th>
+          <td>Until you delete your account, so that a device that was away longer does not bring them back. Only the ID and the date of deletion are kept</td>
+        </tr>
         <tr><th scope="row">Record of AI requests</th><td>Until you delete your account</td></tr>
+        <tr><th scope="row">Daily count of AI requests for a purchase</th><td>Up to 3 days</td></tr>
+        <tr>
+          <th scope="row">Unused random user ID left behind when your plan moves to another ID, such as when you sign in</th>
+          <td>30 days, or until you delete your account if that is sooner</td>
+        </tr>
+        <tr>
+          <th scope="row">Purchase record after you delete your account</th>
+          <td>Until the paid period ends. See below</td>
+        </tr>
         <tr><th scope="row">Technical logs with IP addresses</th><td>Our hosting provider’s normal log period, and never more than 90 days in our database</td></tr>
         <tr><th scope="row">Subscription notices from Apple and Google</th><td>90 days</td></tr>
         <tr>
@@ -146,8 +160,12 @@ import { COMPANY, EMAIL } from '../../config';
       </tbody>
     </table>
     <p>
-      Deleting your account removes your data from our live database straight away. Backups held by our hosting provider are
-      overwritten on its normal schedule.
+      Deleting your account removes your data from our live database straight away, except for one record of each purchase
+      that has not yet run out. It holds the product, status and dates of the purchase, and a one-way code (a hash) made
+      from its store identifier. It does not hold your user ID, name, email address or anything from your ledger. We keep it
+      to prevent fraud, such as using a refunded purchase again or resetting usage limits, and so that you can restore a
+      plan you still have. It is deleted within a day of the end of the paid period. Backups held by our hosting provider
+      are overwritten on its normal schedule.
     </p>
 
     <h2>8. Your rights</h2>
