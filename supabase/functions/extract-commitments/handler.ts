@@ -112,7 +112,11 @@ export const createHandler = (deps: Deps) =>
       return json(result);
     } catch (error) {
       if (error instanceof AiUnreachable) {
-        await rpc(supabase, "refund_rate_limit", { p_user_id: user.id, p_action: DAILY_ACTION });
+        await rpc(supabase, "refund_rate_limit", {
+          p_user_id: user.id,
+          p_action: DAILY_ACTION,
+          p_window_seconds: DAY_SECONDS,
+        });
       }
       throw error;
     }

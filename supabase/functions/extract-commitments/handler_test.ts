@@ -135,8 +135,29 @@ Deno.test("when the API is down the user gets a 502 and their quota back", async
   for (const outage of outages) {
     const { status, body, rpcs, logs } = await call(outage);
     assertEquals([status, body], [502, { error: "ai_unavailable" }]);
-    assertEquals(rpcs.at(-1), { p_user_id: USER_ID, p_action: "extract-commitments:day" });
+    assertEquals(rpcs.at(-1), {
+      p_user_id: USER_ID,
+      p_action: "extract-commitments:day",
+      p_window_seconds: 86400,
+    });
     assertEquals(logs.includes("quote of the text"), false);
+  }
+});
+
+Deno.test("a timeout or a request the API refused still counts towards the quota", async () => {
+  const spent = [
+    () => {
+      throw new DOMException("Signal timed out.", "TimeoutError");
+    },
+    () =>
+      new Response(
+        new ReadableStream({ start: (c) => c.error(new DOMException("Signal timed out.", "TimeoutError")) }),
+      ),
+    () => reply({ error: { type: "invalid_request_error" } }, 400),
+  ];
+  for (const ai of spent) {
+    const { status, body, rpcs } = await call(ai);
+    assertEquals([status, body, rpcs.length], [502, { error: "ai_unavailable" }, 3]);
   }
 });
 

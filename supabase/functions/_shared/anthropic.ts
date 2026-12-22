@@ -9,7 +9,11 @@ export interface ClaudeRequest {
   timeoutMs: number;
 }
 
-/** The API did not produce an answer at all, so the caller's quota can be returned. */
+/**
+ * The API never worked on the request, so the caller's quota can be returned.
+ * A timeout is not that: the tokens are spent, and refunding them would let
+ * anyone who can provoke slow answers run without a limit.
+ */
 export class AiUnreachable extends HttpError {
   constructor(reason: string) {
     super("ai_unavailable", reason);
@@ -47,15 +51,23 @@ export async function askClaude(deps: Deps, log: Log, request: ClaudeRequest): P
       }),
       signal: AbortSignal.timeout(request.timeoutMs),
     });
-    body = await response.json().catch(() => undefined);
+    body = await response.json().catch((error) => {
+      if (error instanceof SyntaxError) return undefined;
+      throw error;
+    });
   } catch (error) {
-    throw new AiUnreachable(`request failed: ${error instanceof Error ? error.name : "unknown"}`);
+    const reason = `request failed: ${error instanceof Error ? error.name : "unknown"}`;
+    // fetch reports a failed connection as a TypeError, and a timeout as a DOMException.
+    throw error instanceof TypeError ? new AiUnreachable(reason) : new HttpError("ai_unavailable", reason);
   }
 
   if (!response.ok) {
     // The message can quote the prompt, which is the user's text. Log the type only.
     const type = isObject(body) && isObject(body.error) ? body.error.type : undefined;
-    throw new AiUnreachable(`upstream ${response.status} ${type ?? ""} ${response.headers.get("request-id") ?? ""}`);
+    const reason = `upstream ${response.status} ${type ?? ""} ${response.headers.get("request-id") ?? ""}`;
+    throw response.status === 429 || response.status >= 500
+      ? new AiUnreachable(reason)
+      : new HttpError("ai_unavailable", reason);
   }
   if (!isObject(body)) throw new HttpError("ai_unavailable", "upstream body is not JSON");
   if (body.stop_reason !== "end_turn") throw new HttpError("ai_unavailable", `stop_reason ${body.stop_reason}`);
