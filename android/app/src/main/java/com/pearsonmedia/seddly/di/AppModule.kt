@@ -28,7 +28,6 @@ object AppModule {
             SeddlyDatabase::class.java,
             SeddlyDatabase.DATABASE_NAME
         )
-            .fallbackToDestructiveMigration(false)
             .build()
     }
 
