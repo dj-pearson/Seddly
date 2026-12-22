@@ -90,6 +90,9 @@ enum RetryPolicy {
     static func failure(urlErrorCode code: URLError.Code) -> ServiceFailure {
         switch code {
         case .cancelled: .cancelled
+        // Connected, but no answer in time. The server may have done the work,
+        // so this counts as an attempt and waits before the next one.
+        case .timedOut: .serviceUnavailable
         case .badServerResponse, .cannotParseResponse, .cannotDecodeContentData: .badResponse
         default: .offline
         }

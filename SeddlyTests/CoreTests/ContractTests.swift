@@ -132,8 +132,26 @@ struct RetryPolicyTests {
     @Test("Being offline is not being signed out")
     func offline() {
         #expect(RetryPolicy.failure(urlErrorCode: .notConnectedToInternet) == .offline)
-        #expect(RetryPolicy.failure(urlErrorCode: .timedOut) == .offline)
+        #expect(RetryPolicy.failure(urlErrorCode: .networkConnectionLost) == .offline)
         #expect(RetryPolicy.failure(urlErrorCode: .cancelled) == .cancelled)
+    }
+}
+
+@Suite("Timeouts")
+struct TimeoutTests {
+    @Test("A slow answer counts as an attempt and waits, so it can't repeat for ever")
+    func countsAsAttempt() throws {
+        let failure = RetryPolicy.failure(urlErrorCode: .timedOut)
+        #expect(failure == .serviceUnavailable)
+        let next = try #require(RetryPolicy.nextRun(afterRuns: 1, failure: failure, now: Clock.reference))
+        #expect(next > Clock.reference)
+        #expect(RetryPolicy.nextRun(afterRuns: RetryPolicy.maxAutomaticRuns, failure: failure, now: Clock.reference) == nil)
+    }
+
+    @Test("The session doesn't cut the longest request short")
+    func sessionAllowsLongRequests() {
+        // The dispute summary waits 130 seconds.
+        #expect(URLSessionTransport.configuration().timeoutIntervalForRequest > 130)
     }
 }
 
@@ -169,5 +187,23 @@ struct EntitlementRulesTests {
         #expect(EntitlementRules.change(from: .free, to: .pro) == .upgraded(from: .free, to: .pro))
         #expect(EntitlementRules.change(from: nil, to: .pro) == .none)
         #expect(EntitlementRules.change(from: .pro, to: .pro) == .none)
+    }
+}
+
+@Suite("Extension manifests")
+struct ExtensionManifestTests {
+    /// Anywhere else iOS ignores the rule. The extension is then offered for
+    /// everything, and App Review rejects it.
+    @Test("The share sheet rule sits inside NSExtensionAttributes")
+    func shareRule() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("SeddlyShareExtension/Info.plist"))
+        let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        let manifest = try #require(plist?["NSExtension"] as? [String: Any])
+        let attributes = try #require(manifest["NSExtensionAttributes"] as? [String: Any])
+        let rule = try #require(attributes["NSExtensionActivationRule"] as? [String: Any])
+        #expect(rule["NSExtensionActivationSupportsImageWithMaxCount"] as? Int == 10)
+        #expect(manifest["NSExtensionActivationRule"] == nil)
     }
 }

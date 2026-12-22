@@ -16,11 +16,17 @@ protocol HTTPTransport: Sendable {
 struct URLSessionTransport: HTTPTransport {
     private let session: URLSession
 
-    init() {
+    /// A session applies the stricter of its own timeout and the request's, so
+    /// this has to be above the longest one any call sets.
+    static let longestTimeout: TimeInterval = 180
+
+    static func configuration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 30
-        session = URLSession(configuration: configuration)
+        configuration.timeoutIntervalForRequest = longestTimeout
+        return configuration
     }
+
+    init() { session = URLSession(configuration: Self.configuration()) }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await session.data(for: request)
