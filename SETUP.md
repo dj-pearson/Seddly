@@ -139,8 +139,11 @@ npm run brand                      # redraws icons after a change to brand/mark.
    If `seddly-retention` is missing, `pg_cron` was off during the migration. Turn it on and run:
 
    ```sql
-   SELECT cron.schedule('seddly-retention', '17 3 * * *', 'SELECT public.hard_delete_expired_records()');
+   SELECT public.schedule_retention();
    ```
+
+   The deploy job fails if this job is missing. If a migration warned about `auth.audit_log_entries`, give the
+   migration role `SELECT`, `DELETE` and `BYPASSRLS` on it, or old sign-in logs are kept past 90 days.
 
 To check a function from outside, call it without a token. Anything but 401 means that something is wrong:
 

@@ -25,7 +25,7 @@ Request, one of:
     {"platform": "apple", "signed_transaction": "<StoreKit 2 JWS>"}
     {"platform": "google", "product_id": "<id>", "purchase_token": "<token>"}
 
-Google purchases must carry `obfuscatedAccountId`. No purchase: tier `free`, status `expired`, `expires_at` null.
+The Android app always sets `obfuscatedAccountId`; the server logs a missing or different one but accepts it, because restores and Play resubscriptions can carry an old one. Holding the token is the proof. No purchase: tier `free`, status `expired`, `expires_at` null.
 
 Response 200: `{"tier": "free|pro|pro_plus", "status": "active|grace_period|expired|revoked", "expires_at": "<ISO 8601>|null"}`
 
@@ -69,6 +69,9 @@ PostgREST: `/rest/v1/commitments` and `/rest/v1/entities`.
 - A push without Pro+ returns 403. `workflow_id` stays null unless that workflow was pushed to `custom_workflows` first. Entity names can repeat; group by name.
 - Conflict rule: a clean local row takes the remote version. A dirty local row is kept if its local `updatedAt` is newer than the remote `updated_at`, otherwise remote wins.
 - Deletes are tombstones, sent separately from upserts: `PATCH ...?id=in.(<ids>)` with `{"deleted_at": "<now>"}`. The server stamps its own time. This works after a subscription lapses, when upserts return 403.
+- Purged rows: after pulling rows, never before, call `GET /rest/v1/purged_ids?kind=in.(commitments,entities)&deleted_at=gt.<cursor - 60s>&select=kind,id,deleted_at&order=deleted_at,id&limit=500`
+  with the cursor from before this pull, and delete those ids locally. An id that was pushed but is missing from the response was purged too: delete it locally.
+- 409 with `"message": "id_taken"` (code `PT409`): give the row named in `details` a new id and resend the batch.
 - An id belongs to one account forever, and a purged id is never accepted again. When a different account signs in on a device, rows it keeps get new ids before they are pushed. Remote tombstones delete locally. A deleted row is never resurrected.
 - Marking dirty is part of every local create, edit, status change and delete while the tier is Pro+; on first sync, all existing rows are dirty.
 
