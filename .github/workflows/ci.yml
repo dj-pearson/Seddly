@@ -1,225 +1,228 @@
-name: CI — Build & Test
+name: iOS CI
 
 on:
   push:
-    # US-188: this was ['*']. A single asterisk in a branch filter does not
-    # match a '/', so no push to a claude/* branch ever triggered CI — the run
-    # history shows every feature-branch run arriving as a pull_request event.
-    # '**' matches slashes, so feature branches now get build feedback on push
-    # instead of only once a pull request is opened.
     branches: ['**']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ios-ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # US-189: TruffleHog is a Docker action and GitHub's macOS runners ship no
-  # Docker daemon, so running it inside the macOS build job failed with
-  # "docker: command not found" (exit 127) on every single run — step 2 of 2
-  # dozen, before Xcode selection, before xcodegen, before any compilation.
-  # It now runs in its own Linux job, matching the layout android-ci.yml
-  # already uses, so it scans and the build job actually gets to build.
   secrets-scan:
-    name: Secrets Scanning
+    name: Secret scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Scan for secrets
-        uses: trufflesecurity/trufflehog@main
+      - name: Scan for verified secrets
+        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
         with:
+          version: 3.100.2
           extra_args: --only-verified
 
-  build-and-test:
-    runs-on: ${{ vars.RUNNER_MACOS || 'macos-15' }}
-    # Only runs once a self-hosted macOS runner is registered and its label is
-    # set as the repo variable RUNNER_MACOS; skips cleanly until then.
-    if: vars.RUNNER_MACOS != ''
-    timeout-minutes: 30
-
+  lint:
+    name: SwiftLint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SWIFTLINT_VERSION: 0.65.1
+      SWIFTLINT_SHA256: caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Select Xcode 16.3
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '16.3'
-
-      - name: Show build environment
+      - name: Install SwiftLint
         run: |
-          xcodebuild -version
-          swift --version
+          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
+            "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/swiftlint_linux_amd64.zip"
+          echo "$SWIFTLINT_SHA256  $RUNNER_TEMP/swiftlint.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
 
-      - name: Install XcodeGen
-        run: brew install xcodegen@2.42.0 || brew install xcodegen
+      - name: Lint every target
+        run: |
+          "$RUNNER_TEMP/swiftlint/swiftlint-static" lint --strict --reporter github-actions-logging
 
-      - name: Materialize xcconfigs
-        # CI builds never hit the Supabase / AI code paths (they run simulator
-        # Debug), so we stamp in placeholder values. AppConfiguration.swift
-        # recognizes these as placeholders and returns nil to disable the
-        # network-dependent flows.
-        #
-        # US-190: only Debug was materialized here, but project.yml declares
-        # configFiles for BOTH Debug and Release, and XcodeGen validates every
-        # referenced file at spec-load time regardless of which configuration is
-        # being built. The missing Release.xcconfig aborted `xcodegen generate`
-        # with "Spec validation error: Invalid config file". Real Release
-        # secrets are still written only by release.yml, from GitHub secrets.
+  core-tests:
+    name: Core logic tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: swift test
+
+  # Runs on the self-hosted Mac named by the repository variable RUNNER_MACOS.
+  #
+  # The repository is public, so code from a fork must not reach that machine.
+  # The condition below skips fork pull requests, but a fork can edit this file.
+  # The setting that stops that is Settings > Actions > General > "Require
+  # approval for all external contributors"; see docs/LAUNCH_CHECKLIST.md.
+  build-and-test:
+    name: Build and test (Xcode)
+    if: >-
+      vars.RUNNER_MACOS != '' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ vars.RUNNER_MACOS }}
+    timeout-minutes: 60
+    env:
+      DERIVED_DATA: ${{ github.workspace }}/build/DerivedData
+      LOGS: ${{ github.workspace }}/build/logs
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode, 16.3 or later
+        run: |
+          best_version="" best_path=""
+          for app in /Applications/Xcode*.app "$HOME"/Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/version.plist" 2>/dev/null) || continue
+            echo "Found Xcode $version at $app"
+            if [ -z "$best_version" ] || [ "$(printf '%s\n%s\n' "$best_version" "$version" | sort -V | tail -1)" = "$version" ]; then
+              best_version=$version best_path=$app
+            fi
+          done
+          if [ -z "$best_version" ] || [ "$(printf '16.3\n%s\n' "$best_version" | sort -V | head -1)" != "16.3" ]; then
+            echo "::error title=Xcode 16.3 or later is required::Newest Xcode on $(hostname -s) is '${best_version:-none}'. Install a newer one in /Applications, open it once to accept the license, then run this again."
+            exit 1
+          fi
+          # DEVELOPER_DIR applies to this job only. xcode-select would need sudo
+          # and would change the machine for everything else on it.
+          echo "DEVELOPER_DIR=$best_path/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$best_path/Contents/Developer" xcodebuild -version
+
+      - name: Check command-line tools
+        run: |
+          for tool in xcodegen xcbeautify; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+          rm -rf build TestResults.xcresult
+          mkdir -p "$LOGS"
+
+      - name: Create placeholder configuration
+        # XcodeGen needs both files. The app treats placeholder values as "no
+        # backend configured", which is right for tests.
         run: |
           cp Seddly/Config/Debug.xcconfig.sample Seddly/Config/Debug.xcconfig
           cp Seddly/Config/Release.xcconfig.sample Seddly/Config/Release.xcconfig
 
-      - name: Cache Xcode derived data
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-xcode-${{ hashFiles('project.yml', '**/*.swift') }}
-          restore-keys: |
-            ${{ runner.os }}-xcode-
-
-      - name: Generate Xcode project
+      - name: Generate the Xcode project
         run: xcodegen generate
 
-      # US-192: the build steps hardcoded 'name=iPhone 16' and 'name=Apple Watch
-      # Series 10 (46mm)'. Runner images rotate which simulator runtimes are
-      # preinstalled, and this one reported no iOS runtime at all ("iOS 18.4 is
-      # not installed"), so xcodebuild exited 70 with "Unable to find a
-      # destination matching the provided destination specifier". Discover a
-      # real device at runtime instead of asserting one exists, and download the
-      # platform if the image genuinely ships without it.
-      - name: Resolve simulator destinations
-        shell: bash
-        run: |
-          set -uo pipefail
-
-          # Ask xcodebuild what IT will accept for the scheme, and read only the
-          # "Available destinations" section. `simctl list devices available` is
-          # the wrong signal: it happily reports a device whose platform Xcode
-          # has not installed, so a UDID taken from it is then rejected with
-          # "Unable to find a destination matching the provided destination
-          # specifier" while the ineligible list says "iOS 18.4 is not
-          # installed". Gating on xcodebuild's own view avoids that mismatch.
-          # The trailing `|| true` is load-bearing. GitHub runs `shell: bash` as
-          # `bash --noprofile --norc -e -o pipefail`, so when grep matches
-          # nothing it exits 1, pipefail propagates that, and errexit kills the
-          # whole step — before the download fallback or any diagnostic can run.
-          # "No match" is an expected outcome here, not an error.
-          avail() {
-            xcodebuild -project Seddly.xcodeproj -scheme "$1" -showdestinations 2>/dev/null \
-              | sed -n '/Available destinations/,/Ineligible destinations/p' \
-              | grep "platform:$2 Simulator" \
-              | grep -oE 'id:[0-9A-Fa-f-]{36}' \
-              | head -1 | cut -c4- || true
-          }
-
-          echo "--- installed simulator runtimes ---"
-          xcrun simctl list runtimes || true
-
-          resolve() { # $1 scheme, $2 platform, $3 env var name
-            local udid
-            udid=$(avail "$1" "$2")
-            if [ -z "$udid" ]; then
-              echo "No concrete $2 simulator device for scheme $1 — attempting to install the platform."
-              xcodebuild -downloadPlatform "$2" || echo "::warning::-downloadPlatform $2 returned non-zero"
-              udid=$(avail "$1" "$2")
-            fi
-            if [ -z "$udid" ]; then
-              # Compilation does not need a bootable device — only a matching SDK,
-              # which the generic destination selects. Tests do need one, so the
-              # test step is gated on this variable being a real UDID.
-              echo "::warning::No bootable $2 simulator on this image. Compiling against the generic destination; tests on $2 will be skipped."
-              echo "$3=" >> "$GITHUB_ENV"
-              return 0
-            fi
-            echo "Resolved $2 simulator for $1: $udid"
-            echo "$3=$udid" >> "$GITHUB_ENV"
-          }
-
-          resolve Seddly      iOS     IOS_SIM
-          resolve SeddlyWatch watchOS WATCH_SIM
-
-      # Compiling needs a matching SDK, not a bootable device, so this always
-      # uses the generic simulator destination. That keeps the compile — the
-      # single most important signal in this pipeline, and one this repository
-      # has never produced — independent of which runtimes the image ships.
-      - name: Build for testing
+      # Compiling needs an SDK, not a simulator, so it comes first and reports
+      # source errors even on a Mac with no simulator installed.
+      - name: Build the app and its tests
         run: |
           set -o pipefail
           xcodebuild build-for-testing \
-            -project Seddly.xcodeproj \
-            -scheme Seddly \
+            -project Seddly.xcodeproj -scheme Seddly -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            | xcbeautify --quiet
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$LOGS/build-ios.log" | xcbeautify --renderer github-actions
 
-      - name: Build Watch target
+      - name: Build the Watch app
         run: |
           set -o pipefail
           xcodebuild build \
-            -project Seddly.xcodeproj \
-            -scheme SeddlyWatch \
+            -project Seddly.xcodeproj -scheme SeddlyWatch -configuration Debug \
             -destination 'generic/platform=watchOS Simulator' \
-            -configuration Debug \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            | xcbeautify --quiet
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$LOGS/build-watch.log" | xcbeautify --renderer github-actions
 
-      - name: SwiftLint
-        # US-179: this passed an explicit `Seddly/Sources/` path, which overrides
-        # the config's `included:` list and silently skipped the Share
-        # Extension, Widget, Watch, complication, and test targets. Dropping the
-        # path lets .swiftlint.yml decide the scope, so every target is linted.
+      - name: Find an iPhone simulator
         run: |
-          brew install swiftlint
-          swiftlint version
-          swiftlint lint --strict --reporter github-actions-logging
+          # Ask xcodebuild rather than simctl: simctl also lists devices whose
+          # runtime this Xcode cannot use.
+          find_simulator() {
+            { xcodebuild -project Seddly.xcodeproj -scheme Seddly -showdestinations 2>/dev/null || true; } \
+              | sed -n '/Available destinations/,/Ineligible destinations/p' \
+              | { grep 'platform:iOS Simulator' || true; } \
+              | { grep 'name:iPhone' || true; } \
+              | { grep -oE 'id:[0-9A-Fa-f-]{36}' || true; } \
+              | head -1 | cut -c4-
+          }
+          udid=$(find_simulator)
+          if [ -z "$udid" ]; then
+            echo "No iPhone simulator. Downloading the iOS platform for this Xcode."
+            xcodebuild -downloadPlatform iOS || true
+            udid=$(find_simulator)
+          fi
+          if [ -z "$udid" ]; then
+            xcrun simctl list runtimes || true
+            echo "::error title=No iPhone simulator::The code compiled, but no test can run. On $(hostname -s), open Xcode > Settings > Components and install the iOS simulator."
+            exit 1
+          fi
+          echo "IOS_SIMULATOR=$udid" >> "$GITHUB_ENV"
 
-      - name: Run unit tests with coverage
-        if: env.IOS_SIM != ''
+      - name: Test
         run: |
           set -o pipefail
           xcodebuild test-without-building \
-            -project Seddly.xcodeproj \
-            -scheme Seddly \
-            -destination "id=$IOS_SIM" \
-            -configuration Debug \
+            -project Seddly.xcodeproj -scheme Seddly -configuration Debug \
+            -destination "id=$IOS_SIMULATOR" \
+            -derivedDataPath "$DERIVED_DATA" \
             -resultBundlePath TestResults.xcresult \
             -enableCodeCoverage YES \
-            | xcbeautify --quiet
+            2>&1 | tee "$LOGS/test.log" | xcbeautify --renderer github-actions
 
-      - name: Check test coverage
-        if: env.IOS_SIM != ''
+      - name: Check coverage
         run: |
-          COVERAGE=$(xcrun xccov view --report --json TestResults.xcresult \
-            | python3 -c "import sys,json; d=json.load(sys.stdin); print(f'{d[\"lineCoverage\"]*100:.1f}')")
-          echo "Code coverage: ${COVERAGE}%"
-          python3 -c "
-          coverage = float('${COVERAGE}')
+          xcrun xccov view --report --json TestResults.xcresult > "$LOGS/coverage.json"
+          python3 - "$LOGS/coverage.json" <<'PY'
+          import json, sys
+          coverage = json.load(open(sys.argv[1]))["lineCoverage"] * 100
+          print(f"Line coverage {coverage:.1f}%, minimum 60%")
           if coverage < 60:
-              print(f'::error::Code coverage {coverage}% is below the 60% minimum threshold')
-              exit(1)
-          else:
-              print(f'Coverage {coverage}% meets the 60% minimum threshold')
-          "
+              sys.exit(f"::error::Line coverage {coverage:.1f}% is below 60%")
+          PY
+
+      - name: Upload full xcodebuild logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xcodebuild-logs
+          path: build/logs
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
           path: TestResults.xcresult
           retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Clean up
+        # A self-hosted machine keeps its disk between runs.
+        if: always()
+        run: rm -rf build TestResults.xcresult
+
+  ios-not-built:
+    name: iOS was not compiled
+    if: vars.RUNNER_MACOS == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "::warning title=iOS was not compiled::The repository variable RUNNER_MACOS is not set. See docs/LAUNCH_CHECKLIST.md."

@@ -49,7 +49,7 @@ const current = (href: string) => (Astro.url.pathname === href ? 'page' : undefi
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content={ogType} />
-    <meta property="og:url" content={canonical} />
+    {!noindex && <meta property="og:url" content={canonical} />}
     <meta property="og:site_name" content="Seddly" />
     <meta property="og:image" content={image} />
     <meta property="og:image:width" content="1200" />

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "check": "node scripts/check.mjs",
     "preview": "astro preview",
     "brand": "node brand/render.mjs"
   },

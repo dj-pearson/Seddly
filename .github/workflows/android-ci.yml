@@ -2,190 +2,158 @@ name: Android CI
 
 on:
   push:
-    # US-193: this was [main], so a push to a feature branch never ran Android
-    # CI — the same blind spot US-188 fixed for ci.yml, and the reason the
-    # gradlew, Gradle-settings, signing, lint-baseline, and version-code fixes
-    # in this loop were never machine-validated. '**' matches slash-containing
-    # branch names; the release job stays gated on main by its own `if`.
     branches: ['**']
-    paths:
-      - 'android/**'
-      - '.github/workflows/android-ci.yml'
+    paths: ['android/**', '.github/workflows/android-ci.yml']
   pull_request:
     branches: [main]
-    paths:
-      - 'android/**'
-      - '.github/workflows/android-ci.yml'
+    paths: ['android/**', '.github/workflows/android-ci.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.event_name }}-${{ github.ref }}
+  # Never stop an upload to Google Play half way.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    working-directory: android
 
 jobs:
   build-and-test:
-    name: Build & Test
+    name: Build and test
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
-
+    timeout-minutes: 40
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Check the Gradle wrapper is genuine
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '17'
-          distribution: 'temurin'
-
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew || true
+          distribution: temurin
+          cache: gradle
 
       - name: Lint
-        # abortOnError=true + a lint-baseline.xml in app/build.gradle.kts means
-        # only newly-introduced issues fail the job. The baseline is
-        # regenerated with `./gradlew updateLintBaseline` when an existing
-        # issue is fixed.
-        run: ./gradlew lint --no-daemon
+        run: ./gradlew lintDebug
 
-      - name: Upload lint report
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build the debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Check that the database schema is committed
+        # Room exports the schema on every build. Migrations are tested against
+        # the committed copies, so a change without one cannot be tested.
+        run: |
+          changes=$(git status --porcelain app/schemas)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            echo "::error::The Room schema changed. Build locally and commit android/app/schemas."
+            exit 1
+          fi
+
+      - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lint-report
-          path: android/app/build/reports/lint-results-*.html
+          name: android-reports
+          path: |
+            android/app/build/reports/lint-results-*.html
+            android/app/build/reports/tests/
           retention-days: 14
+          if-no-files-found: ignore
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest --no-daemon
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results
-          path: android/app/build/reports/tests/
-          retention-days: 14
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 7
 
-  secrets-scan:
-    name: Secrets Scanning
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: TruffleHog Secrets Scan
-        # US-195: extra_args passed `--fail`, but the action's own invocation
-        # already passes it, and trufflehog rejects a repeated flag:
-        # "trufflehog: error: flag 'fail' cannot be repeated, try --help".
-        # This job therefore failed on every run it ever had — the same defect
-        # US-189 removed from ci.yml. A verified finding still fails the job.
-        uses: trufflesecurity/trufflehog@main
-        with:
-          extra_args: --only-verified
+  # Secrets are scanned for the whole repository by ci.yml.
 
   release:
-    name: Release Build
+    name: Release to Google Play (internal testing)
+    # Off until the owner has set up Play Console and sets this variable.
+    if: >-
+      vars.ANDROID_RELEASE_ENABLED == 'true' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build-and-test
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build-and-test, secrets-scan]
-    defaults:
-      run:
-        working-directory: android
-
+    timeout-minutes: 40
+    environment: android-production
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
+          cache: gradle
 
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
-
-      # US-174: ANDROID_KEYSTORE_FILE was passed straight through as KEYSTORE_FILE,
-      # but a secret holds the keystore's *contents*, not a path. Decode it to a
-      # real file outside the workspace first and point the build at that path.
-      - name: Decode release keystore
+      - name: Check settings and decode the upload key
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.ANDROID_PLAY_SERVICE_ACCOUNT_JSON }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 is not set — the release AAB would be unsigned."
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD \
+            ANDROID_PLAY_SERVICE_ACCOUNT_JSON SUPABASE_URL SUPABASE_ANON_KEY GOOGLE_WEB_CLIENT_ID; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error title=Missing settings::Set ${missing[*]}. See docs/LAUNCH_CHECKLIST.md."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.keystore"
 
-      - name: Build Release AAB
-        run: ./gradlew bundleRelease --no-daemon
+      - name: Build the signed bundle
         env:
+          KEYSTORE_FILE: ${{ runner.temp }}/upload.keystore
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          # US-186: versionCode was hardcoded to 1, so consecutive releases
-          # collided. github.run_number is monotonic per workflow.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+          # Google Play refuses a version code it has seen before.
           ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew bundleRelease
 
-      - name: Verify the AAB is signed
-        run: |
-          AAB=$(find app/build/outputs/bundle/release -name '*.aab' | head -1)
-          if [ -z "$AAB" ]; then echo "::error::No AAB produced"; exit 1; fi
-          if ! unzip -l "$AAB" | grep -qi 'META-INF/.*\.\(RSA\|DSA\|EC\)'; then
-            echo "::error::$AAB has no signature block — Play Console will reject it."
-            exit 1
-          fi
-          echo "Signed AAB: $AAB"
-
-      - name: Remove decoded keystore
+      - name: Delete the upload key
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.keystore"
+        run: rm -f "$RUNNER_TEMP/upload.keystore"
 
-      - name: Upload AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-aab
-          path: android/app/build/outputs/bundle/release/*.aab
-          retention-days: 30
+      - name: Check that the bundle is signed
+        run: |
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$bundle" | tee "$RUNNER_TEMP/verify.txt"
+          grep -q '^jar verified' "$RUNNER_TEMP/verify.txt" \
+            || { echo "::error::$bundle is not signed"; exit 1; }
 
-      # US-186: the job previously stopped at the artifact upload, so a release
-      # never reached the Play Console — someone had to download the AAB and
-      # upload it by hand. Publishing to the internal track keeps a human in the
-      # loop for promotion to production while automating the upload itself.
-      - name: Publish to Play Console (internal track)
-        uses: r0adkll/upload-google-play@v1
+      - name: Upload the bundle to the internal track
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.ANDROID_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.pearsonmedia.seddly
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: android/app/build/outputs/mapping/release/mapping.txt
           track: internal
-          status: completed
+          # A new app stays a draft until its first review; see the checklist.
+          status: ${{ vars.ANDROID_RELEASE_STATUS || 'completed' }}
