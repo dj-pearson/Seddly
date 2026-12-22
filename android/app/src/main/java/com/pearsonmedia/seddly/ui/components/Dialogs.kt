@@ -4,6 +4,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.domain.SubscriptionTier
@@ -14,7 +15,7 @@ fun FreeLimitDialog(onSeePlans: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.limit_title)) },
-        text = { Text(stringResource(R.string.limit_text, SubscriptionTier.FREE_ACTIVE_LIMIT)) },
+        text = { Text(pluralStringResource(R.plurals.limit_text, SubscriptionTier.FREE_ACTIVE_LIMIT, SubscriptionTier.FREE_ACTIVE_LIMIT)) },
         confirmButton = {
             TextButton(onClick = {
                 onDismiss()

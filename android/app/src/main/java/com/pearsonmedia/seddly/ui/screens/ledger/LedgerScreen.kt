@@ -1,313 +1,142 @@
 package com.pearsonmedia.seddly.ui.screens.ledger
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
-import com.pearsonmedia.seddly.ui.components.CommitmentCard
-import com.pearsonmedia.seddly.ui.components.LedgerHeader
+import com.pearsonmedia.seddly.ui.components.CommitmentRow
+import com.pearsonmedia.seddly.ui.components.EmptyState
+import com.pearsonmedia.seddly.ui.components.Loading
+import com.pearsonmedia.seddly.ui.components.PrimaryButton
+import com.pearsonmedia.seddly.ui.components.READING_WIDTH
+import com.pearsonmedia.seddly.ui.components.SecondaryButton
+import com.pearsonmedia.seddly.ui.theme.SeddlyTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LedgerScreen(
     onCommitmentClick: (String) -> Unit,
     onAddManualClick: () -> Unit,
     onImportClick: () -> Unit,
     onReviewClick: () -> Unit,
+    onSeePlans: () -> Unit,
     viewModel: LedgerViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showSearch by remember { mutableStateOf(false) }
-    var showFilterMenu by remember { mutableStateOf(false) }
-    BackHandler(enabled = uiState.isSelectionMode, onBack = viewModel::clearSelection)
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var isSearching by rememberSaveable { mutableStateOf(false) }
+    val closeSearch = {
+        isSearching = false
+        viewModel.onSearchQueryChanged("")
+    }
+    BackHandler(enabled = isSearching && !state.isSelectionMode, onBack = closeSearch)
+    BackHandler(enabled = state.isSelectionMode, onBack = viewModel::clearSelection)
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top App Bar
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Ledger")
-                        if (uiState.overdueCount > 0) {
-                            Text(
-                                text = "${uiState.overdueCount} overdue",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { showSearch = !showSearch },
-                        modifier = Modifier.semantics {
-                            contentDescription = "Search commitments"
-                        }
-                    ) {
-                        Icon(Icons.Default.Search, "Search")
-                    }
-                    Box {
-                        IconButton(
-                            onClick = { showFilterMenu = true },
-                            modifier = Modifier.semantics {
-                                contentDescription = "Filter commitments by status"
-                            }
-                        ) {
-                            Icon(Icons.Default.FilterList, "Filter")
-                        }
-                        DropdownMenu(
-                            expanded = showFilterMenu,
-                            onDismissRequest = { showFilterMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("All") },
-                                onClick = {
-                                    viewModel.onStatusFilterChanged(null)
-                                    showFilterMenu = false
-                                }
-                            )
-                            CommitmentStatus.entries.forEach { status ->
-                                DropdownMenuItem(
-                                    text = { Text(status.value.replaceFirstChar { it.uppercase() }) },
-                                    onClick = {
-                                        viewModel.onStatusFilterChanged(status)
-                                        showFilterMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            )
-
-            // Search bar
-            AnimatedVisibility(
-                visible = showSearch,
-                enter = slideInVertically(),
-                exit = slideOutVertically()
-            ) {
-                SearchBar(
-                    inputField = {
-                        SearchBarDefaults.InputField(
-                            query = uiState.searchQuery,
-                            onQueryChange = viewModel::onSearchQueryChanged,
-                            onSearch = { showSearch = false },
-                            expanded = false,
-                            onExpandedChange = {},
-                            placeholder = { Text("Search commitments...") },
-                            trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                                        Icon(Icons.Default.Close, "Clear search")
-                                    }
-                                }
-                            }
-                        )
-                    },
-                    expanded = false,
-                    onExpandedChange = {},
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {}
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = READING_WIDTH).fillMaxSize()) {
+            if (state.isSelectionMode) {
+                SelectionBar(state.selectedIds.size, viewModel::clearSelection, viewModel::finishSelected)
+            } else {
+                Header(state, isSearching, { isSearching = true }, viewModel::onSortChanged, onImportClick, onAddManualClick)
             }
+            if (isSearching) SearchField(state.searchQuery, viewModel::onSearchQueryChanged, closeSearch)
+            if (state.totalCount > 0 && !state.isSelectionMode) Filters(state.filter, viewModel::onFilterChanged)
+            if (state.reviewCount > 0 && !state.isSelectionMode) ReviewBanner(state.reviewCount, onReviewClick)
 
-            // Status filter chips
-            if (uiState.selectedStatus != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = true,
-                        onClick = { viewModel.onStatusFilterChanged(null) },
-                        label = { Text(uiState.selectedStatus!!.value.replaceFirstChar { it.uppercase() }) },
-                        trailingIcon = { Icon(Icons.Default.Close, "Clear filter", Modifier.size(16.dp)) }
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = uiState.isSelectionMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = viewModel::clearSelection) {
-                        Icon(Icons.Default.Close, stringResource(R.string.selection_close))
-                    }
-                    Text(
-                        stringResource(R.string.selection_count, uiState.selectedIds.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { viewModel.bulkUpdateStatus(CommitmentStatus.FULFILLED) }) {
-                        Text(stringResource(R.string.fulfill))
-                    }
-                    TextButton(onClick = { viewModel.bulkUpdateStatus(CommitmentStatus.DISMISSED) }) {
-                        Text(stringResource(R.string.dismiss))
-                    }
-                }
-            }
-
-            if (uiState.reviewCount > 0 && !uiState.isSelectionMode) {
-                Card(
-                    onClick = onReviewClick,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            pluralStringResource(R.plurals.review_banner, uiState.reviewCount, uiState.reviewCount),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                    }
-                }
-            }
-
-            // Content
             when {
-                uiState.isLoading -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
+                state.isLoading -> Loading()
+                state.totalCount == 0 -> EmptyLedger(onAddManualClick, onImportClick)
+                state.commitments.isEmpty() && state.hiddenCount == 0 -> EmptyState(
+                    stringResource(R.string.ledger_no_matches),
+                    stringResource(if (state.filter == LedgerFilter.ALL && state.searchQuery.isBlank()) R.string.ledger_all_snoozed else R.string.ledger_no_matches_text)
+                ) {
+                    if (state.filter != LedgerFilter.ALL) {
+                        SecondaryButton(stringResource(R.string.ledger_show_all), { viewModel.onFilterChanged(LedgerFilter.ALL) })
                     }
                 }
-                uiState.commitments.isEmpty() -> {
-                    if (uiState.totalCount == 0) {
-                        EmptyLedgerContent(onAddClick = onAddManualClick, onImportClick = onImportClick)
-                    } else {
-                        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.ledger_no_matches))
-                        }
-                    }
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 16.dp,
-                            vertical = 8.dp
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(state.commitments, key = { it.id }) { commitment ->
+                        CommitmentRow(
+                            commitment = commitment,
+                            isSelected = commitment.id in state.selectedIds,
+                            isSelectionMode = state.isSelectionMode,
+                            onClick = {
+                                if (state.isSelectionMode) viewModel.toggleSelection(commitment.id) else onCommitmentClick(commitment.id)
+                            },
+                            onSelect = {
+                                if (state.isSelectionMode) viewModel.toggleSelection(commitment.id) else viewModel.startSelection(commitment.id)
+                            },
+                            onFulfil = { viewModel.finish(commitment, CommitmentStatus.FULFILLED) },
+                            onDismiss = { viewModel.finish(commitment, CommitmentStatus.DISMISSED) },
+                            onSnooze = { viewModel.snooze(commitment) },
+                            modifier = Modifier.animateItem()
                         )
-                    ) {
-                        // Hero accountability header (US-136)
-                        item(key = "hero-header") {
-                            LedgerHeader(
-                                pendingCount = uiState.stats.openCount,
-                                fulfilledThisWeek = uiState.stats.fulfilledThisWeek,
-                                totalThisWeek = uiState.stats.activeThisWeek,
-                                streakDays = uiState.stats.streakDays,
-                                weekly = uiState.stats.weekly
-                            )
-                        }
-                        items(
-                            items = uiState.commitments,
-                            key = { it.id }
-                        ) { commitment ->
-                            CommitmentCard(
-                                commitment = commitment,
-                                isSelected = commitment.id in uiState.selectedIds,
-                                isSelectionMode = uiState.isSelectionMode,
-                                onClick = {
-                                    if (uiState.isSelectionMode) {
-                                        viewModel.toggleSelection(commitment.id)
-                                    } else {
-                                        onCommitmentClick(commitment.id)
-                                    }
-                                },
-                                onLongClick = {
-                                    if (!uiState.isSelectionMode) viewModel.startSelection(commitment.id)
-                                },
-                                onFulfill = { viewModel.updateStatus(commitment.id, CommitmentStatus.FULFILLED) },
-                                onDismiss = { viewModel.updateStatus(commitment.id, CommitmentStatus.DISMISSED) }
-                            )
-                        }
                     }
-                }
-            }
-        }
-
-        if (!uiState.isSelectionMode && uiState.totalCount > 0) {
-            var showAddMenu by remember { mutableStateOf(false) }
-            Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                FloatingActionButton(onClick = { showAddMenu = true }) {
-                    Icon(Icons.Default.Add, stringResource(R.string.add))
-                }
-                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.import_screenshot)) },
-                        leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
-                        onClick = {
-                            showAddMenu = false
-                            onImportClick()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.add_manually)) },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        onClick = {
-                            showAddMenu = false
-                            onAddManualClick()
-                        }
-                    )
+                    if (state.hiddenCount > 0) item(key = "hidden") { HiddenHistory(state.hiddenCount, onSeePlans) }
                 }
             }
         }
@@ -315,26 +144,206 @@ fun LedgerScreen(
 }
 
 @Composable
-internal fun EmptyLedgerContent(onAddClick: () -> Unit, onImportClick: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+private fun Header(
+    state: LedgerUiState,
+    isSearching: Boolean,
+    onSearch: () -> Unit,
+    onSort: (SortOption) -> Unit,
+    onImport: () -> Unit,
+    onAddManual: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 12.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+            if (state.totalCount > 0) CountsLine(state.overdueCount, state.pendingCount)
+        }
+        if (state.totalCount > 0) {
+            if (!isSearching) IconButton(onClick = onSearch) { Icon(Icons.Default.Search, stringResource(R.string.search)) }
+            SortMenu(state.sort, onSort)
+        }
+        AddMenu(onImport, onAddManual)
+    }
+}
+
+/** "1 overdue · 2 pending", with the numbers standing out. */
+@Composable
+private fun CountsLine(overdue: Int, pending: Int) {
+    val parts = listOf(
+        pluralStringResource(R.plurals.count_overdue, overdue, overdue) to overdue,
+        pluralStringResource(R.plurals.count_pending, pending, pending) to pending
+    )
+    val ink = MaterialTheme.colorScheme.onSurface
+    Text(
+        buildAnnotatedString {
+            parts.forEachIndexed { index, (text, count) ->
+                if (index > 0) append(" · ")
+                val start = text.indexOf(count.toString())
+                // Keeps the number with its word when the line wraps.
+                append(text.replace(' ', '\u00A0'))
+                if (start >= 0) {
+                    addStyle(SpanStyle(color = ink, fontWeight = FontWeight.Bold), length - text.length + start, length - text.length + start + count.toString().length)
+                }
+            }
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = SeddlyTheme.colors.muted
+    )
+}
+
+@Composable
+private fun SortMenu(sort: SortOption, onSort: (SortOption) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            SortOption.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.label)) },
+                    trailingIcon = if (option == sort) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
+                    onClick = {
+                        open = false
+                        onSort(option)
+                    },
+                    modifier = Modifier.semantics { selected = option == sort }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddMenu(onImport: () -> Unit, onAddManual: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Box(Modifier.size(36.dp).background(SeddlyTheme.colors.accent, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Add, stringResource(R.string.manual_title), tint = Color.White)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.import_screenshot)) },
+                leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onImport()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.add_manually)) },
+                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onAddManual()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    // Only when it opens, so coming back from a commitment does not raise the keyboard again.
+    var hasOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!hasOpened) focus.requestFocus()
+        hasOpened = true
+    }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        placeholder = { Text(stringResource(R.string.search_hint)) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = { IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.search_close)) } },
+        singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).focusRequester(focus)
+    )
+}
+
+@Composable
+private fun Filters(current: LedgerFilter, onChange: (LedgerFilter) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        LedgerFilter.entries.forEach { filter ->
+            FilterChip(
+                selected = filter == current,
+                onClick = { onChange(filter) },
+                label = { Text(stringResource(filter.label)) },
+                shape = CircleShape
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionBar(count: Int, onClose: () -> Unit, onFinish: (CommitmentStatus) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.selection_close)) }
+        Text(
+            pluralStringResource(R.plurals.selection_count, count, count),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+        )
+        TextButton(onClick = { onFinish(CommitmentStatus.DISMISSED) }) { Text(stringResource(R.string.dismiss)) }
+        TextButton(onClick = { onFinish(CommitmentStatus.FULFILLED) }) { Text(stringResource(R.string.mark_fulfilled)) }
+    }
+}
+
+@Composable
+private fun ReviewBanner(count: Int, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .background(SeddlyTheme.colors.accentWash, MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            stringResource(R.string.empty_ledger_title),
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center
+            pluralStringResource(R.plurals.review_banner, count, count),
+            style = MaterialTheme.typography.labelLarge,
+            color = SeddlyTheme.colors.accentText,
+            modifier = Modifier.weight(1f)
         )
-        Spacer(Modifier.height(8.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = SeddlyTheme.colors.accentText)
+    }
+}
+
+/** Says that older items exist rather than letting them seem lost. */
+@Composable
+internal fun HiddenHistory(count: Int, onSeePlans: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            stringResource(R.string.empty_ledger_text),
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            pluralStringResource(R.plurals.history_hidden, count, count),
+            style = MaterialTheme.typography.bodyMedium, color = SeddlyTheme.colors.muted
         )
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onImportClick) { Text(stringResource(R.string.import_screenshot)) }
-        TextButton(onClick = onAddClick) { Text(stringResource(R.string.add_manually)) }
+        TextButton(onClick = onSeePlans, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.see_plans)) }
+    }
+}
+
+@Composable
+private fun EmptyLedger(onAdd: () -> Unit, onImport: () -> Unit) {
+    EmptyState(stringResource(R.string.empty_ledger_title), stringResource(R.string.empty_ledger_text)) {
+        PrimaryButton(stringResource(R.string.import_screenshot), onImport, Modifier.padding(top = 12.dp).fillMaxWidth(), icon = Icons.Default.Image)
+        SecondaryButton(stringResource(R.string.add_manually), onAdd, Modifier.fillMaxWidth(), icon = Icons.Default.Edit)
     }
 }

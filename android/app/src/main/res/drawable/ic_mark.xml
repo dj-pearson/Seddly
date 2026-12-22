@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MARK_PATH from website/brand/mark.mjs, cropped to its painted edges. Tinted where it is used. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="656"
+    android:viewportHeight="656">
+    <group
+        android:translateX="-184"
+        android:translateY="-184">
+        <path
+            android:pathData="M664 268H386a130 130 0 0 0-130 130v92a130 130 0 0 0 130 130h16l60 136L768 372"
+            android:strokeWidth="96"
+            android:strokeColor="#FF000000"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

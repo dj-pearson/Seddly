@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For what Android draws before Compose does. Screens use ui/theme/Theme.kt. -->
+<resources>
+    <color name="window_background">#FBFBFD</color>
+    <color name="splash_mark">#3F4FD6</color>
+    <color name="widget_loading_text">#575A77</color>
+</resources>

@@ -1,11 +1,14 @@
 package com.pearsonmedia.seddly.ui.components
 
 import android.os.Parcelable
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.DatePicker
@@ -18,6 +21,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -34,9 +38,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.data.local.entity.CommitmentCategory
+import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
 import com.pearsonmedia.seddly.domain.DeadlineRules
 import com.pearsonmedia.seddly.domain.MoneyParser
+import com.pearsonmedia.seddly.ui.label
 import kotlinx.parcelize.Parcelize
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 /** What the user is typing. Shared by manual entry, screenshot review and editing. */
 @Parcelize
@@ -56,7 +64,26 @@ data class CommitmentFormState(
     /** Null when empty. Check [isAmountValid] first: null must never hide a typing error. */
     val dollarAmount: Double? get() = if (amount.isBlank()) null else MoneyParser.parse(amount)?.toDouble()
 
+    /** Writes the form into an existing commitment and leaves everything else as it is. */
+    fun applyTo(commitment: CommitmentEntity): CommitmentEntity = commitment.copy(
+        entityName = entityName.trim(),
+        summary = summary.trim(),
+        category = category.value,
+        deadline = deadline,
+        dollarAmount = dollarAmount,
+        notes = notes.trim().ifEmpty { null }
+    )
+
     companion object {
+        fun from(commitment: CommitmentEntity) = CommitmentFormState(
+            entityName = commitment.entityName,
+            summary = commitment.summary,
+            category = CommitmentCategory.fromValue(commitment.category),
+            deadline = commitment.deadline,
+            amount = commitment.dollarAmount?.let { BigDecimal.valueOf(it).setScale(2, RoundingMode.HALF_UP).toPlainString() }.orEmpty(),
+            notes = commitment.notes.orEmpty()
+        )
+
         const val MAX_ENTITY = 100
         const val MAX_SUMMARY = 500
         const val MAX_NOTES = 5_000
@@ -113,7 +140,9 @@ fun CommitmentForm(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        CategoryField(state.category) { onChange(state.copy(category = it)) }
+        CategoryField(
+            state.category, CommitmentCategory.entries, R.string.form_category, R.string.category_uncategorized
+        ) { onChange(state.copy(category = it)) }
         OutlinedTextField(
             value = state.notes,
             onValueChange = { onChange(state.copy(notes = it.take(CommitmentFormState.MAX_NOTES))) },
@@ -136,8 +165,14 @@ fun CommitmentForm(
 /** Converts between the picker's UTC days and the stored local noon. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DeadlinePickerDialog(deadline: Long?, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
-    val picker = rememberDatePickerState(initialSelectedDateMillis = deadline?.let { DeadlineRules.toPicker(it) })
+fun DeadlinePickerDialog(deadline: Long?, onPick: (Long) -> Unit, onDismiss: () -> Unit, futureOnly: Boolean = false) {
+    val today = DeadlineRules.toPicker(System.currentTimeMillis())
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = deadline?.let { DeadlineRules.toPicker(it) },
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = !futureOnly || utcTimeMillis > today
+        }
+    )
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -151,7 +186,8 @@ fun DeadlinePickerDialog(deadline: Long?, onPick: (Long) -> Unit, onDismiss: () 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     ) {
-        DatePicker(state = picker)
+        // Large text makes the calendar taller than a phone.
+        DatePicker(state = picker, modifier = Modifier.verticalScroll(rememberScrollState()))
     }
 }
 
@@ -183,21 +219,31 @@ private fun DeadlineField(deadline: Long?, onPick: () -> Unit, onClear: () -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CategoryField(category: CommitmentCategory, onChange: (CommitmentCategory) -> Unit) {
+fun CategoryField(
+    category: CommitmentCategory,
+    options: List<CommitmentCategory>,
+    @StringRes label: Int,
+    /** What to call the choice that is none of the others. */
+    @StringRes generalLabel: Int,
+    onChange: (CommitmentCategory) -> Unit
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    @Composable
+    fun name(option: CommitmentCategory) =
+        stringResource(if (option == CommitmentCategory.UNCATEGORIZED) generalLabel else option.label)
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         OutlinedTextField(
-            value = category.displayName,
+            value = name(category),
             onValueChange = {},
             readOnly = true,
-            label = { Text(stringResource(R.string.form_category)) },
+            label = { Text(stringResource(label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            CommitmentCategory.entries.forEach { option ->
+            options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option.displayName) },
+                    text = { Text(name(option)) },
                     onClick = {
                         onChange(option)
                         expanded = false

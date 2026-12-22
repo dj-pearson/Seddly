@@ -1,133 +1,179 @@
+@file:OptIn(ExperimentalTextApi::class)
+
 package com.pearsonmedia.seddly.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import com.pearsonmedia.seddly.R
 
-// Seddly Brand Colors
-object SeddlyColors {
-    val Primary = Color(0xFF3F4FD6)
+/** A readable text colour and the quiet background it sits on. */
+@Immutable
+data class Tone(val text: Color, val wash: Color)
 
-    /** Accent surfaces on dark. White text on it, never accent-coloured text. */
-    val PrimaryDark = Color(0xFF5B68EA)
+/**
+ * The website's tokens (website/src/styles/global.css), so the app and the site
+ * look like one product. Every text colour reaches 4.5:1 on its own background.
+ */
+@Immutable
+data class SeddlyPalette(
+    val paper: Color,
+    val surface: Color,
+    val sunken: Color,
+    val ink: Color,
+    val muted: Color,
+    val rule: Color,
+    val ruleStrong: Color,
+    /** Fills buttons, always under white. Too dark for text on the dark theme. */
+    val accent: Color,
+    val accentText: Color,
+    val accentWash: Color,
+    val late: Tone,
+    val kept: Tone,
+    val due: Tone
+)
 
-    /** Accent-coloured text and icons on dark. */
-    val PrimaryOnDark = Color(0xFFA3ADFF)
-    val Secondary = Color(0xFF34A853)
-    val SecondaryDark = Color(0xFF81C995)
-    val Error = Color(0xFFEA4335)
-    val ErrorDark = Color(0xFFFF6E6E)
-
-    // Status colors
-    val Pending = Color(0xFFFFA726)
-    val Fulfilled = Color(0xFF66BB6A)
-    val Overdue = Color(0xFFEF5350)
-    val Disputed = Color(0xFFAB47BC)
-    val Dismissed = Color(0xFF78909C)
-
-    // Confidence
-    val ConfidenceHigh = Color(0xFF43A047)
-    val ConfidenceMedium = Color(0xFFFFA000)
-    val ConfidenceLow = Color(0xFFE53935)
-
-    // Urgency
-    val UrgencyOverdue = Color(0xFFD32F2F)
-    val UrgencyApproaching = Color(0xFFF57C00)
-    val UrgencySafe = Color(0xFF388E3C)
-
-    fun statusColor(status: String): Color = when (status) {
-        "pending" -> Pending
-        "fulfilled" -> Fulfilled
-        "overdue" -> Overdue
-        "disputed" -> Disputed
-        "dismissed" -> Dismissed
-        else -> Pending
-    }
-
-    /** [score] is 0-10. */
-    fun confidenceColor(score: Int): Color = when {
-        score >= 7 -> ConfidenceHigh
-        score >= 4 -> ConfidenceMedium
-        else -> ConfidenceLow
-    }
-
-    fun urgencyColor(level: String): Color = when (level) {
-        "OVERDUE" -> UrgencyOverdue
-        "APPROACHING" -> UrgencyApproaching
-        "SAFE" -> UrgencySafe
-        else -> Color.Transparent
-    }
-}
-
-// Spacing constants matching iOS design system
-object SeddlySpacing {
-    val XXS = 2
-    val XS = 4
-    val SM = 6
-    val MD = 8
-    val LG = 12
-    val XL = 16
-    val XXL = 24
-}
-
-private val LightColorScheme = lightColorScheme(
-    primary = SeddlyColors.Primary,
-    secondary = SeddlyColors.Secondary,
-    error = SeddlyColors.Error,
-    background = Color(0xFFFAFAFA),
+private val LightPalette = SeddlyPalette(
+    paper = Color(0xFFFBFBFD),
     surface = Color.White,
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    surfaceVariant = Color(0xFFF5F5F5),
-    // Material fills anything left out with its own purple.
-    primaryContainer = Color(0xFFDFE2FF),
-    onPrimaryContainer = Color(0xFF1B1D33),
-    secondaryContainer = Color(0xFFDFE2FF),
-    onSecondaryContainer = Color(0xFF1B1D33),
-    surfaceTint = SeddlyColors.Primary,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF6F7FC),
-    surfaceContainer = Color(0xFFF1F2F9),
-    surfaceContainerHigh = Color(0xFFECEEF6),
-    surfaceContainerHighest = Color(0xFFE8EAF3)
+    sunken = Color(0xFFF1F2F8),
+    ink = Color(0xFF14152B),
+    muted = Color(0xFF575A77),
+    rule = Color(0xFFDFE1EC),
+    ruleStrong = Color(0xFF8A8EAB),
+    accent = Color(0xFF3F4FD6),
+    accentText = Color(0xFF3F4FD6),
+    accentWash = Color(0xFFECEEFC),
+    late = Tone(Color(0xFFB3261E), Color(0xFFFBECEB)),
+    kept = Tone(Color(0xFF1C6B41), Color(0xFFE7F4EC)),
+    due = Tone(Color(0xFF8A4B00), Color(0xFFFBF0E0))
 )
 
-private val DarkColorScheme = darkColorScheme(
-    // Text buttons and icons use this one, so it is the readable accent.
-    primary = SeddlyColors.PrimaryOnDark,
-    primaryContainer = SeddlyColors.PrimaryDark,
-    onPrimaryContainer = Color.White,
-    secondary = SeddlyColors.SecondaryDark,
-    error = SeddlyColors.ErrorDark,
-    background = Color(0xFF121212),
-    surface = Color(0xFF1E1E1E),
-    onPrimary = Color(0xFF1B1D33),
-    onSecondary = Color(0xFF003A20),
-    onBackground = Color(0xFFE6E1E5),
-    onSurface = Color(0xFFE6E1E5),
-    surfaceVariant = Color(0xFF2C2C2C),
-    secondaryContainer = Color(0xFF353A66),
-    onSecondaryContainer = Color(0xFFDFE2FF),
-    surfaceTint = SeddlyColors.PrimaryOnDark,
-    surfaceContainerLowest = Color(0xFF0E0F1C),
-    surfaceContainerLow = Color(0xFF1A1B24),
-    surfaceContainer = Color(0xFF1F202A),
-    surfaceContainerHigh = Color(0xFF282A35),
-    surfaceContainerHighest = Color(0xFF31333F)
+private val DarkPalette = SeddlyPalette(
+    paper = Color(0xFF0F101B),
+    surface = Color(0xFF181A29),
+    sunken = Color(0xFF141522),
+    ink = Color(0xFFEEEFF8),
+    muted = Color(0xFFA7ABC6),
+    rule = Color(0xFF2A2D42),
+    ruleStrong = Color(0xFF70759A),
+    accent = Color(0xFF5B68EA),
+    accentText = Color(0xFFA3ADFF),
+    accentWash = Color(0xFF20243F),
+    late = Tone(Color(0xFFFF9D94), Color(0xFF3A1C1C)),
+    kept = Tone(Color(0xFF7FD6A3), Color(0xFF143022)),
+    due = Tone(Color(0xFFF0B768), Color(0xFF35260F))
 )
 
-@Composable
-fun SeddlyTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
-) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        content = content
+private val LocalPalette = staticCompositionLocalOf { LightPalette }
+
+object SeddlyTheme {
+    val colors: SeddlyPalette
+        @Composable get() = LocalPalette.current
+}
+
+// Material fills any role left out with its own purple, so all of them are named.
+private fun colorScheme(p: SeddlyPalette, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+    // Text buttons, cursors and selected icons use this one, so it is the readable accent.
+    primary = p.accentText,
+    onPrimary = if (dark) p.paper else Color.White,
+    primaryContainer = p.accentWash,
+    onPrimaryContainer = p.accentText,
+    inversePrimary = if (dark) Color(0xFF3F4FD6) else Color(0xFFA3ADFF),
+    secondary = p.accentText,
+    onSecondary = if (dark) p.paper else Color.White,
+    secondaryContainer = p.accentWash,
+    onSecondaryContainer = p.accentText,
+    tertiary = p.kept.text,
+    onTertiary = if (dark) p.paper else Color.White,
+    tertiaryContainer = p.kept.wash,
+    onTertiaryContainer = p.kept.text,
+    error = p.late.text,
+    onError = if (dark) p.paper else Color.White,
+    errorContainer = p.late.wash,
+    onErrorContainer = p.late.text,
+    background = p.paper,
+    onBackground = p.ink,
+    surface = p.paper,
+    onSurface = p.ink,
+    surfaceVariant = p.sunken,
+    onSurfaceVariant = p.muted,
+    surfaceTint = p.accentText,
+    inverseSurface = if (dark) Color(0xFFEEEFF8) else Color(0xFF1F2140),
+    inverseOnSurface = if (dark) Color(0xFF14152B) else Color(0xFFF1F2F8),
+    outline = p.ruleStrong,
+    outlineVariant = p.rule,
+    surfaceBright = p.surface,
+    surfaceDim = p.sunken,
+    surfaceContainerLowest = p.surface,
+    surfaceContainerLow = p.surface,
+    surfaceContainer = p.surface,
+    surfaceContainerHigh = p.surface,
+    surfaceContainerHighest = p.sunken
+)
+
+private val InstrumentSans = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
+        Font(R.font.instrument_sans, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+    }
+)
+
+private val SeddlyTypography = Typography().run {
+    fun TextStyle.brand(weight: FontWeight? = fontWeight, spacing: Double = 0.0) =
+        copy(fontFamily = InstrumentSans, fontWeight = weight, letterSpacing = spacing.em)
+    Typography(
+        displayLarge = displayLarge.brand(FontWeight.Bold, -0.03),
+        displayMedium = displayMedium.brand(FontWeight.Bold, -0.03),
+        displaySmall = displaySmall.brand(FontWeight.Bold, -0.03),
+        headlineLarge = headlineLarge.brand(FontWeight.Bold, -0.025),
+        headlineMedium = headlineMedium.brand(FontWeight.Bold, -0.025),
+        headlineSmall = headlineSmall.brand(FontWeight.Bold, -0.02),
+        titleLarge = titleLarge.brand(FontWeight.SemiBold, -0.015),
+        titleMedium = titleMedium.brand(FontWeight.SemiBold, -0.01),
+        titleSmall = titleSmall.brand(FontWeight.SemiBold),
+        bodyLarge = bodyLarge.brand(),
+        bodyMedium = bodyMedium.brand(),
+        bodySmall = bodySmall.brand(),
+        labelLarge = labelLarge.brand(FontWeight.SemiBold),
+        labelMedium = labelMedium.brand(FontWeight.SemiBold),
+        labelSmall = labelSmall.brand(FontWeight.SemiBold)
     )
+}
+
+private val SeddlyShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp)
+)
+
+/** For the home screen widget, which is not drawn by [SeddlyTheme]. */
+fun seddlyColorScheme(dark: Boolean): ColorScheme = colorScheme(if (dark) DarkPalette else LightPalette, dark)
+
+/** Fixed brand colours: wallpaper-based colour would make "overdue" look different on every phone. */
+@Composable
+fun SeddlyTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val palette = if (darkTheme) DarkPalette else LightPalette
+    CompositionLocalProvider(LocalPalette provides palette) {
+        MaterialTheme(colorScheme(palette, darkTheme), SeddlyShapes, SeddlyTypography, content)
+    }
 }

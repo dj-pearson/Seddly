@@ -23,7 +23,7 @@ class WidgetTest {
     @get:Rule
     val storage = TestStorage()
 
-    private fun render(state: WidgetState, check: androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest.() -> Unit) =
+    private fun render(state: WidgetState?, check: androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest.() -> Unit) =
         runGlanceAppWidgetUnitTest {
             setContext(context)
             setAppWidgetSize(DpSize(180.dp, 200.dp))
@@ -52,5 +52,10 @@ class WidgetTest {
     @Test
     fun `says so when there is nothing to show`() = render(WidgetState.from(emptyList())) {
         onNode(hasText(context.getString(com.pearsonmedia.seddly.R.string.widget_empty))).assertExists()
+    }
+
+    @Test
+    fun `shows nothing while the app lock is on`() = render(null) {
+        onNode(hasText(context.getString(com.pearsonmedia.seddly.R.string.widget_locked))).assertExists()
     }
 }

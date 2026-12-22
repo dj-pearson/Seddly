@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.isDialog
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pearsonmedia.seddly.data.local.entity.CommitmentCategory
+import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.data.local.entity.ProcessingQueueEntry
 import com.pearsonmedia.seddly.data.remote.ServiceFailure
 import com.pearsonmedia.seddly.data.settings.SettingsSnapshot
@@ -36,11 +39,13 @@ import com.pearsonmedia.seddly.support.TestStorage
 import com.pearsonmedia.seddly.support.commitment
 import com.pearsonmedia.seddly.support.day
 import com.pearsonmedia.seddly.ui.components.CommitmentFormState
+import com.pearsonmedia.seddly.ui.components.CommitmentRow
 import com.pearsonmedia.seddly.ui.screens.capture.CaptureReviewContent
 import com.pearsonmedia.seddly.ui.screens.capture.CaptureUiState
 import com.pearsonmedia.seddly.ui.screens.capture.ReviewItem
-import com.pearsonmedia.seddly.ui.screens.detail.CommitmentDetailScreen
-import com.pearsonmedia.seddly.ui.screens.detail.CommitmentDetailViewModel
+import com.pearsonmedia.seddly.ui.screens.detail.DetailActions
+import com.pearsonmedia.seddly.ui.screens.detail.DetailContent
+import com.pearsonmedia.seddly.ui.screens.detail.DetailUiState
 import com.pearsonmedia.seddly.ui.screens.ledger.LedgerScreen
 import com.pearsonmedia.seddly.ui.screens.ledger.LedgerViewModel
 import com.pearsonmedia.seddly.ui.screens.paywall.PaywallContent
@@ -52,8 +57,6 @@ import com.pearsonmedia.seddly.ui.screens.settings.SettingsActivityState
 import com.pearsonmedia.seddly.ui.screens.settings.SettingsContent
 import com.pearsonmedia.seddly.ui.screens.settings.SettingsUiState
 import com.pearsonmedia.seddly.ui.theme.SeddlyTheme
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -221,8 +224,8 @@ class ScreenTest {
             storage.repository.create(commitment(id = "b", entityName = "Acme", summary = "Send keys", deadline = day(1)).copy(source = "auto", confidenceScore = 9))
             storage.repository.create(commitment().copy(needsReview = true))
         }
-        val viewModel = LedgerViewModel(storage.repository, storage.database.processingQueueDao())
-        show { LedgerScreen({}, {}, {}, {}, viewModel) }
+        val viewModel = LedgerViewModel(storage.repository, storage.changes, storage.database.processingQueueDao(), storage.tier)
+        show { LedgerScreen({}, {}, {}, {}, {}, viewModel) }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Send keys").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("1 item to review").assertExists()
         draw("ledger")
@@ -233,24 +236,32 @@ class ScreenTest {
 
     @Test
     fun `empty ledger offers both ways to start`() {
-        val viewModel = LedgerViewModel(storage.repository, storage.database.processingQueueDao())
-        show { LedgerScreen({}, {}, {}, {}, viewModel) }
+        val viewModel = LedgerViewModel(storage.repository, storage.changes, storage.database.processingQueueDao(), storage.tier)
+        show { LedgerScreen({}, {}, {}, {}, {}, viewModel) }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("No commitments yet").fetchSemanticsNodes().isNotEmpty() }
         draw("ledger_empty")
     }
 
     @Test
-    fun detail() {
-        runBlocking {
-            storage.repository.create(commitment(id = "a", deadline = day(-2)).copy(dollarAmount = 1800.0, source = "auto", confidenceScore = 8))
-        }
-        val viewModel = CommitmentDetailViewModel(
-            storage.repository, CoroutineScope(Dispatchers.Default),
-            androidx.lifecycle.SavedStateHandle(mapOf(CommitmentDetailViewModel.ARG_ID to "a"))
-        )
-        show { CommitmentDetailScreen({}, {}, viewModel) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Fix the heater").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("$1,800.00").assertExists()
-        draw("detail")
+    fun `TalkBack can do what a swipe does`() {
+        val row = commitment(deadline = day(-2))
+        val done = mutableListOf<String>()
+        show { CommitmentRow(row, false, false, {}, { done += "select" }, { done += "fulfil" }, { done += "dismiss" }, { done += "snooze" }) }
+        val actions = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Mark fulfilled", "Dismiss", "Snooze for 3 days", "Select"), actions.map { it.label })
+        actions.forEach { it.action() }
+        assertEquals(listOf("fulfil", "dismiss", "snooze", "select"), done)
+    }
+
+    @Test
+    fun `detail offers status changes and the calendar`() {
+        val calls = mutableListOf<Any>()
+        val row = commitment(deadline = day(-2), status = "overdue").copy(dollarAmount = 1800.0)
+        show { DetailContent(DetailUiState(row, "p", isLoading = false), DetailActions(onStatus = { calls += it }, onAddToCalendar = { calls += "calendar"; true })) }
+        compose.onNodeWithText("$1,800").assertExists()
+        compose.onNodeWithText("Mark fulfilled").performScrollTo().performClick()
+        compose.onNodeWithText("Add to calendar").performScrollTo().performClick()
+        assertEquals(listOf(CommitmentStatus.FULFILLED, "calendar"), calls)
     }
 }

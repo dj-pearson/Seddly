@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MARK_PATH from website/brand/mark.mjs, inside the two-thirds circle Android shows. 288dp is the size it asks for. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="VectorRaster"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:pivotX="512"
+        android:pivotY="512"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <path
+            android:pathData="M664 268H386a130 130 0 0 0-130 130v92a130 130 0 0 0 130 130h16l60 136L768 372"
+            android:strokeWidth="96"
+            android:strokeColor="@color/splash_mark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

@@ -2,6 +2,7 @@ package com.pearsonmedia.seddly.ui.screens.review
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.data.local.dao.ProcessingQueueDao
 import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
 import com.pearsonmedia.seddly.data.local.entity.ProcessingQueueEntry
@@ -9,6 +10,9 @@ import com.pearsonmedia.seddly.data.local.entity.ProcessingStatus
 import com.pearsonmedia.seddly.data.repository.CommitmentRepository
 import com.pearsonmedia.seddly.data.repository.SaveResult
 import com.pearsonmedia.seddly.service.capture.ScanScheduler
+import com.pearsonmedia.seddly.ui.UndoableChanges
+import com.pearsonmedia.seddly.ui.UserMessage
+import com.pearsonmedia.seddly.ui.UserMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,7 +37,9 @@ data class ReviewQueueUiState(
 class ReviewQueueViewModel @Inject constructor(
     private val queue: ProcessingQueueDao,
     private val repository: CommitmentRepository,
-    private val scans: ScanScheduler
+    private val scans: ScanScheduler,
+    private val changes: UndoableChanges,
+    private val messages: UserMessages
 ) : ViewModel() {
 
     private val limitReached = MutableStateFlow(false)
@@ -48,11 +54,20 @@ class ReviewQueueViewModel @Inject constructor(
     }
 
     fun discardCommitment(id: String) {
-        viewModelScope.launch { repository.delete(id) }
+        viewModelScope.launch { changes.delete(id) }
     }
 
     fun discardScreenshot(id: String) {
-        viewModelScope.launch { queue.updateStatus(id, ProcessingStatus.SKIPPED.value) }
+        viewModelScope.launch {
+            val previous = queue.getById(id)?.processingStatus ?: return@launch
+            queue.updateStatus(id, ProcessingStatus.SKIPPED.value)
+            messages.show(
+                UserMessage(undo = {
+                    queue.updateStatus(id, previous)
+                    true
+                }) { it.getString(R.string.review_discarded) }
+            )
+        }
     }
 
     fun retry(id: String) {

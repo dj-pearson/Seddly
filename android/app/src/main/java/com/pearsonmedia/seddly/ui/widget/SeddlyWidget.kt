@@ -14,11 +14,11 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.action.clickable
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -32,19 +32,23 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.material3.ColorProviders
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.pearsonmedia.seddly.R
 import com.pearsonmedia.seddly.data.local.dao.CommitmentDao
 import com.pearsonmedia.seddly.data.local.dao.WidgetRow
+import com.pearsonmedia.seddly.data.settings.AppSettings
 import com.pearsonmedia.seddly.domain.DeadlineRules
 import com.pearsonmedia.seddly.ui.MainActivity
 import com.pearsonmedia.seddly.ui.components.dueLabel
+import com.pearsonmedia.seddly.ui.theme.seddlyColorScheme
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
 /** What the widget shows, worked out apart from how it is drawn. */
@@ -60,6 +64,9 @@ data class WidgetState(val overdueCount: Int, val openCount: Int, val upcoming: 
     }
 }
 
+/** The app's own colours in place of ones taken from the wallpaper. */
+private val WidgetColors = ColorProviders(light = seddlyColorScheme(dark = false), dark = seddlyColorScheme(dark = true))
+
 /** Overdue count and the next commitments due, read from the database on this device. */
 class SeddlyWidget : GlanceAppWidget() {
 
@@ -67,18 +74,22 @@ class SeddlyWidget : GlanceAppWidget() {
     @InstallIn(SingletonComponent::class)
     interface Dependencies {
         fun commitmentDao(): CommitmentDao
+        fun settings(): AppSettings
     }
 
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM, LARGE))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val rows = EntryPointAccessors.fromApplication(context.applicationContext, Dependencies::class.java)
-            .commitmentDao().observeOpenForWidget()
-        val initial = rows.first()
+        val app = EntryPointAccessors.fromApplication(context.applicationContext, Dependencies::class.java)
+        // With the app lock on, the home screen must not show what the app hides.
+        val states = combine(app.commitmentDao().observeOpenForWidget(), app.settings().snapshot) { rows, settings ->
+            if (settings.appLockEnabled) null else rows
+        }
+        val initial = states.first()
         provideContent {
             // Keeps following the database while the widget session is alive.
-            val current by rows.collectAsState(initial)
-            GlanceTheme { WidgetContent(WidgetState.from(current)) }
+            val current by states.collectAsState(initial)
+            GlanceTheme(WidgetColors) { WidgetContent(current?.let { WidgetState.from(it) }) }
         }
     }
 
@@ -90,7 +101,7 @@ class SeddlyWidget : GlanceAppWidget() {
 }
 
 @Composable
-internal fun WidgetContent(state: WidgetState) {
+internal fun WidgetContent(state: WidgetState?) {
     val context = LocalContext.current
     val size = LocalSize.current
     val rowCount = when {
@@ -107,7 +118,7 @@ internal fun WidgetContent(state: WidgetState) {
             .clickable(actionStartActivity(openIntent(context, "seddly://ledger")))
     ) {
         Header(state)
-        if (rowCount > 0) {
+        if (state != null && rowCount > 0) {
             Spacer(GlanceModifier.height(6.dp))
             if (state.upcoming.isEmpty()) {
                 Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -124,7 +135,7 @@ internal fun WidgetContent(state: WidgetState) {
 }
 
 @Composable
-private fun Header(state: WidgetState) {
+private fun Header(state: WidgetState?) {
     val context = LocalContext.current
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -134,15 +145,16 @@ private fun Header(state: WidgetState) {
         Spacer(GlanceModifier.width(8.dp))
         Text(
             text = when {
-                state.overdueCount > 0 -> context.getString(R.string.widget_overdue, state.overdueCount)
-                state.openCount > 0 -> context.getString(R.string.widget_open, state.openCount)
+                state == null -> context.getString(R.string.widget_locked)
+                state.overdueCount > 0 -> context.resources.getQuantityString(R.plurals.count_overdue, state.overdueCount, state.overdueCount)
+                state.openCount > 0 -> context.resources.getQuantityString(R.plurals.count_open, state.openCount, state.openCount)
                 else -> context.getString(R.string.widget_none)
             },
             maxLines = 1,
             style = TextStyle(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (state.overdueCount > 0) GlanceTheme.colors.error else GlanceTheme.colors.onSurfaceVariant
+                color = if (state != null && state.overdueCount > 0) GlanceTheme.colors.error else GlanceTheme.colors.onSurfaceVariant
             )
         )
     }
