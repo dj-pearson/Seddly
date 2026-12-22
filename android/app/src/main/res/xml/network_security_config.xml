@@ -1,24 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    HTTPS only, trusting the system's certificate authorities. Certificates are
+    not pinned: the backend's host rotates them without notice, and a stale pin
+    would cut off every cloud feature until people installed an update.
+-->
 <network-security-config>
-    <!-- Only allow HTTPS in production -->
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
 
-    <!-- Pin certificates for Supabase API -->
-    <domain-config>
-        <domain includeSubdomains="true">supabase.co</domain>
-        <pin-set expiration="2027-01-01">
-            <!-- Cloudflare Inc ECC CA-2 intermediate -->
-            <pin digest="SHA-256">eLBnhH/VrGBKMhhtpOas9x/8GJrAYkmFKICMCxuY2HM=</pin>
-            <!-- Backup pin: Let's Encrypt R3 -->
-            <pin digest="SHA-256">jQJTbIh0grw0/1TkHSumWb+Fs0Ggogr621gT3PvPKG0=</pin>
-        </pin-set>
-    </domain-config>
-
-    <!-- Debug config allows localhost -->
+    <!-- Lets a debug build be inspected through a local proxy. -->
     <debug-overrides>
         <trust-anchors>
             <certificates src="user" />

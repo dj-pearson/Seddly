@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Data extraction rules: prevent cloud backup of sensitive data -->
+<!-- Nothing leaves the phone in a backup or a device transfer. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" />
@@ -9,5 +9,6 @@
     <device-transfer>
         <exclude domain="sharedpref" />
         <exclude domain="database" />
+        <exclude domain="file" path="." />
     </device-transfer>
 </data-extraction-rules>
