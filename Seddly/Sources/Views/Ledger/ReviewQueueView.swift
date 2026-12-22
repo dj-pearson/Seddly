@@ -31,83 +31,29 @@ struct ReviewQueueView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if pendingReview.isEmpty && stoppedItems.isEmpty {
+            List {
+                if searchText.isEmpty, !stoppedItems.isEmpty { stoppedSection }
+                if !filteredReview.isEmpty { reviewSection }
+            }
+            .overlay {
+                if pendingReview.isEmpty, stoppedItems.isEmpty {
                     ContentUnavailableView(
-                        "All Caught Up",
-                        systemImage: "checkmark.circle",
-                        description: Text("No commitments need your review right now.")
+                        "All caught up", systemImage: "checkmark.circle", description: Text("Nothing needs your review.")
                     )
-                } else if filteredReview.isEmpty && !searchText.isEmpty {
+                } else if filteredReview.isEmpty, !searchText.isEmpty {
                     ContentUnavailableView.search(text: searchText)
-                } else {
-                    List {
-                        if searchText.isEmpty && !stoppedItems.isEmpty { stoppedSection }
-
-                        if !filteredReview.isEmpty {
-                            Section {
-                                Text("Seddly isn't sure about these. Keep the real commitments and dismiss the rest.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        ForEach(filteredReview) { commitment in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(commitment.entityName)
-                                        .font(.subheadline)
-                                        .fontWeight(.semibold)
-                                    Spacer()
-                                    ConfidenceBadgeView(score: commitment.confidenceScore)
-                                }
-
-                                Text(commitment.summary)
-                                    .font(.body)
-
-                                if let reasoning = commitment.aiReasoning {
-                                    Text(reasoning)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                HStack {
-                                    Button {
-                                        services.store.update(commitment) { $0.needsAIProcessing = false }
-                                        ClassifierFeedbackService.recordAutoDetection()
-                                    } label: {
-                                        Label("Keep", systemImage: "checkmark")
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .controlSize(.small)
-
-                                    Button {
-                                        services.store.update(commitment) {
-                                            $0.status = .dismissed
-                                            $0.needsAIProcessing = false
-                                        }
-                                        ClassifierFeedbackService.recordDismissal()
-                                    } label: {
-                                        Label("Dismiss", systemImage: "xmark")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
                 }
             }
-            .navigationTitle("Review Queue")
+            .navigationTitle("Review")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Search by name or summary")
+            .searchable(text: $searchText, prompt: "Name or promise")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .accessibilityIdentifier("review.done")
                 }
             }
-            .alert("Something went wrong", isPresented: Binding(
+            .alert("Not saved", isPresented: Binding(
                 read: { errorMessage != nil }, write: { if !$0 { errorMessage = nil } }
             )) {
                 Button("OK", role: .cancel) {}
@@ -117,45 +63,97 @@ struct ReviewQueueView: View {
         }
     }
 
-    private var stoppedSection: some View {
+    // MARK: - Unclear commitments
+
+    private var reviewSection: some View {
         Section {
+            ForEach(filteredReview) { commitment in
+                VStack(alignment: .leading, spacing: SeddlySpacing.md) {
+                    Text(commitment.entityName)
+                        .font(.subheadline.weight(.semibold))
+                    Text(commitment.summary)
+                    ConfidenceBadgeView(score: commitment.confidenceScore)
+                    if let reasoning = commitment.aiReasoning {
+                        Text(reasoning)
+                            .font(.footnote)
+                            .foregroundStyle(SeddlyColors.muted)
+                    }
+                    actionRow {
+                        Button("Keep") { keep(commitment) }
+                            .buttonStyle(.seddlyPrimary)
+                            .accessibilityIdentifier("review.keep")
+                        Button("Dismiss") { dismissItem(commitment) }
+                            .buttonStyle(.seddlySecondary)
+                            .accessibilityIdentifier("review.dismiss")
+                    }
+                }
+                .padding(.vertical, SeddlySpacing.xs)
+            }
+        } header: {
+            Text("Is this a commitment?")
+        } footer: {
+            Text("Seddly isn't sure about these. Keep the real ones.")
+        }
+    }
+
+    private func keep(_ commitment: LocalCommitment) {
+        services.store.update(commitment) { $0.needsAIProcessing = false }
+        ClassifierFeedbackService.recordAutoDetection()
+    }
+
+    private func dismissItem(_ commitment: LocalCommitment) {
+        services.store.update(commitment) {
+            $0.status = .dismissed
+            $0.needsAIProcessing = false
+        }
+        ClassifierFeedbackService.recordDismissal()
+    }
+
+    /// Side by side, or stacked when the text is too large for that.
+    private func actionRow(@ViewBuilder _ buttons: () -> some View) -> some View {
+        let buttons = buttons()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: SeddlySpacing.md) { buttons }
+            VStack(spacing: SeddlySpacing.md) { buttons }
+        }
+    }
+
+    // MARK: - Screenshots that stopped
+
+    private var stoppedSection: some View {
+        Section("Not finished") {
             ForEach(stoppedItems) { item in
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(item.failure?.title ?? "Not finished", systemImage: "exclamationmark.triangle")
+                VStack(alignment: .leading, spacing: SeddlySpacing.md) {
+                    Label(item.failure?.title ?? String(localized: "Not finished"), systemImage: "exclamationmark.triangle")
                         .font(.subheadline.weight(.semibold))
                     if let text = item.extractedText {
                         Text(text)
-                            .font(.caption)
+                            .font(.subheadline)
                             .lineLimit(2)
                     }
                     if let failure = item.failure {
                         Text(failure.nextStep)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.footnote)
+                            .foregroundStyle(SeddlyColors.muted)
                     }
-                    HStack {
-                        Button("Retry") { retry([item]) }
-                            .buttonStyle(.borderedProminent)
-                        if item.extractedText != nil {
-                            Button("Save Without AI") {
-                                attempt { try services.processing.keepOnDevice(item, in: modelContext) }
-                            }
-                            .buttonStyle(.bordered)
+                    Button("Try again") { retry([item]) }
+                        .buttonStyle(.seddlyPrimary)
+                    if item.extractedText != nil {
+                        Button("Save without AI") {
+                            attempt { try services.processing.keepOnDevice(item, in: modelContext) }
                         }
-                        Button("Remove", role: .destructive) {
-                            attempt { try services.processing.discard(item, in: modelContext) }
-                        }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.seddlySecondary)
                     }
-                    .controlSize(.small)
+                    Button("Remove") {
+                        attempt { try services.processing.discard(item, in: modelContext) }
+                    }
+                    .buttonStyle(.seddlySecondary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, SeddlySpacing.xs)
             }
             if stoppedItems.count > 1 {
-                Button("Retry All") { retry(stoppedItems) }
+                Button("Try all again") { retry(stoppedItems) }
             }
-        } header: {
-            Text("Not finished")
         }
         .disabled(services.processing.isRunning)
     }
@@ -169,7 +167,7 @@ struct ReviewQueueView: View {
         do {
             try action()
         } catch {
-            errorMessage = "This wasn't saved: \(error.localizedDescription) Try again."
+            errorMessage = String(localized: "\(error.localizedDescription) Try again.")
         }
     }
 }

@@ -68,7 +68,7 @@ actor ReminderScheduler {
             if let fire = plan.approaching {
                 requests.append(Request(
                     identifier: Identifier.approaching + item.id.uuidString,
-                    title: "Due tomorrow",
+                    title: String(localized: "Due tomorrow"),
                     body: "\(item.entityName): \(item.summary)",
                     fireDate: fire
                 ))
@@ -76,7 +76,7 @@ actor ReminderScheduler {
             if let fire = plan.overdue {
                 requests.append(Request(
                     identifier: Identifier.overdue + item.id.uuidString,
-                    title: "Now overdue",
+                    title: String(localized: "Now overdue"),
                     body: "\(item.entityName): \(item.summary)",
                     fireDate: fire
                 ))

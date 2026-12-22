@@ -11,9 +11,9 @@ final class CalendarService {
 
         var errorDescription: String? {
             switch self {
-            case .noAccess: "Seddly has no access to your calendar. Allow it in Settings, Privacy & Security, Calendars."
-            case .noDeadline: "This commitment has no deadline. Add one first."
-            case .noCalendar: "There is no calendar to add events to. Create one in the Calendar app first."
+            case .noAccess: String(localized: "Seddly has no access to your calendar. Allow it in Settings, Privacy & Security, Calendars.")
+            case .noDeadline: String(localized: "This commitment has no deadline. Add one first.")
+            case .noCalendar: String(localized: "There is no calendar to add events to. Create one in the Calendar app first.")
             }
         }
     }
@@ -65,8 +65,8 @@ final class CalendarService {
             event.startDate = deadline
             event.endDate = deadline
         }
-        var notes = "Tracked by Seddly\nStatus: \(commitment.status.label)"
-        if let amount = commitment.dollarAmount { notes += "\nAmount: \(amount.asDollars)" }
+        var notes = String(localized: "Status: \(commitment.status.label)")
+        if let amount = commitment.dollarAmount { notes += "\n" + String(localized: "Amount: \(amount.asDollars)") }
         if let text = commitment.notes, !text.isEmpty { notes += "\n\n\(text)" }
         event.notes = notes
         event.url = DeepLink.url(forCommitment: commitment.id)

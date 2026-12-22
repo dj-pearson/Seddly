@@ -23,6 +23,9 @@ enum SubscriptionTier: String, Codable, Comparable, Sendable, CaseIterable {
         }
     }
 
+    /// Active commitments the plan allows. Nil means no limit.
+    var activeLimit: Int? { self == .free ? AppConstants.maxFreeCommitments : nil }
+
     init?(wireValue: String) {
         switch wireValue {
         case "free": self = .free

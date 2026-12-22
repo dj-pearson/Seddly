@@ -107,11 +107,7 @@ final class CommitmentStore {
         commitment.status = DeadlineRules.reconciledStatus(status: .pending, deadline: commitment.deadline)
         commitment.isAddedByExtension = Bundle.main.bundlePath.hasSuffix(".appex")
         context.insert(commitment)
-        // "Unknown sender" is not a person: grouping by it would give a score
-        // to nobody.
-        if commitment.entityName != OnDeviceParser.unknownCounterparty {
-            commitment.entity = entity(named: commitment.entityName, in: context)
-        }
+        linkEntity(of: commitment)
         return commitment
     }
 
@@ -127,16 +123,27 @@ final class CommitmentStore {
 
     // MARK: - Change
 
-    /// Applies `edit` and records it as a user change.
+    /// Applies `edit` and records it as a user change. A failure is reported by
+    /// the root view.
     func update(_ commitments: [LocalCommitment], _ edit: (LocalCommitment) -> Void) {
         guard !commitments.isEmpty else { return }
-        for commitment in commitments {
-            let deadlineBefore = commitment.deadline
-            edit(commitment)
-            if commitment.deadline != deadlineBefore { applyDeadline(to: commitment) }
-            markChanged(commitment)
-        }
-        saveReportingErrors(commitments.first?.modelContext)
+        for commitment in commitments { apply(edit, to: commitment) }
+        saveReportingErrors(commitments[0].modelContext)
+    }
+
+    /// The same for a form, which stays open and shows the error itself.
+    func edit(_ commitment: LocalCommitment, _ edit: (LocalCommitment) -> Void) throws {
+        guard let context = commitment.modelContext else { return }
+        apply(edit, to: commitment)
+        try save(context)
+    }
+
+    private func apply(_ edit: (LocalCommitment) -> Void, to commitment: LocalCommitment) {
+        let (name, deadline) = (commitment.entityName, commitment.deadline)
+        edit(commitment)
+        if commitment.deadline != deadline { applyDeadline(to: commitment) }
+        if commitment.entityName != name { linkEntity(of: commitment) }
+        markChanged(commitment)
     }
 
     func update(_ commitment: LocalCommitment, _ edit: (LocalCommitment) -> Void) {
@@ -144,7 +151,7 @@ final class CommitmentStore {
     }
 
     func setStatus(_ status: CommitmentStatus, for commitments: [LocalCommitment]) {
-        update(commitments) { $0.status = status }
+        update(commitments) { $0.status = DeadlineRules.reconciledStatus(status: status, deadline: $0.deadline) }
     }
 
     func setStatus(_ status: CommitmentStatus, for commitment: LocalCommitment) {
@@ -157,20 +164,21 @@ final class CommitmentStore {
         saveReportingErrors(commitment.modelContext)
     }
 
-    /// For forms bound straight to the model. Call when the edit is finished.
-    func commitEdits(to commitment: LocalCommitment) {
-        applyDeadline(to: commitment)
-        let key = EntityMatcher.key(commitment.entityName)
-        if let context = commitment.modelContext, commitment.entity.map({ EntityMatcher.key($0.name) }) != key,
-           !key.isEmpty, commitment.entityName != OnDeviceParser.unknownCounterparty {
-            commitment.entity = entity(named: commitment.entityName, in: context)
+    private func linkEntity(of commitment: LocalCommitment) {
+        // "Unknown sender" is not a person: grouping by it would give a score
+        // to nobody.
+        guard let context = commitment.modelContext,
+              commitment.entityName != OnDeviceParser.unknownCounterparty else {
+            commitment.entity = nil
+            return
         }
-        markChanged(commitment)
-        saveReportingErrors(commitment.modelContext)
+        commitment.entity = entity(named: commitment.entityName, in: context)
     }
 
     private func applyDeadline(to commitment: LocalCommitment) {
         commitment.deadline = commitment.deadline.map { DeadlineRules.normalized($0) }
+        // Without a deadline nothing can be overdue any more.
+        if commitment.deadline == nil, commitment.status == .overdue { commitment.status = .pending }
         commitment.status = DeadlineRules.reconciledStatus(status: commitment.status, deadline: commitment.deadline)
     }
 
@@ -283,8 +291,9 @@ final class CommitmentStore {
         do {
             try save(context, change: change)
         } catch {
-            saveErrorMessage = "Your last change wasn't saved: \(error.localizedDescription) "
-                + "Free up some storage and try again."
+            saveErrorMessage = String(
+                localized: "Your last change wasn't saved: \(error.localizedDescription) Free up some storage and try again."
+            )
         }
     }
 

@@ -71,9 +71,9 @@ struct SeddlyWidgetProvider: TimelineProvider {
 extension SeddlyWidgetEntry {
     /// Sample content for the widget gallery and previews.
     static let example = SeddlyWidgetEntry(date: .now, overdueCount: 1, openCount: 3, topCommitments: [
-        sample("Landlord", "Fix the kitchen tap", days: -2),
-        sample("Cable Co", "Refund $45 for the outage", days: 1),
-        sample("Acme Corp", "Pay the March invoice", days: 4),
+        sample(String(localized: "Landlord"), String(localized: "Fix the kitchen tap"), days: -2),
+        sample(String(localized: "Cable Co"), String(localized: "Refund $45 for the outage"), days: 1),
+        sample(String(localized: "Acme Corp"), String(localized: "Pay the March invoice"), days: 4),
     ])
 
     private static func sample(_ name: String, _ summary: String, days: Int) -> WidgetCommitment {
@@ -84,255 +84,134 @@ extension SeddlyWidgetEntry {
     }
 }
 
-// MARK: - Widget Views
+// MARK: - Views
 
 struct SeddlyWidgetEntryView: View {
-    var entry: SeddlyWidgetEntry
-    @Environment(\.widgetFamily) var family
+    let entry: SeddlyWidgetEntry
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.isAvailable { content } else { unavailable }
-    }
-
-    private var unavailable: some View {
-        VStack(spacing: 4) {
-            Image(systemName: "exclamationmark.triangle")
-            Text("Open Seddly to load your commitments")
-                .font(.caption)
-                .multilineTextAlignment(.center)
-        }
-        .foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch family {
-        case .systemSmall:
-            smallWidget
-        case .systemMedium:
-            mediumWidget
-        case .systemLarge:
-            largeWidget
-        default:
-            smallWidget
-        }
-    }
-
-    // MARK: Small Widget
-
-    private var smallWidget: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(Color.accentColor)
-                Text("Seddly")
-                    .font(.caption)
-                    .fontWeight(.bold)
+        if entry.isAvailable {
+            switch family {
+            case .systemMedium: medium
+            case .systemLarge: large
+            default: small
             }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: "exclamationmark.triangle")
+                Text("Open Seddly to load your commitments")
+                    .font(.footnote)
+            }
+            .foregroundStyle(SeddlyColors.muted)
+        }
+    }
 
-            Spacer()
-
-            if entry.overdueCount > 0 {
-                Text("\(entry.overdueCount)")
-                    .font(.system(size: 44, weight: .bold))
-                    .foregroundStyle(.red)
-                Text("overdue")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("\(entry.openCount)")
-                    .font(.system(size: 44, weight: .bold))
-                Text("open")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private var small: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            name
+            Spacer(minLength: 0)
+            count
+            if let next = entry.topCommitments.first {
+                Text(next.entityName)
+                    .font(.footnote)
+                    .foregroundStyle(SeddlyColors.muted)
+                    .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .widgetURL(smallWidgetURL)
+        .widgetURL(entry.topCommitments.first?.url)
     }
 
-    /// Small widget links to the most urgent commitment
-    private var smallWidgetURL: URL? {
-        entry.topCommitments.first?.url
-    }
-
-    // MARK: Medium Widget
-
-    private var mediumWidget: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Image(systemName: "checkmark.shield.fill")
-                        .foregroundStyle(Color.accentColor)
-                    Text("Seddly")
-                        .font(.caption)
-                        .fontWeight(.bold)
-                }
-
-                Spacer()
-
-                HStack(spacing: 16) {
-                    VStack {
-                        Text("\(entry.overdueCount)")
-                            .font(.title)
-                            .fontWeight(.bold)
-                            .foregroundStyle(entry.overdueCount > 0 ? Color.red : Color.primary)
-                        Text("Overdue")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    VStack {
-                        Text("\(entry.openCount)")
-                            .font(.title)
-                            .fontWeight(.bold)
-                        Text("Open")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+    private var medium: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                name
+                Spacer(minLength: 0)
+                count
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if entry.topCommitments.isEmpty { nothingOpen }
+                ForEach(entry.topCommitments.prefix(2)) { commitment in
+                    CommitmentLink(url: commitment.url) { WidgetRow(commitment: commitment) }
                 }
             }
-
-            Spacer()
-
-            if !entry.topCommitments.isEmpty {
-                VStack(alignment: .trailing, spacing: 6) {
-                    ForEach(entry.topCommitments.prefix(3)) { commitment in
-                        CommitmentLink(url: commitment.url) {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(commitment.isOverdue ? Color.red : Color.orange)
-                                    .frame(width: 6, height: 6)
-                                Text(commitment.entityName)
-                                    .font(.caption2)
-                                    .fontWeight(.medium)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding()
     }
 
-    // MARK: Large Widget — Commitment Timeline with Interactive Buttons
-
-    private var largeWidget: some View {
+    private var large: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Header
-            HStack {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(Color.accentColor)
-                Text("Seddly")
-                    .font(.headline)
-                    .fontWeight(.bold)
-
+            HStack(alignment: .firstTextBaseline) {
+                name
                 Spacer()
-
-                HStack(spacing: 12) {
-                    VStack(spacing: 0) {
-                        Text("\(entry.overdueCount)")
-                            .font(.title3.bold())
-                            .foregroundStyle(entry.overdueCount > 0 ? Color.red : Color.primary)
-                        Text("Overdue")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                count
+            }
+            if entry.topCommitments.isEmpty { nothingOpen }
+            ForEach(entry.topCommitments.prefix(4)) { commitment in
+                Divider()
+                HStack(spacing: 8) {
+                    CommitmentLink(url: commitment.url) { WidgetRow(commitment: commitment) }
+                    Button(intent: FulfillCommitmentIntent(commitmentID: commitment.id.uuidString)) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.title2)
+                            .foregroundStyle(SeddlyColors.fulfilled)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    VStack(spacing: 0) {
-                        Text("\(entry.openCount)")
-                            .font(.title3.bold())
-                        Text("Open")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mark as fulfilled: \(commitment.summary)")
                 }
             }
-            .padding(.bottom, 4)
-
-            Divider()
-
-            if entry.topCommitments.isEmpty {
-                Spacer()
-                HStack {
-                    Spacer()
-                    VStack(spacing: 8) {
-                        Image(systemName: "doc.text.magnifyingglass")
-                            .font(.title)
-                            .foregroundStyle(.secondary)
-                        Text("No open commitments")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                Spacer()
-            } else {
-                // Commitment timeline list with interactive buttons
-                ForEach(entry.topCommitments.prefix(5)) { commitment in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(commitment.isOverdue ? Color.red : Color.orange)
-                                .frame(width: 8, height: 8)
-
-                            Text(commitment.entityName)
-                                .font(.caption)
-                                .fontWeight(.semibold)
-                                .lineLimit(1)
-
-                            Spacer()
-
-                            if let deadline = commitment.deadline {
-                                Text(deadline, format: .dateTime.month().day())
-                                    .font(.caption2)
-                                    .foregroundStyle(commitment.isOverdue ? Color.red : Color.secondary)
-                            }
-                        }
-
-                        HStack {
-                            CommitmentLink(url: commitment.url) {
-                                Text(commitment.summary)
-                                    .font(.caption)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-
-                            Spacer()
-
-                            // Interactive buttons (iOS 17+)
-                            HStack(spacing: 8) {
-                                Button(intent: FulfillCommitmentIntent(commitmentID: commitment.id.uuidString)) {
-                                    Image(systemName: "checkmark.circle")
-                                        .font(.body)
-                                        .foregroundStyle(.green)
-                                        .accessibilityLabel("Mark fulfilled")
-                                }
-                                .buttonStyle(.plain)
-
-                                Button(intent: DismissCommitmentIntent(commitmentID: commitment.id.uuidString)) {
-                                    Image(systemName: "xmark.circle")
-                                        .font(.body)
-                                        .foregroundStyle(.gray)
-                                        .accessibilityLabel("Dismiss")
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-
-                    if commitment.id != entry.topCommitments.prefix(5).last?.id {
-                        Divider()
-                    }
-                }
-            }
-
             Spacer(minLength: 0)
         }
-        .padding()
+    }
+
+    private var name: some View {
+        Text(verbatim: "Seddly")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(SeddlyColors.accentText)
+    }
+
+    private var count: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(entry.overdueCount > 0 ? entry.overdueCount : entry.openCount, format: .number)
+                .font(.title.bold())
+            Text(entry.overdueCount > 0 ? "overdue" : "open")
+                .font(.footnote)
+        }
+        .foregroundStyle(entry.overdueCount > 0 ? SeddlyColors.overdue : .primary)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var nothingOpen: some View {
+        Text("No open commitments")
+            .font(.footnote)
+            .foregroundStyle(SeddlyColors.muted)
+    }
+}
+
+private struct WidgetRow: View {
+    let commitment: WidgetCommitment
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(commitment.summary)
+                .font(.footnote.weight(.medium))
+                .lineLimit(1)
+            HStack(spacing: 4) {
+                if commitment.isOverdue { Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel("Overdue") }
+                Text(commitment.entityName)
+                if let deadline = commitment.deadline {
+                    Text(deadline, format: .dateTime.month(.abbreviated).day())
+                }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .foregroundStyle(commitment.isOverdue ? SeddlyColors.overdue : SeddlyColors.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

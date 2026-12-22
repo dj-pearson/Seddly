@@ -30,8 +30,8 @@ final class LedgerViewModel {
             cachedSortKey = nil
         }
     }
-    var filterAmountMin: Double? { didSet { cachedSortKey = nil } }
-    var filterAmountMax: Double? { didSet { cachedSortKey = nil } }
+    var filterAmountMin: Decimal? { didSet { cachedSortKey = nil } }
+    var filterAmountMax: Decimal? { didSet { cachedSortKey = nil } }
     /// Controls whether snoozed commitments are hidden (default),
     /// shown exclusively, or included alongside the rest of the ledger.
     var snoozeVisibility: SnoozeVisibility = .hideSnoozed {
@@ -40,9 +40,15 @@ final class LedgerViewModel {
     var searchText = "" { didSet { cachedSortKey = nil } }
 
     enum SnoozeVisibility: String, CaseIterable, Hashable {
-        case hideSnoozed = "Hide snoozed"
-        case snoozedOnly = "Snoozed only"
-        case showAll     = "Show all"
+        case hideSnoozed, snoozedOnly, showAll
+
+        var label: String {
+            switch self {
+            case .hideSnoozed: String(localized: "Hide snoozed")
+            case .snoozedOnly: String(localized: "Snoozed only")
+            case .showAll: String(localized: "Show all")
+            }
+        }
     }
 
     // MARK: - Filter/sort memoization
@@ -70,10 +76,6 @@ final class LedgerViewModel {
     // MARK: - Pagination
 
     static let pageSize = 50
-    /// Upper ceiling passed to SwiftData's FetchDescriptor.fetchLimit so we never
-    /// materialize an unbounded number of commitments during Ledger rendering.
-    /// Users who exceed this can still reach older records via search.
-    static let fetchCeiling = 1500
     var displayedCount = 50
     var isLoadingMore = false
     var hasMoreItems = false
@@ -93,8 +95,20 @@ final class LedgerViewModel {
         cachedSortKey = nil
     }
 
-    var hasActiveFilters: Bool {
-        filterStatus != nil || filterEntityName != nil || filterHasDeadlineOnly || filterDateStart != nil || filterCategory != nil || filterAmountMin != nil || filterAmountMax != nil
+    var hasActiveFilters: Bool { activeFilterCount > 0 }
+
+    var isNarrowed: Bool { hasActiveFilters || !searchText.isEmpty }
+
+    func clearFilters() {
+        filterStatus = nil
+        filterEntityName = nil
+        filterHasDeadlineOnly = false
+        filterDateStart = nil
+        filterDateEnd = nil
+        filterCategory = nil
+        filterAmountMin = nil
+        filterAmountMax = nil
+        searchText = ""
     }
 
     /// Count of filters currently applied (excluding freeform search).
@@ -109,11 +123,21 @@ final class LedgerViewModel {
         return count
     }
 
+    /// Raw values are stored in the user's settings; `label` is shown.
     enum SortOrder: String, CaseIterable {
         case deadline = "Deadline"
         case entity = "Entity"
         case dateAdded = "Date Added"
         case status = "Status"
+
+        var label: String {
+            switch self {
+            case .deadline: String(localized: "Deadline")
+            case .entity: String(localized: "Name")
+            case .dateAdded: String(localized: "Date added")
+            case .status: String(localized: "Status")
+            }
+        }
     }
 
     /// Builds a hash of inputs that affect sort/filter output. Used to short-circuit
@@ -161,7 +185,7 @@ final class LedgerViewModel {
 
         // Status filter
         if let filterStatus {
-            filtered = filtered.filter { $0.status == filterStatus }
+            filtered = filtered.filter { ($0.isOverdue ? .overdue : $0.status) == filterStatus }
         }
 
         // Entity filter
@@ -180,34 +204,28 @@ final class LedgerViewModel {
         }
 
         // Amount filter
-        if let min = filterAmountMin {
-            filtered = filtered.filter {
-                guard let amount = $0.dollarAmount else { return false }
-                return NSDecimalNumber(decimal: amount).doubleValue >= min
-            }
+        if let minimum = filterAmountMin {
+            filtered = filtered.filter { ($0.dollarAmount ?? -1) >= minimum }
         }
-        if let max = filterAmountMax {
-            filtered = filtered.filter {
-                guard let amount = $0.dollarAmount else { return false }
-                return NSDecimalNumber(decimal: amount).doubleValue <= max
-            }
+        if let maximum = filterAmountMax {
+            filtered = filtered.filter { $0.dollarAmount.map { $0 <= maximum } ?? false }
         }
 
         // Date range filter
         if let start = filterDateStart {
+            let start = Calendar.current.startOfDay(for: start)
             filtered = filtered.filter { $0.createdAt >= start }
         }
         if let end = filterDateEnd {
-            filtered = filtered.filter { $0.createdAt <= end }
+            let end = DeadlineRules.overdueInstant(for: end)
+            filtered = filtered.filter { $0.createdAt < end }
         }
 
         // Search
         if !searchText.isEmpty {
-            let query = searchText.lowercased()
-            filtered = filtered.filter {
-                $0.summary.lowercased().contains(query) ||
-                $0.entityName.lowercased().contains(query) ||
-                $0.fullText.lowercased().contains(query)
+            filtered = filtered.filter { commitment in
+                [commitment.summary, commitment.entityName, commitment.fullText]
+                    .contains { $0.localizedStandardContains(searchText) }
             }
         }
 
@@ -218,7 +236,7 @@ final class LedgerViewModel {
                 ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture)
             }
         case .entity:
-            sorted = filtered.sorted { $0.entityName < $1.entityName }
+            sorted = filtered.sorted { $0.entityName.localizedStandardCompare($1.entityName) == .orderedAscending }
         case .dateAdded:
             sorted = filtered.sorted { $0.createdAt > $1.createdAt }
         case .status:
@@ -241,19 +259,9 @@ final class LedgerViewModel {
         return paged
     }
 
-    /// Applies history limits based on subscription tier.
-    /// Free: 30 days. Pro: 1 year. Pro+: unlimited.
-    func applyHistoryLimit(_ commitments: [LocalCommitment], tier: SubscriptionTier) -> [LocalCommitment] {
-        switch tier {
-        case .free:
-            let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: .now) ?? .distantPast
-            return commitments.filter { $0.createdAt >= cutoff }
-        case .pro:
-            let cutoff = Calendar.current.date(byAdding: .year, value: -1, to: .now) ?? .distantPast
-            return commitments.filter { $0.createdAt >= cutoff }
-        case .proPlus:
-            return commitments
-        }
+    /// What the plan shows. See `HistoryRules`.
+    static func shownHistory(_ commitments: [LocalCommitment], tier: SubscriptionTier) -> [LocalCommitment] {
+        commitments.filter { HistoryRules.isShown(status: $0.status, createdAt: $0.createdAt, tier: tier) }
     }
 
     @ObservationIgnored private let store = CommitmentStore.shared
@@ -312,7 +320,7 @@ final class LedgerViewModel {
         isSelecting = false
     }
 
-    private func selected(in commitments: [LocalCommitment]) -> [LocalCommitment] {
+    func selected(in commitments: [LocalCommitment]) -> [LocalCommitment] {
         commitments.filter { selectedCommitments.contains($0.id) }
     }
 
@@ -326,4 +334,44 @@ final class LedgerViewModel {
         cachedSortKey = nil
         clearSelection()
     }
+
+    // MARK: - Undo
+
+    /// Puts items back the way they were before a change.
+    struct Undo {
+        fileprivate struct Before {
+            let commitment: LocalCommitment
+            let status: CommitmentStatus
+            let category: CommitmentCategory
+        }
+
+        let id = UUID()
+        let message: String
+        fileprivate let before: [Before]
+    }
+
+    /// Set after a change, until it is undone or replaced by the next one.
+    private(set) var undo: Undo?
+
+    /// Runs `change` on `commitments` and offers to undo it.
+    func performUndoably(_ message: String, on commitments: [LocalCommitment], change: () -> Void) {
+        guard !commitments.isEmpty else { return }
+        let before = commitments.map { Undo.Before(commitment: $0, status: $0.status, category: $0.category) }
+        change()
+        undo = Undo(message: message, before: before)
+    }
+
+    func performUndo() {
+        guard let undo else { return }
+        for item in undo.before where item.commitment.modelContext != nil {
+            store.update(item.commitment) {
+                $0.status = item.status
+                $0.category = item.category
+            }
+        }
+        cachedSortKey = nil
+        self.undo = nil
+    }
+
+    func forgetUndo() { undo = nil }
 }

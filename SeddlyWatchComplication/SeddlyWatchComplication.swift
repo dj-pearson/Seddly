@@ -53,7 +53,7 @@ struct WatchComplicationView: View {
 
     private var isOverdue: Bool { entry.overdueCount > 0 }
     private var count: Int { isOverdue ? entry.overdueCount : entry.openCount }
-    private var tint: Color { isOverdue ? .red : .primary }
+    private var tint: Color { isOverdue ? SeddlyColors.overdue : .primary }
 
     var body: some View {
         content
@@ -61,12 +61,14 @@ struct WatchComplicationView: View {
             .containerBackground(.clear, for: .widget)
     }
 
+    private var countText: Text { isOverdue ? Text("\(count) overdue") : Text("\(count) open") }
+
     @ViewBuilder
     private var content: some View {
         switch family {
         case .accessoryRectangular: rectangular
         case .accessoryCorner: corner
-        case .accessoryInline: Text("\(count) \(isOverdue ? "overdue" : "open")")
+        case .accessoryInline: countText
         default: circular
         }
     }
@@ -75,22 +77,24 @@ struct WatchComplicationView: View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
-                Text("\(count)")
+                Text(count, format: .number)
                     .font(.title2.bold())
                     .foregroundStyle(tint)
-                Text(isOverdue ? "late" : "open")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                Text(isOverdue ? "overdue" : "open")
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(SeddlyColors.muted)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) \(isOverdue ? "overdue" : "open") commitments")
+        .accessibilityLabel(countText)
     }
 
     private var rectangular: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(count) \(isOverdue ? "overdue" : "open")")
+                countText
                     .font(.headline)
                     .foregroundStyle(tint)
                 if let item = entry.mostUrgent {
@@ -98,7 +102,7 @@ struct WatchComplicationView: View {
                         .font(.caption)
                     Text(item.summary)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SeddlyColors.muted)
                 }
             }
             .lineLimit(1)
@@ -107,7 +111,7 @@ struct WatchComplicationView: View {
     }
 
     private var corner: some View {
-        Text("\(count)")
+        Text(count, format: .number)
             .font(.title.bold())
             .foregroundStyle(tint)
             .widgetLabel(isOverdue ? "overdue" : "open")

@@ -107,14 +107,4 @@ struct EntityRulesTests {
         #expect(groups.first?.duplicates == [1])
         #expect(EntityMatcher.groups(names: ["Alice", "Bob", "Charlie"]).isEmpty)
     }
-
-    @Test("No score until something was kept or missed")
-    func scores() {
-        #expect(AccountabilityScore(fulfilled: 0, overdue: 0).value == nil)
-        #expect(AccountabilityScore(fulfilled: 0, overdue: 0).grade == nil)
-        #expect(AccountabilityScore(fulfilled: 3, overdue: 0).value == 100)
-        #expect(AccountabilityScore(fulfilled: 1, overdue: 1).value == 35)
-        #expect(AccountabilityScore(fulfilled: 0, overdue: 2).value == 0)
-        #expect(AccountabilityScore(fulfilled: 9, overdue: 1).grade == "B")
-    }
 }

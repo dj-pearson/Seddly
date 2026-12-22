@@ -12,13 +12,13 @@ extension View {
 private struct PreviewServices: ViewModifier {
     @State private var services = AppServices.shared
     @State private var calendar = CalendarService()
-    @State private var biometrics = BiometricService()
+    @State private var lock = AppLock()
 
     func body(content: Content) -> some View {
         content
             .appServices(services)
             .environment(calendar)
-            .environment(biometrics)
+            .environment(lock)
             .modelContainer(services.container)
     }
 }

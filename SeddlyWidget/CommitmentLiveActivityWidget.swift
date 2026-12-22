@@ -8,7 +8,7 @@ struct CommitmentLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CommitmentActivityAttributes.self) { context in
             lockScreen(context: context)
-                .activityBackgroundTint(Color.accentColor.opacity(0.15))
+                .activityBackgroundTint(Color(.systemBackground))
                 .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -25,25 +25,27 @@ struct CommitmentLiveActivityWidget: Widget {
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
                             .multilineTextAlignment(.trailing)
-                            .foregroundStyle(isOverdue(context) ? Color.red : Color.orange)
+                            .foregroundStyle(isOverdue(context) ? SeddlyColors.overdue : SeddlyColors.pending)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text(context.state.summary)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SeddlyColors.muted)
                         .lineLimit(2)
                 }
             } compactLeading: {
                 Image(systemName: "clock.badge.exclamationmark")
-                    .foregroundStyle(isOverdue(context) ? Color.red : Color.orange)
+                    .accessibilityLabel(isOverdue(context) ? "Overdue commitment" : "Next deadline")
+                    .foregroundStyle(isOverdue(context) ? SeddlyColors.overdue : SeddlyColors.pending)
             } compactTrailing: {
                 Text(context.state.deadline, style: .timer)
                     .monospacedDigit()
                     .frame(maxWidth: 52)
             } minimal: {
                 Image(systemName: "clock.badge.exclamationmark")
-                    .foregroundStyle(isOverdue(context) ? Color.red : Color.orange)
+                    .accessibilityLabel(isOverdue(context) ? "Overdue commitment" : "Next deadline")
+                    .foregroundStyle(isOverdue(context) ? SeddlyColors.overdue : SeddlyColors.pending)
             }
             .widgetURL(url(context))
         }
@@ -67,25 +69,26 @@ struct CommitmentLiveActivityWidget: Widget {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.shield.fill")
                 .font(.title2)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(SeddlyColors.accentText)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(context.attributes.entityName)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text(context.state.summary)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SeddlyColors.muted)
                     .lineLimit(2)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(overdue ? "Overdue" : "Due in")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(SeddlyColors.muted)
                 Text(context.state.deadline, style: .timer)
                     .monospacedDigit()
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(overdue ? Color.red : Color.orange)
+                    .foregroundStyle(overdue ? SeddlyColors.overdue : SeddlyColors.pending)
                     .multilineTextAlignment(.trailing)
             }
         }

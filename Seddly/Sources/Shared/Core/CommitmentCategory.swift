@@ -11,18 +11,6 @@ enum CommitmentCategory: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    var label: String {
-        switch self {
-        case .housing: "Housing"
-        case .freelance: "Freelance"
-        case .purchases: "Purchases"
-        case .personal: "Personal"
-        case .medical: "Medical"
-        case .insurance: "Insurance"
-        case .uncategorized: "Uncategorized"
-        }
-    }
-
     var icon: String {
         switch self {
         case .housing: "house"
@@ -32,6 +20,18 @@ enum CommitmentCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .medical: "cross.case"
         case .insurance: "shield"
         case .uncategorized: "folder"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .housing: String(localized: "Housing")
+        case .freelance: String(localized: "Freelance")
+        case .purchases: String(localized: "Purchases")
+        case .personal: String(localized: "Personal")
+        case .medical: String(localized: "Medical")
+        case .insurance: String(localized: "Insurance")
+        case .uncategorized: String(localized: "Uncategorized")
         }
     }
 }

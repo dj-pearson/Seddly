@@ -1,91 +1,51 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 struct EntityMergeView: View {
     @Environment(AppServices.self) private var services
-    @State private var problem: String?
     @Query(sort: \LocalEntity.name) private var entities: [LocalEntity]
     @State private var suggestions: [EntityMergingService.MergeSuggestion] = []
-    @State private var hasScanned = false
-    @State private var searchText = ""
-
-    private var filteredSuggestions: [EntityMergingService.MergeSuggestion] {
-        guard !searchText.isEmpty else { return suggestions }
-        return suggestions.filter { suggestion in
-            suggestion.primary.name.localizedCaseInsensitiveContains(searchText) ||
-            suggestion.duplicates.contains { $0.name.localizedCaseInsensitiveContains(searchText) }
-        }
-    }
+    @State private var merging: EntityMergingService.MergeSuggestion?
+    @State private var problem: String?
 
     var body: some View {
         List {
-            if !hasScanned {
+            if suggestions.isEmpty {
+                ContentUnavailableView(
+                    "No similar names", systemImage: "person.2",
+                    description: Text("If the same person or company is saved under two names, you can merge them here.")
+                )
+            }
+            ForEach(suggestions) { suggestion in
                 Section {
-                    Button {
-                        suggestions = EntityMergingService.findMergeCandidates(entities: entities)
-                        hasScanned = true
-                    } label: {
-                        Label("Scan for Duplicates", systemImage: "person.2.circle")
-                    }
-                }
-            } else if suggestions.isEmpty {
-                Section {
-                    HStack {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                        Text("No duplicate entities found.")
-                    }
-                }
-            } else if hasScanned && filteredSuggestions.isEmpty && !searchText.isEmpty {
-                Section {
-                    ContentUnavailableView.search(text: searchText)
-                }
-            } else {
-                ForEach(filteredSuggestions) { suggestion in
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Keep: \(suggestion.primary.name)")
-                                .fontWeight(.semibold)
-
-                            ForEach(suggestion.duplicates, id: \.id) { dup in
-                                HStack {
-                                    Image(systemName: "arrow.right")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text("Merge: \(dup.name) (\(dup.totalCommitments) commitments)")
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-
-                            Text("Similar names, \(suggestion.confidence.formatted(.percent.precision(.fractionLength(0)))) match")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-
-                            HStack {
-                                Button {
-                                    merge(suggestion)
-                                } label: {
-                                    Label("Merge", systemImage: "arrow.triangle.merge")
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-
-                                Button {
-                                    suggestions.removeAll { $0.id == suggestion.id }
-                                } label: {
-                                    Text("Skip")
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                    LabeledContent("Keep", value: suggestion.primary.name)
+                    ForEach(suggestion.duplicates) { duplicate in
+                        LabeledContent("Merge into it") {
+                            VStack(alignment: .trailing) {
+                                Text(duplicate.name)
+                                Text("\(duplicate.totalCommitments) commitments")
+                                    .font(.footnote)
                             }
                         }
                     }
+                    Button("Merge…") { merging = suggestion }
+                    Button("Keep separate") { suggestions.removeAll { $0.id == suggestion.id } }
                 }
             }
         }
-        .navigationTitle("Merge Entities")
+        .navigationTitle("Merge names")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, prompt: "Search entities")
+        .onAppear { suggestions = EntityMergingService.findMergeCandidates(entities: entities) }
+        .confirmationDialog(
+            "Merge these names?",
+            isPresented: Binding(read: { merging != nil }, write: { if !$0 { merging = nil } }),
+            titleVisibility: .visible, presenting: merging
+        ) { suggestion in
+            Button("Merge") { merge(suggestion) }
+            Button("Cancel", role: .cancel) {}
+        } message: { suggestion in
+            Text("All their commitments move to \(suggestion.primary.name). This can't be undone.")
+        }
         .alert("Not merged", isPresented: Binding(read: { problem != nil }, write: { if !$0 { problem = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -101,7 +61,11 @@ struct EntityMergeView: View {
             suggestions.removeAll { $0.id == id }
             HapticsService.success()
         } catch {
-            problem = "\(error.localizedDescription) Nothing was changed. Try again."
+            problem = String(localized: "\(error.localizedDescription) Nothing was changed. Try again.")
         }
     }
+}
+
+#Preview {
+    NavigationStack { EntityMergeView() }.previewServices()
 }

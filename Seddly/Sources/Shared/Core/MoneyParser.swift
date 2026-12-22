@@ -15,13 +15,19 @@ enum MoneyParser {
 
     /// Parses what a person typed into an amount field. Returns nil when the
     /// text is not a single non-negative amount.
-    static func parse(_ input: String) -> Decimal? {
-        let stripped = input
+    ///
+    /// Both ways to write a number are read everywhere, because people paste
+    /// amounts. `locale` only decides the ambiguous ones: "1.250" is a
+    /// thousand in Germany, and "1,250" is not a decimal in the US.
+    static func parse(_ input: String, locale: Locale = .current) -> Decimal? {
+        let stripped = westernDigits(input)
             .replacingOccurrences(of: "USD", with: "", options: .caseInsensitive)
             .filter { !$0.isWhitespace && !"$€£¥".contains($0) }
         guard !stripped.isEmpty,
               stripped.allSatisfy({ ($0.isASCII && $0.isNumber) || ".,'’".contains($0) }) else { return nil }
-        guard let value = number(from: stripped), value <= maximum else { return nil }
+        guard let value = number(from: stripped, decimalSeparator: locale.decimalSeparator), value <= maximum else {
+            return nil
+        }
         return value
     }
 
@@ -72,8 +78,10 @@ enum MoneyParser {
     }
 
     /// The last separator is the decimal one unless it is followed by exactly
-    /// three digits, which in money always marks a group ("1,200", "1.200").
-    private static func number(from token: String) -> Decimal? {
+    /// three digits, which in money normally marks a group ("1,200", "1.200").
+    /// A single `decimalSeparator` stays decimal, so that "1.200" typed in the
+    /// US is not read as twelve hundred.
+    private static func number(from token: String, decimalSeparator: String? = nil) -> Decimal? {
         let cleaned = token.filter { !"'’".contains($0) }
         guard let last = cleaned.lastIndex(where: { $0 == "." || $0 == "," }) else {
             return cleaned.isEmpty ? nil : Decimal(string: cleaned, locale: posix)
@@ -83,13 +91,28 @@ enum MoneyParser {
         guard fraction.allSatisfy(\.isNumber) else { return nil }
 
         let separatorCount = cleaned.filter { $0 == "." || $0 == "," }.count
-        let isGroup = fraction.count == 3 && !(separatorCount == 1 && (whole.isEmpty || whole == "0"))
+        let isDecimal = separatorCount == 1
+            && (whole.isEmpty || whole == "0" || String(cleaned[last]) == decimalSeparator)
+        let isGroup = fraction.count == 3 && !isDecimal
         if isGroup {
             return Decimal(string: whole + fraction, locale: posix)
         }
         guard fraction.count <= 3 else { return nil }
         let text = (whole.isEmpty ? "0" : whole) + "." + (fraction.isEmpty ? "0" : fraction)
         return Decimal(string: text, locale: posix).map(roundedToCents)
+    }
+
+    /// Arabic, Persian and Hindi keyboards type other digits and separators.
+    private static func westernDigits(_ input: String) -> String {
+        String(input.map { character in
+            switch character {
+            case "٫": return "."
+            case "٬": return ","
+            default:
+                guard !character.isASCII, let digit = character.wholeNumberValue, 0 ... 9 ~= digit else { return character }
+                return Character(String(digit))
+            }
+        })
     }
 
     static func roundedToCents(_ value: Decimal) -> Decimal {

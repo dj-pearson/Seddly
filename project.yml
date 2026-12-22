@@ -27,6 +27,7 @@ settings:
 #   Shared       SwiftData and system frameworks. App, share extension, widget.
 #   the rest     App only, except the intents that the widget's buttons name.
 # The watch has no database: the phone sends it a snapshot.
+# Localizable.xcstrings holds the text of all targets. Each bundle needs its copy.
 targets:
   Seddly:
     type: application
@@ -81,6 +82,7 @@ targets:
           - "*.entitlements"
       - path: Seddly/Sources/Shared
       - path: Seddly/Sources/Models
+      - path: Seddly/Resources/Localizable.xcstrings
     settings:
       base:
         INFOPLIST_FILE: SeddlyShareExtension/Info.plist
@@ -105,6 +107,7 @@ targets:
           - "*.entitlements"
       - path: Seddly/Sources/Shared
       - path: Seddly/Sources/Models
+      - path: Seddly/Resources/Localizable.xcstrings
       - path: Seddly/Sources/Intents/CommitmentStatusIntents.swift
     settings:
       base:
@@ -131,6 +134,8 @@ targets:
           - Info.plist
           - "*.entitlements"
       - path: Seddly/Sources/Shared/Core
+      - path: Seddly/Sources/Shared/SeddlyColors.swift
+      - path: Seddly/Resources/Localizable.xcstrings
     settings:
       base:
         INFOPLIST_FILE: SeddlyWatch/Info.plist
@@ -161,6 +166,8 @@ targets:
           - Info.plist
           - "*.entitlements"
       - path: Seddly/Sources/Shared/Core
+      - path: Seddly/Sources/Shared/SeddlyColors.swift
+      - path: Seddly/Resources/Localizable.xcstrings
     settings:
       base:
         INFOPLIST_FILE: SeddlyWatchComplication/Info.plist

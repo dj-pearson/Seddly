@@ -194,4 +194,24 @@ struct LedgerViewModelTests {
         #expect(after.count == 1)
         #expect(after[0].entityName == "B")
     }
+
+    @Test("Filtering by a name matches that name only")
+    func exactNameFilter() {
+        let vm = LedgerViewModel()
+        let ann = LocalCommitment(entityName: "Ann", summary: "t", fullText: "t")
+        let hannah = LocalCommitment(entityName: "Hannah", summary: "t", fullText: "t")
+        vm.filterEntityName = "Ann"
+        #expect(vm.sortedCommitments([ann, hannah]).map(\.entityName) == ["Ann"])
+    }
+
+    @Test("The end of a date range includes the whole day")
+    func dateRange() {
+        let vm = LedgerViewModel()
+        let item = LocalCommitment(entityName: "A", summary: "t", fullText: "t")
+        vm.filterDateStart = .now
+        vm.filterDateEnd = Calendar.current.startOfDay(for: .now)
+        #expect(vm.sortedCommitments([item]).count == 1)
+        vm.clearFilters()
+        #expect(!vm.isNarrowed)
+    }
 }

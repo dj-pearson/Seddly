@@ -144,11 +144,11 @@ final class AccountService {
         switch result {
         case .failure(let error):
             if let error = error as? ASAuthorizationError, error.code == .canceled { return nil }
-            return "Sign in with Apple didn't finish: \(error.localizedDescription)"
+            return String(localized: "Sign in with Apple didn't finish: \(error.localizedDescription)")
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) }), let nonce = appleNonce else {
-                return "Apple didn't return an identity. Try again."
+                return String(localized: "Apple didn't return an identity. Try again.")
             }
             appleNonce = nil
             do {
@@ -190,8 +190,9 @@ final class AccountService {
         let response = try await client.deleteAccount(appleAuthorizationCode: code)
         await signOut()
         guard response.appleTokenRevoked == false else { return nil }
-        return "Your account and data are deleted. To also remove Seddly from your Apple ID, open Settings, tap "
-            + "your name, then Sign in with Apple."
+        return String(
+            localized: "Your account and data are deleted. To also remove Seddly from your Apple ID, open Settings, tap your name, then Sign in with Apple."
+        )
     }
 
     /// Bearer token for the Pro+ API screen.

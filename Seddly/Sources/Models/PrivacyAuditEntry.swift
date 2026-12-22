@@ -23,15 +23,15 @@ final class PrivacyAuditEntry {
 
         var label: String {
             switch self {
-            case .aiExtraction: "AI Commitment Extraction"
-            case .disputeSummary: "Dispute Summary Generation"
-            case .cloudSync: "Cloud Sync (Pro+)"
+            case .aiExtraction: String(localized: "AI analysis")
+            case .disputeSummary: String(localized: "Dispute summary")
+            case .cloudSync: String(localized: "Sync")
             }
         }
 
         var icon: String {
             switch self {
-            case .aiExtraction: "brain"
+            case .aiExtraction: "text.bubble"
             case .disputeSummary: "doc.text"
             case .cloudSync: "icloud.and.arrow.up"
             }

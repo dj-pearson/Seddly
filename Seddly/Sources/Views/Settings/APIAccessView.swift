@@ -1,152 +1,112 @@
 import SwiftUI
 
 struct APIAccessView: View {
-    @Environment(SubscriptionService.self) private var subscriptionService
+    @Environment(SubscriptionService.self) private var subscription
     @Environment(AccountService.self) private var account
-    @State private var copiedEndpoint = false
-    @State private var copiedToken = false
-    @State private var tokenProblem: String?
+    @State private var copied: Copied?
+    @State private var problem: String?
 
-    private var baseEndpoint: String? {
+    private enum Copied { case address, token }
+
+    private struct Endpoint: Identifiable {
+        let method: String
+        let path: String
+        let detail: LocalizedStringKey
+        var id: String { method + path }
+    }
+
+    private static let endpoints = [
+        Endpoint(method: "GET", path: "/", detail: "Lists commitments. Accepts status, entity, limit and offset."),
+        Endpoint(method: "GET", path: "/?id=<uuid>", detail: "Returns one commitment."),
+        Endpoint(method: "POST", path: "/", detail: "Creates a commitment. Needs entity_name and summary."),
+        Endpoint(method: "PATCH", path: "/", detail: "Changes a commitment. Needs id."),
+        Endpoint(method: "DELETE", path: "/?id=<uuid>", detail: "Deletes a commitment."),
+    ]
+
+    private var address: String? {
         AppConfiguration.backend?.functionsURL.appendingPathComponent("api-commitments").absoluteString
     }
 
     var body: some View {
         List {
-            if subscriptionService.currentTier < .proPlus {
+            if subscription.currentTier < .proPlus {
                 Section {
-                    HStack {
-                        Image(systemName: "lock.fill")
-                            .foregroundStyle(.orange)
-                        Text("API access requires a Pro+ subscription.")
-                            .font(.subheadline)
-                    }
-                    NavigationLink("Upgrade to Pro+") {
-                        SubscriptionView()
-                    }
+                    Text("Read and change your ledger from your own tools. The API comes with Pro+.")
+                    NavigationLink("See plans") { SubscriptionView() }
                 }
             } else if !account.isSignedInForSync {
-                Section {
-                    Text("Sign in with Apple under Settings, Account and Sync, to use the API.")
-                }
-            } else if let baseEndpoint {
-                Section("Endpoint") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(baseEndpoint)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                        Button {
-                            UIPasteboard.general.string = baseEndpoint
-                            copiedEndpoint = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(2))
-                                copiedEndpoint = false
-                            }
-                        } label: {
-                            Label(copiedEndpoint ? "Copied!" : "Copy Endpoint", systemImage: copiedEndpoint ? "checkmark" : "doc.on.doc")
-                                .font(.caption)
-                        }
-                    }
-                }
-
-                Section("Authentication") {
-                    Text("Send this token in the Authorization header. It gives access to your whole ledger and stops working after about an hour, so keep it secret and copy a new one when needed.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Button {
-                        copyToken()
-                    } label: {
-                        Label(copiedToken ? "Copied!" : "Copy Auth Token", systemImage: copiedToken ? "checkmark" : "key")
-                    }
-                    if let tokenProblem {
-                        Text(tokenProblem)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-                }
-
-                Section("Available Endpoints") {
-                    EndpointRow(method: "GET", path: "/", description: "List commitments. Supports ?status=, ?entity=, ?limit=, ?offset= query params.")
-                    EndpointRow(method: "GET", path: "/?id=<uuid>", description: "Get a single commitment by ID.")
-                    EndpointRow(method: "POST", path: "/", description: "Create a commitment. Required fields: entity_name, summary.")
-                    EndpointRow(method: "PATCH", path: "/", description: "Update a commitment. Required: id in body. Optional: entity_name, summary, status, deadline, dollar_amount, notes.")
-                    EndpointRow(method: "DELETE", path: "/?id=<uuid>", description: "Delete a commitment by ID.")
-                }
-
-                Section("Example — cURL") {
-                    Text(curlExample(baseEndpoint))
-                        .font(.system(.caption2, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(8)
-                        .background(Color(.systemGray6))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
+                Text("The API works with your synced ledger. Go back to Settings and sign in with Apple first.")
+            } else if let address {
+                sections(address)
             } else {
                 Text("Online features aren't set up in this build.")
             }
         }
-        .navigationTitle("API Access")
+        .navigationTitle("API access")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func copyToken() {
-        tokenProblem = nil
-        Task {
-            do {
-                UIPasteboard.general.string = "Bearer \(try await account.apiToken())"
-                copiedToken = true
-                try? await Task.sleep(for: .seconds(2))
-                copiedToken = false
-            } catch {
-                tokenProblem = error.localizedDescription
+    @ViewBuilder
+    private func sections(_ address: String) -> some View {
+        Section("Address") {
+            Text(address)
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
+            Button(copied == .address ? "Copied" : "Copy address", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = address
+                confirm(.address)
             }
+        }
+        Section {
+            Button(copied == .token ? "Copied" : "Copy token", systemImage: "key") {
+                Task { await copyToken() }
+            }
+            if let problem { FormMessage(text: problem) }
+        } header: {
+            Text("Token")
+        } footer: {
+            Text("Send it in the Authorization header. It gives access to your whole ledger and works for about an hour. Keep it secret.")
+        }
+        Section("Requests") {
+            ForEach(Self.endpoints) { endpoint in
+                VStack(alignment: .leading, spacing: SeddlySpacing.xxs) {
+                    Text(verbatim: "\(endpoint.method) \(endpoint.path)")
+                        .font(.footnote.monospaced().weight(.semibold))
+                    Text(endpoint.detail)
+                        .font(.footnote)
+                        .foregroundStyle(SeddlyColors.muted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        Section("Example") {
+            Text(verbatim: "curl '\(address)?status=pending&limit=10' \\\n  -H 'Authorization: Bearer YOUR_TOKEN'")
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
         }
     }
 
-    private func curlExample(_ baseEndpoint: String) -> String {
-        """
-        curl -X GET \\
-          '\(baseEndpoint)?status=pending&limit=10' \\
-          -H 'Authorization: Bearer YOUR_TOKEN' \\
-          -H 'Content-Type: application/json'
-        """
+    private func copyToken() async {
+        problem = nil
+        do {
+            // Not to other devices, and gone from the clipboard after a while.
+            UIPasteboard.general.setItems(
+                [[UIPasteboard.typeAutomatic: "Bearer \(try await account.apiToken())"]],
+                options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(600)]
+            )
+            confirm(.token)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func confirm(_ item: Copied) {
+        copied = item
+        HapticsService.success()
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Copied"))
     }
 }
 
-private struct EndpointRow: View {
-    let method: String
-    let path: String
-    let description: String
-
-    private var methodColor: Color {
-        switch method {
-        case "GET": .green
-        case "POST": .blue
-        case "PATCH": .orange
-        case "DELETE": .red
-        default: .secondary
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text(method)
-                    .font(.caption2.bold().monospaced())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(methodColor.opacity(0.15))
-                    .foregroundStyle(methodColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                Text(path)
-                    .font(.caption.monospaced())
-            }
-            Text(description)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
-    }
+#Preview {
+    NavigationStack { APIAccessView() }.previewServices()
 }

@@ -3,11 +3,21 @@ import Observation
 @MainActor
 @Observable
 final class OnboardingViewModel {
-    var currentPage = 0
+    enum Page: Int, CaseIterable {
+        case welcome, howItWorks, privacy, photos, notifications
+    }
+
+    /// The last two need photo access.
+    enum Stage {
+        case pages, example, backfill
+    }
+
+    var stage = Stage.pages
+    private(set) var page = Page.welcome
     private(set) var photoAccess = PhotoLibraryService.access()
     private(set) var isRequestingPermission = false
 
-    let totalPages = 5
+    var isFirst: Bool { page == .welcome }
 
     /// iOS lets the user choose between all photos and selected ones.
     func requestPhotoAccess() async {
@@ -16,7 +26,7 @@ final class OnboardingViewModel {
         isRequestingPermission = false
     }
 
-    func advancePage() {
-        if currentPage < totalPages - 1 { currentPage += 1 }
-    }
+    func advance() { page = Page(rawValue: page.rawValue + 1) ?? page }
+
+    func goBack() { page = Page(rawValue: page.rawValue - 1) ?? page }
 }

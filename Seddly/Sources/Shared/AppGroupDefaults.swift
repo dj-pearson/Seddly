@@ -15,6 +15,8 @@ enum AppGroupDefaults {
         static let autoAnalyze = "autoAnalyze"
         static let offlineMode = "offlineMode"
         static let mutedReminders = "mutedReminders"
+        /// Seconds since the reference date, for `@AppStorage`.
+        static let lastViewed = "ledgerLastViewed"
     }
 
     /// Send text to the AI without showing it first. Off until the user turns

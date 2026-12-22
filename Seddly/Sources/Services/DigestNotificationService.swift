@@ -12,11 +12,11 @@ enum DigestNotificationService {
         /// Nil when there is nothing worth a notification.
         var body: String? {
             var parts: [String] = []
-            if overdueCount > 0 { parts.append("\(overdueCount) overdue") }
-            if dueThisWeek > 0 { parts.append("\(dueThisWeek) due in the next 7 days") }
-            if toReview > 0 { parts.append("\(toReview) waiting for your review") }
-            if parts.isEmpty { return openCount > 0 ? "\(openCount) open, none due this week." : nil }
-            return parts.joined(separator: ", ") + "."
+            if overdueCount > 0 { parts.append(String(localized: "\(overdueCount) overdue")) }
+            if dueThisWeek > 0 { parts.append(String(localized: "\(dueThisWeek) due in the next 7 days")) }
+            if toReview > 0 { parts.append(String(localized: "\(toReview) waiting for your review")) }
+            if parts.isEmpty { return openCount > 0 ? String(localized: "\(openCount) open, none due this week.") : nil }
+            return parts.joined(separator: ", ")
         }
     }
 
@@ -41,7 +41,7 @@ enum DigestNotificationService {
             return
         }
         let content = UNMutableNotificationContent()
-        content.title = "Your open commitments"
+        content.title = String(localized: "Your open commitments")
         content.body = body
         content.sound = .default
         let trigger = UNCalendarNotificationTrigger(dateMatching: time, repeats: false)
@@ -64,11 +64,11 @@ enum DigestNotificationService {
         guard AppGroupDefaults.notificationsEnabled else { return }
         let content = UNMutableNotificationContent()
         if toReview > 0 {
-            content.title = "Possible commitments found"
-            content.body = "\(toReview) screenshot\(toReview == 1 ? "" : "s") to check. Open Seddly to review."
+            content.title = String(localized: "Possible commitments found")
+            content.body = String(localized: "\(toReview) to check. Open Seddly to review.")
         } else if added > 0 {
-            content.title = "New commitment\(added == 1 ? "" : "s") saved"
-            content.body = "Seddly found \(added) in your recent screenshots."
+            content.title = String(localized: "New in your ledger")
+            content.body = String(localized: "Seddly found \(added) commitments in your screenshots.")
         } else {
             return
         }

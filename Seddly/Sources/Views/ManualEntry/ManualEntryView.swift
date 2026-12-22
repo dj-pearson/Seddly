@@ -1,225 +1,247 @@
-import SwiftUI
-import SwiftData
 import PhotosUI
+import SwiftData
+import SwiftUI
 
+/// Adds a commitment, or edits one.
 struct ManualEntryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(AppServices.self) private var services
-    @Query private var existingEntities: [LocalEntity]
-    @State private var viewModel = ManualEntryViewModel()
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var attachedImage: UIImage?
-    @State private var showingSuggestions = false
-    @State private var showingTemplates = false
-    @State private var showingSaveError = false
-    @State private var saveError = ""
-    @State private var isSaving = false
+    @Query(sort: \LocalEntity.name) private var people: [LocalEntity]
+    @State private var viewModel: ManualEntryViewModel
+    @State private var isChoosingTemplate = false
     @State private var hasAttemptedSave = false
+    @State private var saveError: String?
 
-    private var filteredEntities: [LocalEntity] {
-        guard !viewModel.entityName.isEmpty else { return [] }
-        let query = viewModel.entityName.lowercased()
-        return existingEntities.filter { $0.name.lowercased().contains(query) }
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var attachedImage: UIImage?
+    @State private var photoProblem: PhotoProblem?
+
+    private enum PhotoProblem { case noAccess, notLoaded }
+
+    init(editing commitment: LocalCommitment? = nil) {
+        _viewModel = State(initialValue: ManualEntryViewModel(editing: commitment))
+    }
+
+    private var isEditing: Bool { viewModel.original != nil }
+
+    /// Known names to choose from, until one is written in full.
+    private var suggestions: [LocalEntity] {
+        let typed = viewModel.entityName.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty, !people.contains(where: { $0.name == typed }) else { return [] }
+        return Array(people.filter { $0.name.localizedStandardContains(typed) }.prefix(4))
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                if !isEditing { shortcutSection }
+                nameSection
+                promiseSection
+                deadlineSection
+                amountSection
                 Section {
-                    Button {
-                        showingTemplates = true
-                    } label: {
-                        Label("Use a Template", systemImage: "doc.on.clipboard")
-                    }
-                }
-
-                Section {
-                    TextField("Person or company name", text: $viewModel.entityName)
-                        .onChange(of: viewModel.entityName) {
-                            showingSuggestions = !filteredEntities.isEmpty && !viewModel.entityName.isEmpty
-                        }
-
-                    HStack {
-                        if hasAttemptedSave, let error = viewModel.entityNameError {
-                            Text(error)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                        Spacer()
-                        Text("\(viewModel.entityName.count)/\(ManualEntryViewModel.entityNameMaxLength)")
-                            .font(.caption)
-                            .foregroundStyle(viewModel.entityName.count > ManualEntryViewModel.entityNameMaxLength ? .red : .secondary)
-                    }
-
-                    if showingSuggestions {
-                        ForEach(filteredEntities) { entity in
-                            Button {
-                                viewModel.entityName = entity.name
-                                showingSuggestions = false
-                            } label: {
-                                HStack {
-                                    Image(systemName: "person.circle")
-                                        .foregroundStyle(.secondary)
-                                    Text(entity.name)
-                                    Spacer()
-                                    Text("\(entity.totalCommitments) commitments")
-                                        .font(.caption)
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                            .foregroundStyle(.primary)
-                        }
-                    }
-                } header: {
-                    Text("Who made the commitment?")
-                }
-
-                Section {
-                    TextField("Describe the commitment", text: $viewModel.summary, axis: .vertical)
-                        .lineLimit(2...4)
-
-                    HStack {
-                        if hasAttemptedSave, let error = viewModel.summaryError {
-                            Text(error)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                        Spacer()
-                        Text("\(viewModel.summary.count)/\(ManualEntryViewModel.summaryMaxLength)")
-                            .font(.caption)
-                            .foregroundStyle(viewModel.summary.count > ManualEntryViewModel.summaryMaxLength ? .red : .secondary)
-                    }
-                } header: {
-                    Text("What did they promise?")
-                }
-
-                Section("Deadline") {
-                    Toggle("Has a deadline", isOn: $viewModel.hasDeadline)
-                    if viewModel.hasDeadline {
-                        DatePicker(
-                            "Due by",
-                            selection: $viewModel.shownDeadline,
-                            displayedComponents: .date
-                        )
-                        if DeadlineRules.daysUntil(viewModel.shownDeadline) < 0 {
-                            Label("This date is in the past — the commitment will be immediately overdue.", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                }
-
-                Section("Amount (optional)") {
-                    TextField("$0.00", text: $viewModel.dollarAmount)
-                        .keyboardType(.decimalPad)
-
-                    if hasAttemptedSave, let error = viewModel.dollarAmountError {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-                }
-
-                Section("Category") {
                     Picker("Category", selection: $viewModel.category) {
                         ForEach(CommitmentCategory.allCases) { category in
                             Label(category.label, systemImage: category.icon).tag(category)
                         }
                     }
                 }
-
-                Section("Screenshot (optional)") {
-                    if let attachedImage {
-                        Image(uiImage: attachedImage)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 200)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                        Button("Remove Screenshot", role: .destructive) {
-                            self.attachedImage = nil
-                            selectedPhoto = nil
-                        }
-                    } else {
-                        PhotosPicker(
-                            selection: $selectedPhoto,
-                            matching: .screenshots,
-                            // Needed for an identifier the app can keep.
-                            photoLibrary: .shared()
-                        ) {
-                            Label("Attach Screenshot", systemImage: "photo")
-                        }
-                    }
-                }
-
-                Section("Notes (optional)") {
-                    TextField("Any additional context", text: $viewModel.notes, axis: .vertical)
-                        .lineLimit(2...4)
+                screenshotSection
+                Section("Notes") {
+                    TextField("Optional", text: $viewModel.notes, axis: .vertical)
+                        .lineLimit(2...6)
+                        .accessibilityLabel("Notes")
                 }
             }
-            .navigationTitle("Add Commitment")
+            .navigationTitle(isEditing ? "Edit commitment" : "Add commitment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        hasAttemptedSave = true
-                        if viewModel.isValid {
-                            saveCommitment()
-                        }
-                    } label: {
-                        if isSaving {
-                            ProgressView()
-                        } else {
-                            Text("Save")
-                        }
-                    }
-                    .disabled(isSaving)
+                    Button("Save", action: save)
+                        .accessibilityIdentifier("entry.save")
                 }
             }
-            .onChange(of: selectedPhoto) {
-                Task {
-                    if let data = try? await selectedPhoto?.loadTransferable(type: Data.self) {
-                        attachedImage = UIImage(data: data)
-                    }
-                }
+            .onChange(of: pickedPhoto) { _, item in
+                if let item { Task { await attach(item) } }
             }
-            .alert("Couldn't Save Commitment", isPresented: $showingSaveError) {
-                Button("OK") {}
+            .alert("Not saved", isPresented: Binding(
+                read: { saveError != nil }, write: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
             } message: {
-                Text("\(saveError) Free up some storage and try again.")
+                Text(saveError ?? "")
             }
-            .sheet(isPresented: $showingTemplates) {
+            .sheet(isPresented: $isChoosingTemplate) {
                 TemplatePickerView { template in
-                    viewModel.summary = template.defaultSummary
-                    if let days = template.suggestedDeadlineDays {
-                        viewModel.hasDeadline = true
-                        viewModel.deadline = Calendar.current.date(
-                            byAdding: .day, value: days, to: .now
-                        )
-                    }
-                    showingTemplates = false
+                    viewModel.use(template)
+                    isChoosingTemplate = false
                 }
             }
         }
     }
 
-    private func saveCommitment() {
-        isSaving = true
-        do {
-            viewModel.screenshotAssetID = attachedImage == nil ? nil : selectedPhoto?.itemIdentifier
-            try viewModel.createCommitment(in: modelContext)
-            // The first deadline is the moment when reminders become useful.
-            if viewModel.hasDeadline { Task { await services.prepareReminders() } }
-            dismiss()
-        } catch {
-            isSaving = false
-            saveError = error.localizedDescription
-            showingSaveError = true
+    // MARK: - Sections
+
+    private var shortcutSection: some View {
+        Section {
+            // The system button, so that reading the clipboard never asks.
+            LabeledContent("Fill in from a copied message") {
+                PasteButton(payloadType: String.self) { texts in
+                    Task { @MainActor in viewModel.fill(from: texts.joined(separator: "\n")) }
+                }
+                .labelStyle(.titleOnly)
+            }
+            Button("Use a template") { isChoosingTemplate = true }
+        } footer: {
+            Text("The message is read on this device.")
         }
+    }
+
+    private var nameSection: some View {
+        Section("Who made the promise?") {
+            TextField("Person or company", text: $viewModel.entityName)
+                .textContentType(.organizationName)
+                .accessibilityIdentifier("entry.name")
+            ForEach(suggestions) { person in
+                Button {
+                    viewModel.entityName = person.name
+                } label: {
+                    HStack {
+                        Text(person.name)
+                        Spacer()
+                        Text("\(person.totalCommitments) items")
+                            .foregroundStyle(SeddlyColors.muted)
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+            if hasAttemptedSave, let error = viewModel.entityNameError { FormMessage(text: error) }
+        }
+    }
+
+    private var promiseSection: some View {
+        Section("What was promised?") {
+            TextField("Describe the promise", text: $viewModel.summary, axis: .vertical)
+                .lineLimit(2...6)
+                .accessibilityIdentifier("entry.summary")
+            if hasAttemptedSave || viewModel.summary.count > ManualEntryViewModel.summaryMaxLength,
+               let error = viewModel.summaryError {
+                FormMessage(text: error)
+            }
+        }
+    }
+
+    private var deadlineSection: some View {
+        Section {
+            Toggle("Has a deadline", isOn: $viewModel.hasDeadline)
+                .accessibilityIdentifier("entry.hasDeadline")
+            if viewModel.hasDeadline {
+                DatePicker("Due by", selection: $viewModel.shownDeadline, displayedComponents: .date)
+                if DeadlineRules.daysUntil(viewModel.shownDeadline) < 0 {
+                    FormMessage(text: String(localized: "This day has passed, so it will show as overdue."), kind: .warning)
+                }
+            }
+        }
+    }
+
+    private var amountSection: some View {
+        Section {
+            LabeledContent("Amount in US dollars") {
+                TextField("Optional", text: $viewModel.dollarAmount)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Amount in US dollars")
+                    .accessibilityIdentifier("entry.amount")
+            }
+            if hasAttemptedSave, let error = viewModel.dollarAmountError { FormMessage(text: error) }
+        }
+    }
+
+    private var screenshotSection: some View {
+        Section {
+            if viewModel.screenshotAssetID != nil {
+                if let attachedImage {
+                    Image(uiImage: attachedImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 200)
+                        .clipShape(RoundedRectangle(cornerRadius: SeddlyRadius.small))
+                        .accessibilityLabel("Attached screenshot")
+                } else {
+                    Label("Screenshot attached", systemImage: "photo")
+                }
+                Button("Remove screenshot", role: .destructive) {
+                    viewModel.screenshotAssetID = nil
+                    attachedImage = nil
+                    pickedPhoto = nil
+                }
+            } else {
+                // The library is needed for an identifier the app can keep.
+                PhotosPicker(selection: $pickedPhoto, matching: .screenshots, photoLibrary: .shared()) {
+                    Label("Attach a screenshot", systemImage: "photo")
+                }
+            }
+            switch photoProblem {
+            case .noAccess:
+                FormMessage(text: String(
+                    localized: "Not attached. Seddly keeps a link to the photo, which needs access to your photo library."
+                ))
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            case .notLoaded:
+                FormMessage(text: String(
+                    localized: "The screenshot couldn't be loaded. Check your connection if it is in iCloud, then choose it again."
+                ))
+            case nil: EmptyView()
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    private func attach(_ item: PhotosPickerItem) async {
+        photoProblem = nil
+        defer { pickedPhoto = nil }
+        // Choosing a photo needs no permission, but showing it again later does.
+        var access = PhotoLibraryService.access()
+        if access == .notAsked { access = await PhotoLibraryService.requestAccess() }
+        guard access.canRead, let id = item.itemIdentifier,
+              await PhotoLibraryService.existing(among: [id]).contains(id) else {
+            photoProblem = .noAccess
+            return
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+            photoProblem = .notLoaded
+            return
+        }
+        attachedImage = image
+        viewModel.screenshotAssetID = id
+    }
+
+    private func save() {
+        hasAttemptedSave = true
+        guard viewModel.isValid else {
+            let problems = [viewModel.entityNameError, viewModel.summaryError, viewModel.dollarAmountError]
+            UIAccessibility.post(
+                notification: .announcement, argument: problems.compactMap(\.self).joined(separator: " ")
+            )
+            return
+        }
+        do {
+            try viewModel.save(in: modelContext, store: services.store)
+        } catch {
+            saveError = String(localized: "\(error.localizedDescription) Free up some storage and try again.")
+            return
+        }
+        // The first deadline is the moment when reminders become useful.
+        if viewModel.hasDeadline { Task { await services.prepareReminders() } }
+        dismiss()
     }
 }
 
@@ -227,38 +249,37 @@ private struct TemplatePickerView: View {
     let onSelect: (CommitmentTemplate) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    private var groupedTemplates: [CommitmentCategory: [CommitmentTemplate]] {
-        Dictionary(grouping: CommitmentTemplate.allTemplates, by: \.category)
-    }
-
-    private var sortedCategories: [CommitmentCategory] {
-        groupedTemplates.keys.sorted { $0.label < $1.label }
+    private var groups: [(category: CommitmentCategory, templates: [CommitmentTemplate])] {
+        CommitmentCategory.allCases.compactMap { category in
+            let templates = CommitmentTemplate.allTemplates.filter { $0.category == category }
+            return templates.isEmpty ? nil : (category, templates)
+        }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(sortedCategories, id: \.self) { category in
-                    Section(category.label) {
-                        ForEach(groupedTemplates[category] ?? []) { template in
+                ForEach(groups, id: \.category) { group in
+                    Section(group.category.label) {
+                        ForEach(group.templates) { template in
                             Button {
                                 onSelect(template)
                             } label: {
                                 Label {
-                                    VStack(alignment: .leading, spacing: 2) {
+                                    VStack(alignment: .leading, spacing: SeddlySpacing.xxs) {
                                         Text(template.name)
-                                            .font(.subheadline)
                                         Text(template.defaultSummary)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .font(.footnote)
+                                            .foregroundStyle(SeddlyColors.muted)
                                         if let days = template.suggestedDeadlineDays {
-                                            Text("Default deadline: \(days) days")
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
+                                            Text("Due in \(days) days")
+                                                .font(.footnote)
+                                                .foregroundStyle(SeddlyColors.muted)
                                         }
                                     }
                                 } icon: {
                                     Image(systemName: template.icon)
+                                        .foregroundStyle(SeddlyColors.accentText)
                                 }
                             }
                             .foregroundStyle(.primary)

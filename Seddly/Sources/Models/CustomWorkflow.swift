@@ -18,9 +18,37 @@ final class CustomWorkflow {
     }
 
     static let presets: [(name: String, steps: [String])] = [
-        ("Landlord / Housing", ["Reported", "Acknowledged", "Scheduled", "In Progress", "Completed", "Escalated"]),
-        ("Payment Collection", ["Invoiced", "Reminded", "Promised", "Partial Payment", "Paid", "Collections"]),
-        ("Service / Repair", ["Requested", "Quoted", "Scheduled", "In Progress", "Completed", "Warranty Claim"]),
-        ("Insurance Claim", ["Filed", "Under Review", "Additional Info Requested", "Approved", "Paid Out", "Denied"]),
+        (
+            String(localized: "Housing"),
+            [
+                String(localized: "Reported"), String(localized: "Acknowledged"),
+                String(localized: "Scheduled"), String(localized: "In progress"),
+                String(localized: "Completed"), String(localized: "Escalated"),
+            ]
+        ),
+        (
+            String(localized: "Payment"),
+            [
+                String(localized: "Invoiced"), String(localized: "Reminded"),
+                String(localized: "Promised"), String(localized: "Partly paid"),
+                String(localized: "Paid"), String(localized: "In collection"),
+            ]
+        ),
+        (
+            String(localized: "Repair"),
+            [
+                String(localized: "Requested"), String(localized: "Quoted"),
+                String(localized: "Scheduled"), String(localized: "In progress"),
+                String(localized: "Completed"), String(localized: "Warranty claim"),
+            ]
+        ),
+        (
+            String(localized: "Insurance claim"),
+            [
+                String(localized: "Filed"), String(localized: "Under review"),
+                String(localized: "More information needed"), String(localized: "Approved"),
+                String(localized: "Paid out"), String(localized: "Denied"),
+            ]
+        ),
     ]
 }

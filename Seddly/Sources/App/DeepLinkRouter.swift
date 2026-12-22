@@ -18,7 +18,7 @@ final class DeepLinkRouter {
 
     func open(_ url: URL, in context: ModelContext) {
         guard let link = DeepLink(url: url) else {
-            problem = "Seddly can't open this link. It may be incomplete."
+            problem = String(localized: "Seddly can't open this link. It may be incomplete.")
             return
         }
         switch link {
@@ -38,11 +38,12 @@ final class DeepLinkRouter {
                 commitment = try context.fetch(FetchDescriptor<LocalCommitment>()).first { link.matches($0.id) }
             }
             if commitment == nil {
-                problem = "This commitment isn't on this device. It may have been deleted, or it was saved on a "
-                    + "device that doesn't sync with this one."
+                problem = String(
+                    localized: "This commitment isn't on this device. It may have been deleted, or it was saved on a device that doesn't sync with this one."
+                )
             }
         } catch {
-            problem = "Seddly couldn't read its data: \(error.localizedDescription) Try the link again."
+            problem = String(localized: "Seddly couldn't read its data: \(error.localizedDescription) Try the link again.")
         }
     }
 }

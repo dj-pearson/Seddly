@@ -26,9 +26,9 @@ enum CommitmentSource: String, Codable, CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .auto: "Auto-scan"
-        case .manual: "Manual"
-        case .shareSheet: "Share Sheet"
+        case .auto: String(localized: "Found in a screenshot")
+        case .manual: String(localized: "Added by hand")
+        case .shareSheet: String(localized: "Shared to Seddly")
         }
     }
 }

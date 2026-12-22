@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftData
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -55,7 +56,7 @@ final class ShareViewController: UIViewController {
 
     private func start(with providers: [NSItemProvider]) {
         guard !providers.isEmpty else {
-            show(.failed("Seddly reads images, and this item doesn't contain one."))
+            show(.failed(String(localized: "Seddly reads images, and this item doesn't contain one.")))
             return
         }
         work = Task { await process(providers) }
@@ -154,17 +155,17 @@ final class ShareViewController: UIViewController {
         view.backgroundColor = .systemBackground
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         detailLabel.font = .preferredFont(forTextStyle: .subheadline)
-        detailLabel.textColor = .secondaryLabel
+        detailLabel.textColor = UIColor(SeddlyColors.muted)
         for label in [titleLabel, detailLabel] {
             label.numberOfLines = 0
             label.textAlignment = .center
             label.adjustsFontForContentSizeCategory = true
         }
-        spinner.accessibilityLabel = "Saving"
+        spinner.accessibilityLabel = String(localized: "Saving")
 
-        doneButton.setTitle("Done", for: .normal)
+        doneButton.setTitle(String(localized: "Done"), for: .normal)
         doneButton.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
-        retryButton.setTitle("Try Again", for: .normal)
+        retryButton.setTitle(String(localized: "Try again"), for: .normal)
         retryButton.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             self.start(with: self.total.remaining.isEmpty ? self.sharedProviders() : self.total.remaining)
@@ -188,20 +189,23 @@ final class ShareViewController: UIViewController {
         switch step {
         case .working(let done, let count):
             spinner.startAnimating()
-            titleLabel.text = count == 1 ? "Reading your image…" : "Reading \(done + 1) of \(count)…"
+            titleLabel.text = count == 1
+                ? String(localized: "Reading your image…")
+                : String(localized: "Reading \((done + 1).formatted()) of \(count.formatted())…")
             detailLabel.text = nil
             doneButton.isHidden = true
             retryButton.isHidden = true
         case .finished(let result):
             spinner.stopAnimating()
-            titleLabel.text = result.saved + result.queued > 0 ? "Saved to Seddly" : "Nothing was saved"
+            titleLabel.text = result.saved + result.queued > 0
+                ? String(localized: "Saved to Seddly") : String(localized: "Nothing was saved")
             detailLabel.text = Self.details(result)
             doneButton.isHidden = false
             retryButton.isHidden = result.remaining.isEmpty
             UIAccessibility.post(notification: .screenChanged, argument: titleLabel)
         case .failed(let reason):
             spinner.stopAnimating()
-            titleLabel.text = "Nothing was saved"
+            titleLabel.text = String(localized: "Nothing was saved")
             detailLabel.text = reason
             doneButton.isHidden = false
             retryButton.isHidden = true
@@ -210,11 +214,12 @@ final class ShareViewController: UIViewController {
 
     private static func details(_ result: Outcome) -> String {
         var lines: [String] = []
-        if result.saved > 0 { lines.append("\(result.saved) added to your ledger.") }
-        if result.queued > 0 { lines.append("\(result.queued) waiting for your review in Seddly.") }
-        if result.unreadable > 0 { lines.append("\(result.unreadable) had no readable text.") }
+        if result.saved > 0 { lines.append(String(localized: "\(result.saved) added to your ledger.")) }
+        if result.queued > 0 { lines.append(String(localized: "\(result.queued) waiting in Seddly. Open the app to continue.")) }
+        if result.unreadable > 0 { lines.append(String(localized: "\(result.unreadable) had no readable text.")) }
         if !result.remaining.isEmpty {
-            lines.append("\(result.remaining.count) couldn't be saved: \(result.problem ?? "unknown error")")
+            let reason = result.problem ?? String(localized: "Unknown error")
+            lines.append(String(localized: "\(result.remaining.count) couldn't be saved: \(reason)"))
         }
         return lines.joined(separator: "\n")
     }

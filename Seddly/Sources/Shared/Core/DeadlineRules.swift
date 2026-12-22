@@ -96,4 +96,20 @@ enum DeadlineRules {
         }
         return ReminderPlan(approaching: nineAM(-1), overdue: nineAM(1))
     }
+
+    /// How to name a deadline to a person: "tomorrow", "Friday" or a date.
+    enum DayName: Equatable, Sendable {
+        case today, tomorrow, yesterday, weekday, date
+    }
+
+    static func dayName(for deadline: Date, now: Date = .now, calendar: Calendar = .current) -> DayName {
+        switch daysUntil(deadline, now: now, calendar: calendar) {
+        case 0: .today
+        case 1: .tomorrow
+        case -1: .yesterday
+        // A week or more away, the weekday alone would be ambiguous.
+        case -6 ... 6: .weekday
+        default: .date
+        }
+    }
 }

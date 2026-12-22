@@ -23,11 +23,11 @@ struct ParsedCommitment: Equatable, Sendable {
     }
 
     var explanation: String {
-        var parts = ["promise language"]
-        if deadline != nil { parts.append("a date") }
-        if amount != nil { parts.append("an amount") }
-        let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + (parts.last ?? "")
-        return "Found \(list) on this device. No text was sent anywhere."
+        var parts = [String(localized: "promise language")]
+        if deadline != nil { parts.append(String(localized: "a date")) }
+        if amount != nil { parts.append(String(localized: "an amount")) }
+        let list = parts.formatted(.list(type: .and))
+        return String(localized: "Found \(list) on this device. No text was sent anywhere.")
     }
 }
 

@@ -1,160 +1,87 @@
 import SwiftUI
 
+/// One row of the ledger.
 struct CommitmentCardView: View {
     let commitment: LocalCommitment
-    @ScaledMetric(relativeTo: .caption2) private var badgePadding: CGFloat = 6
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(AppGroupDefaults.Key.lastViewed, store: AppGroupDefaults.store) private var lastViewed = 0.0
 
+    /// Found by the app since the ledger was last looked at. An overdue item
+    /// says so instead, which matters more.
     private var isNew: Bool {
-        let lastViewed = (UserDefaults(suiteName: AppConstants.appGroupIdentifier) ?? .standard).object(forKey: "lastViewedDate") as? Date ?? .distantPast
-        return commitment.createdAt > lastViewed
+        commitment.source != .manual && displayedStatus == .pending
+            && commitment.createdAt.timeIntervalSinceReferenceDate > lastViewed
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: SeddlySpacing.lg) {
-            // Premium status rail
-            StatusRail(status: commitment.status)
-                .frame(maxHeight: .infinity)
+            Capsule()
+                .fill(SeddlyColors.status(displayedStatus))
+                .frame(width: 3)
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(commitment.entityName)
-                    .font(SeddlyDisplayFont.accent)
-                    .foregroundStyle(.primary)
-
-                sourceIcon
-
-                if isNew {
-                    Text("NEW")
-                        .font(.caption2)
-                        .fontWeight(.heavy)
-                        .tracking(0.6)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(SeddlyGradient.hero)
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                        .shadow(color: .accentColor.opacity(0.3), radius: 4, x: 0, y: 2)
+            VStack(alignment: .leading, spacing: SeddlySpacing.xs) {
+                line {
+                    Text(commitment.entityName)
+                        .font(.headline)
+                } trailing: {
+                    tag
                 }
-
-                Spacer()
-
-                ConfidenceBadgeView(score: commitment.confidenceScore)
+                Text(commitment.summary)
+                    .font(.subheadline)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                line {
+                    Text(DeadlineText.text(for: commitment.deadline, status: commitment.status))
+                        .fontWeight(commitment.isOverdue ? .semibold : nil)
+                        .foregroundStyle(commitment.isOverdue ? SeddlyColors.overdue : SeddlyColors.muted)
+                } trailing: {
+                    Text(detail)
+                        .monospacedDigit()
+                        .foregroundStyle(SeddlyColors.muted)
+                }
+                .font(.footnote)
             }
-
-            Text(commitment.summary)
-                .font(.body)
-                .lineLimit(2)
-
-            // AI reasoning preview (tap to see full detail)
-            if let reasoning = commitment.aiReasoning, commitment.source == .auto {
-                HStack(spacing: 4) {
-                    Image(systemName: "info.circle")
-                        .font(.caption2)
-                    Text(reasoning)
-                        .font(.caption2)
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.tertiary)
-            }
-
-            HStack {
-                if let deadline = commitment.deadline {
-                    DeadlineIndicatorView(deadline: deadline, urgency: commitment.urgencyLevel)
-                }
-
-                if let amount = commitment.dollarAmount {
-                    Text(amount, format: .currency(code: "USD"))
-                        .font(.caption)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                }
-
-                if commitment.category != .uncategorized {
-                    Label(commitment.category.label, systemImage: commitment.category.icon)
-                        .font(.caption2)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                }
-
-                if let customStatus = commitment.customStatusLabel {
-                    Text(customStatus)
-                        .font(SeddlyFont.badge)
-                        .padding(.horizontal, SeddlySpacing.sm)
-                        .padding(.vertical, SeddlySpacing.xxs)
-                        .background(SeddlyColors.customWorkflow.opacity(0.1))
-                        .foregroundStyle(SeddlyColors.customWorkflow)
-                        .clipShape(Capsule())
-                }
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Image(systemName: statusIcon)
-                        .font(.caption2)
-                    Text(commitment.status.label)
-                        .font(.caption2)
-                        .fontWeight(.medium)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(statusColor.opacity(0.15))
-                .foregroundStyle(statusColor)
-                .clipShape(Capsule())
-            }
-            } // end inner VStack
         }
-        .padding(.vertical, SeddlySpacing.sm)
-        .padding(.horizontal, SeddlySpacing.xs)
+        .padding(.vertical, SeddlySpacing.xs)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityDescription)
+        .accessibilityIdentifier("ledger.row")
     }
 
-    private var accessibilityDescription: String {
-        var desc = "\(commitment.entityName): \(commitment.summary). Status: \(commitment.status.label)."
-        if let deadline = commitment.deadline {
-            desc += " Due \(deadline.formatted(date: .abbreviated, time: .omitted))."
-        }
-        if let amount = commitment.dollarAmount {
-            desc += " Amount: \(amount) dollars."
-        }
-        if isNew { desc += " New." }
-        return desc
-    }
-
-    private var statusIcon: String {
-        switch commitment.status {
-        case .pending: "clock"
-        case .fulfilled: "checkmark.circle"
-        case .overdue: "exclamationmark.triangle"
-        case .disputed: "questionmark.circle"
-        case .dismissed: "minus.circle"
-        }
-    }
+    /// Stored statuses are brought up to date when the app opens; this also
+    /// covers a day that ends while it is open.
+    private var displayedStatus: CommitmentStatus { commitment.isOverdue ? .overdue : commitment.status }
 
     @ViewBuilder
-    private var sourceIcon: some View {
-        switch commitment.source {
-        case .auto:
-            Image(systemName: "camera.viewfinder")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-        case .shareSheet:
-            Image(systemName: "square.and.arrow.up")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-        case .manual:
-            Image(systemName: "pencil")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+    private var tag: some View {
+        if commitment.needsAIProcessing {
+            TagView(String(localized: "To review"))
+        } else if isNew {
+            TagView(String(localized: "New"))
+        } else {
+            TagView(status: displayedStatus, customLabel: commitment.customStatusLabel)
         }
     }
 
-    private var statusColor: Color {
-        SeddlyColors.status(commitment.status)
+    private var detail: String {
+        if let amount = commitment.dollarAmount { return amount.asDollars }
+        return commitment.category == .uncategorized ? "" : commitment.category.label
+    }
+
+    /// Side by side, or stacked when the text is very large.
+    @ViewBuilder
+    private func line(@ViewBuilder leading: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: SeddlySpacing.xs) {
+                leading()
+                trailing()
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                leading()
+                Spacer(minLength: SeddlySpacing.md)
+                trailing()
+            }
+        }
     }
 }

@@ -35,8 +35,10 @@ struct AddCommitmentIntent: AppIntent {
             ),
             in: context
         )
-        let due = commitment.deadline.map { ", due \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""
-        return .result(dialog: "Added: \(commitment.entityName), \(commitment.summary)\(due).")
+        guard let due = commitment.deadline?.formatted(date: .abbreviated, time: .omitted) else {
+            return .result(dialog: "Added: \(commitment.entityName), \(commitment.summary).")
+        }
+        return .result(dialog: "Added: \(commitment.entityName), \(commitment.summary), due \(due).")
     }
 }
 
@@ -53,7 +55,10 @@ struct ViewOverdueIntent: AppIntent {
         var names: [String] = []
         for name in overdue.map(\.entityName) where !names.contains(name) { names.append(name) }
         let list = Array(names.prefix(3)).formatted(.list(type: .and))
-        return .result(dialog: "\(overdue.count) overdue, from \(list)\(names.count > 3 ? " and others" : "").")
+        guard names.count <= 3 else {
+            return .result(dialog: "\(overdue.count) overdue, among others from \(list).")
+        }
+        return .result(dialog: "\(overdue.count) overdue, from \(list).")
     }
 }
 
@@ -101,7 +106,7 @@ struct UpdateDeadlineIntent: AppIntent {
 
 struct CheckEntityIntent: AppIntent {
     static let title: LocalizedStringResource = "Check Accountability"
-    static let description = IntentDescription("Tells you how reliable a person or company has been.")
+    static let description = IntentDescription("Tells you how many of their promises a person or company kept, from your records.")
 
     @Parameter(title: "Person or company")
     var entityName: String
@@ -114,10 +119,10 @@ struct CheckEntityIntent: AppIntent {
         guard let entity = entities.first(where: { EntityMatcher.key($0.name) == key }) else {
             return .result(dialog: "Seddly has nothing saved from \(entityName).")
         }
-        guard let score = entity.accountabilityScore, let grade = entity.accountabilityGrade else {
+        guard let explanation = entity.scoreExplanation else {
             return .result(dialog: "\(entity.name) has no score yet, because no commitment was kept or missed.")
         }
-        return .result(dialog: "\(entity.name): grade \(grade), \(score) out of 100. \(entity.overdueCount) overdue.")
+        return .result(dialog: "\(entity.name): \(explanation). \(entity.overdueCount) overdue.")
     }
 }
 
@@ -135,11 +140,11 @@ private enum CommitmentSearch {
             $0.summary.localizedCaseInsensitiveContains(query) || $0.entityName.localizedCaseInsensitiveContains(query)
         }
         guard let first = matches.first else {
-            return .failure(Problem(message: "No open commitment matches \(query)."))
+            return .failure(Problem(message: String(localized: "No open commitment matches \(query).")))
         }
         // Changing the wrong one would be worse than asking again.
         guard matches.count == 1 else {
-            return .failure(Problem(message: "\(matches.count) open commitments match \(query). Use more of the text."))
+            return .failure(Problem(message: String(localized: "Several open commitments match \(query). Use more of the text.")))
         }
         return .success(first)
     }

@@ -8,7 +8,7 @@ struct KeychainStore: SecretStore {
         var status: OSStatus
         var errorDescription: String? {
             let reason = SecCopyErrorMessageString(status, nil) as String? ?? "code \(status)"
-            return "The Keychain isn't available: \(reason). Unlock your device and try again."
+            return String(localized: "The Keychain isn't available: \(reason). Unlock your device and try again.")
         }
     }
 

@@ -2,110 +2,77 @@ import SwiftUI
 
 struct EscalationLetterView: View {
     let entity: LocalEntity
-    @State private var selectedCategory: CommitmentCategory = .uncategorized
+    @State private var category: CommitmentCategory
     @State private var senderName = ""
-    @State private var generatedLetter: String?
-    @State private var showNameWarning = false
+    @State private var hasCopied = false
 
-    private var outstandingCount: Int {
-        entity.commitments.filter {
-            $0.isOpen || $0.status == .disputed
-        }.count
+    init(entity: LocalEntity) {
+        self.entity = entity
+        // Starts with the category most of the items have.
+        let counts = Dictionary(grouping: entity.commitments.map(\.category), by: \.self).mapValues(\.count)
+        let common = EscalationTemplateService.categories.max { counts[$0, default: 0] < counts[$1, default: 0] }
+        _category = State(initialValue: common ?? .housing)
+    }
+
+    private var name: String { senderName.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var includedCount: Int { EscalationTemplateService.included(from: entity).count }
+
+    private var letter: String {
+        EscalationTemplateService.generateLetter(for: entity, category: category, senderName: name)
     }
 
     var body: some View {
         List {
-            Section("Letter Type") {
-                Picker("Category", selection: $selectedCategory) {
-                    ForEach(CommitmentCategory.allCases.filter { $0 != .uncategorized && $0 != .personal }) { category in
-                        Label(category.label, systemImage: category.icon).tag(category)
+            if includedCount > 0 {
+                Section {
+                    Picker("About", selection: $category) {
+                        ForEach(EscalationTemplateService.categories) { category in
+                            Label(category.label, systemImage: category.icon).tag(category)
+                        }
                     }
-                }
-            }
-
-            Section {
-                TextField("Enter your name", text: $senderName)
-                if senderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Label("Your name will appear as the sender. Leave blank and \"[Your Name]\" will be used as a placeholder.", systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-            } header: {
-                Text("Your Name")
-            }
-
-            Section {
-                HStack {
-                    Image(systemName: "info.circle")
-                        .foregroundStyle(.blue)
-                    Text("\(outstandingCount) outstanding commitment\(outstandingCount == 1 ? "" : "s") from \(entity.name) will be included.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Button {
-                    if senderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        showNameWarning = true
-                    } else {
-                        generateLetter()
+                    LabeledContent("Your name") {
+                        TextField("Required", text: $senderName)
+                            .textContentType(.name)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel("Your name")
                     }
-                } label: {
-                    Label("Generate Letter", systemImage: "doc.text")
-                }
-                .disabled(outstandingCount == 0)
-                .confirmationDialog("Missing Sender Name", isPresented: $showNameWarning, titleVisibility: .visible) {
-                    Button("Generate Anyway") {
-                        generateLetter()
-                    }
-                    Button("Enter Name", role: .cancel) {}
-                } message: {
-                    Text("Your letter will contain \"[Your Name]\" as a placeholder. Would you like to enter your name first?")
-                }
-            }
-
-            if let letter = generatedLetter {
-                Section("Preview") {
-                    Text(letter)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
+                } footer: {
+                    Text("Lists \(includedCount) open or disputed items from \(entity.name).")
                 }
 
                 Section {
-                    ShareLink(
-                        item: letter,
-                        subject: Text("Escalation Letter — \(entity.name)")
-                    ) {
-                        Label("Share Letter", systemImage: "square.and.arrow.up")
-                    }
-
-                    Button {
-                        UIPasteboard.general.string = letter
-                    } label: {
-                        Label("Copy to Clipboard", systemImage: "doc.on.doc")
-                    }
+                    Text(letter)
+                        .font(.subheadline)
+                        .textSelection(.enabled)
+                } header: {
+                    Text("Letter")
+                } footer: {
+                    Text("A template, not legal advice. Check every line before you send it.")
                 }
-            }
-        }
-        .navigationTitle("Escalation Letter")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            // Auto-detect category from entity's most common commitment category
-            let categories = entity.commitments.map(\.category)
-            let counted = Dictionary(grouping: categories, by: \.self).mapValues(\.count)
-            if let mostCommon = counted.max(by: { $0.value < $1.value })?.key,
-               mostCommon != .uncategorized {
-                selectedCategory = mostCommon
+
+                Section {
+                    ShareLink(item: letter) { Label("Share", systemImage: "square.and.arrow.up") }
+                    Button(hasCopied ? "Copied" : "Copy", systemImage: hasCopied ? "checkmark" : "doc.on.doc", action: copy)
+                    if name.isEmpty { FormMessage(text: String(localized: "Enter your name first."), kind: .warning) }
+                }
+                .disabled(name.isEmpty)
             } else {
-                selectedCategory = .housing
+                ContentUnavailableView(
+                    "Nothing to write about", systemImage: "checkmark.circle",
+                    description: Text("\(entity.name) has no open or disputed items.")
+                )
             }
         }
+        .navigationTitle("Escalation letter")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: letter) { hasCopied = false }
     }
 
-    private func generateLetter() {
-        generatedLetter = EscalationTemplateService.generateLetter(
-            for: entity,
-            category: selectedCategory,
-            senderName: senderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "[Your Name]" : senderName
-        )
+    private func copy() {
+        UIPasteboard.general.string = letter
+        hasCopied = true
+        HapticsService.success()
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Copied"))
     }
 }

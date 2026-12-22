@@ -6,7 +6,7 @@ struct SeddlyApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var services = AppServices.shared
     @State private var calendarService = CalendarService()
-    @State private var biometricService = BiometricService()
+    @State private var lock = AppLock()
     @State private var showsStoreProblem = AppServices.shared.storeProblem != nil
 
     var body: some Scene {
@@ -19,7 +19,7 @@ struct SeddlyApp: App {
             }
             .appServices(services)
             .environment(calendarService)
-            .environment(biometricService)
+            .environment(lock)
             .onOpenURL { services.links.open($0, in: services.context) }
             .modifier(AppAlerts(services: services, showsStoreProblem: $showsStoreProblem))
         }
@@ -32,11 +32,11 @@ struct SeddlyApp: App {
         } label: {
             Label("Temporary storage: changes will be lost", systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, SeddlySpacing.md)
+                .padding(.horizontal, SeddlySpacing.xl)
+                .frame(maxWidth: .infinity, minHeight: SeddlySize.target)
         }
-        .foregroundStyle(.white)
-        .background(Color.red)
+        .foregroundStyle(SeddlyColors.overdue)
+        .background(SeddlyColors.wash(.overdue))
     }
 }
 
@@ -57,6 +57,7 @@ private struct AppAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .tint(SeddlyColors.accentText)
             .alert("Your data couldn't be opened", isPresented: $showsStoreProblem) {
                 Button("OK", role: .cancel) {}
             } message: {

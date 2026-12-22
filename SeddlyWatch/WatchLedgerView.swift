@@ -86,21 +86,21 @@ struct WatchLedgerView: View {
                 if let snapshot = ledger.snapshot, snapshot.openCount > snapshot.items.count {
                     Text("\(snapshot.openCount - snapshot.items.count) more on your iPhone")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SeddlyColors.muted)
                 }
             }
         }
     }
 
     private func row(_ item: WatchSnapshot.Item, isOverdue: Bool) -> some View {
-        WatchCommitmentRow(item: item, isOverdue: isOverdue)
+        WatchCommitmentRow(item: item, isOverdue: isOverdue) { ledger.fulfill(item) }
             .swipeActions(edge: .trailing) {
                 Button {
                     ledger.fulfill(item)
                 } label: {
                     Label("Fulfilled", systemImage: "checkmark.circle.fill")
                 }
-                .tint(.green)
+                .tint(Color.accentColor)
             }
     }
 
@@ -114,7 +114,7 @@ struct WatchLedgerView: View {
             }
         }
         .font(.caption2)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(SeddlyColors.muted)
         .accessibilityElement(children: .combine)
     }
 
@@ -127,7 +127,7 @@ struct WatchLedgerView: View {
         }
     }
 
-    private var statusText: String {
+    private var statusText: LocalizedStringKey {
         switch ledger.connection {
         case .upToDate: "Up to date"
         case .requesting: "Updating…"
@@ -140,12 +140,13 @@ struct WatchLedgerView: View {
 struct WatchCommitmentRow: View {
     let item: WatchSnapshot.Item
     let isOverdue: Bool
+    let onFulfill: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(item.entityName)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SeddlyColors.muted)
             Text(item.summary)
                 .font(.caption)
                 .lineLimit(3)
@@ -156,9 +157,11 @@ struct WatchCommitmentRow: View {
                     Image(systemName: isOverdue ? "exclamationmark.triangle.fill" : "calendar")
                 }
                 .font(.caption2)
-                .foregroundStyle(isOverdue ? Color.red : Color.secondary)
+                .foregroundStyle(isOverdue ? SeddlyColors.overdue : SeddlyColors.muted)
             }
         }
         .accessibilityElement(children: .combine)
+        // Swiping is hard to discover, and hard for some people to do.
+        .accessibilityAction(named: "Mark as fulfilled", onFulfill)
     }
 }

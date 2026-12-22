@@ -14,7 +14,14 @@ enum AppConfiguration {
     }()
 
     static let termsURL = website("/terms")
+    /// What leaves the device, in plain words.
     static let privacyURL = website("/privacy")
+    static let privacyPolicyURL = website("/privacy/legal")
+    static let supportURL = website("/support")
+    static let supportEmailURL: URL = {
+        guard let url = URL(string: "mailto:support@seddly.com") else { preconditionFailure("Not a valid address") }
+        return url
+    }()
 
     private static func website(_ path: String) -> URL {
         var parts = URLComponents()

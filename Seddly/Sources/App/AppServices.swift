@@ -45,6 +45,9 @@ final class AppServices {
     }
 
     private init() {
+        #if DEBUG
+        if LaunchArguments.isUITesting { UITestSupport.resetSettings() }
+        #endif
         switch SharedModelContainer.shared {
         case .success(let container):
             self.container = container
@@ -59,7 +62,7 @@ final class AppServices {
             }
         }
 
-        let configuration = AppConfiguration.backend
+        let configuration = LaunchArguments.isUITesting ? nil : AppConfiguration.backend
         let auth = AuthService(configuration: configuration, secrets: KeychainStore())
         let account = AccountService(client: BackendClient(configuration: configuration, auth: auth))
         self.account = account
@@ -95,6 +98,12 @@ final class AppServices {
         )
         watch.activate()
         self.watch = watch
+
+        #if DEBUG
+        if LaunchArguments.hasSampleData {
+            do { try UITestSupport.addSamples(in: context, store: store) } catch { fatalError("No sample data: \(error)") }
+        }
+        #endif
 
         subscription.start()
         Task {
@@ -284,6 +293,7 @@ final class AppServices {
 
     /// Asks for permission the first time a reminder would be useful.
     func prepareReminders() async {
+        guard !LaunchArguments.isUITesting else { return }
         await ReminderScheduler.requestPermissionIfNeeded()
         remindersSettingDidChange()
     }

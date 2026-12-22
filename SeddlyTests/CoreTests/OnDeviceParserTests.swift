@@ -220,12 +220,23 @@ struct OnDeviceParserTests {
 @Suite("Money")
 struct MoneyParserTests {
     @Test("Typed amounts", arguments: [
-        ("1,234.56", "1234.56"), ("1.234,56", "1234.56"), ("$1,200", "1200"), ("1.200", "1200"), ("12,5", "12.5"),
+        ("1,234.56", "1234.56"), ("1.234,56", "1234.56"), ("$1,200.00", "1200"), ("12,5", "12.5"),
         ("0.50", "0.5"), (".99", "0.99"), ("1 200", "1200"), ("1'000.00", "1000"), ("USD 40", "40"), ("7.", "7"),
         ("1,234,567.89", "1234567.89"),
     ])
     func typed(_ input: String, _ expected: String) {
-        #expect(MoneyParser.parse(input) == Decimal(string: expected))
+        for locale in ["en_US", "de_DE", "fr_FR"] {
+            #expect(MoneyParser.parse(input, locale: Locale(identifier: locale)) == Decimal(string: expected))
+        }
+    }
+
+    @Test("An ambiguous amount is read the way the region writes it", arguments: [
+        ("en_US", "1,250", "1250"), ("en_US", "1.250", "1.25"), ("en_US", "12,50", "12.5"),
+        ("de_DE", "1.250", "1250"), ("de_DE", "1,250", "1.25"), ("de_DE", "12,50", "12.5"),
+        ("fr_FR", "1 250,00", "1250"), ("ar_EG", "١٬٢٥٠٫٥٠", "1250.5"),
+    ])
+    func regional(_ locale: String, _ input: String, _ expected: String) {
+        #expect(MoneyParser.parse(input, locale: Locale(identifier: locale)) == Decimal(string: expected))
     }
 
     @Test("Rejects what is not an amount", arguments: ["", "abc", "-5", "12abc", "1.2.3.4567", "999999999999"])

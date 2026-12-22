@@ -1,175 +1,157 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
+/// Own steps for a commitment, next to its status.
 struct WorkflowManagementView: View {
+    @Environment(AppServices.self) private var services
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \CustomWorkflow.createdAt) private var workflows: [CustomWorkflow]
-    @State private var showingCreateSheet = false
+    @State private var isAdding = false
+    @State private var problem: String?
 
     var body: some View {
         List {
-            Section("Your Workflows") {
-                if workflows.isEmpty {
-                    Text("No custom workflows yet. The default status flow (Pending → Fulfilled / Overdue / Disputed / Dismissed) is always available.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
+            Section {
                 ForEach(workflows) { workflow in
                     NavigationLink {
-                        WorkflowDetailView(workflow: workflow)
+                        WorkflowEditor(workflow: workflow)
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(workflow.name)
-                                    .fontWeight(.medium)
-                                if workflow.isDefault {
-                                    Text("Default")
-                                        .font(.caption2)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.accentColor.opacity(0.15))
-                                        .clipShape(Capsule())
-                                }
-                            }
-                            Text(workflow.steps.joined(separator: " → "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                        WorkflowRow(name: workflow.name, steps: workflow.steps)
                     }
                 }
-                .onDelete { offsets in
-                    for index in offsets {
-                        modelContext.delete(workflows[index])
-                    }
+                .onDelete(perform: delete)
+            } header: {
+                Text("Your workflows")
+            } footer: {
+                if workflows.isEmpty {
+                    Text("A workflow adds your own steps to a commitment. The status stays as it is. Add one below, then choose it on a commitment.")
                 }
             }
 
-            Section("Presets") {
+            Section("Add a template") {
                 ForEach(CustomWorkflow.presets, id: \.name) { preset in
                     Button {
-                        let workflow = CustomWorkflow(name: preset.name, steps: preset.steps)
-                        modelContext.insert(workflow)
+                        add(CustomWorkflow(name: preset.name, steps: preset.steps))
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(preset.name)
-                                .font(.subheadline)
-                            Text(preset.steps.joined(separator: " → "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                        WorkflowRow(name: preset.name, steps: preset.steps)
                     }
                     .foregroundStyle(.primary)
+                    .disabled(workflows.contains { $0.name == preset.name })
                 }
             }
         }
         .navigationTitle("Workflows")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingCreateSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                }
+                Button("New workflow", systemImage: "plus") { isAdding = true }
             }
         }
-        .sheet(isPresented: $showingCreateSheet) {
-            CreateWorkflowView()
+        .sheet(isPresented: $isAdding) {
+            NewWorkflowView(onSave: add)
+        }
+        .alert("Not saved", isPresented: Binding(read: { problem != nil }, write: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    private func add(_ workflow: CustomWorkflow) {
+        modelContext.insert(workflow)
+        save()
+    }
+
+    private func delete(at offsets: IndexSet) {
+        do {
+            for workflow in offsets.map({ workflows[$0] }) {
+                let id: UUID? = workflow.id
+                let users = try modelContext.fetch(
+                    FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.workflowID == id })
+                )
+                for commitment in users {
+                    services.store.update(commitment) {
+                        $0.workflowID = nil
+                        $0.customStatusLabel = nil
+                    }
+                }
+                modelContext.delete(workflow)
+            }
+        } catch {
+            problem = String(localized: "\(error.localizedDescription) Try again.")
+            return
+        }
+        save()
+    }
+
+    private func save() {
+        do {
+            try modelContext.save()
+        } catch {
+            problem = String(localized: "\(error.localizedDescription) Try again.")
         }
     }
 }
 
-struct WorkflowDetailView: View {
+private struct WorkflowRow: View {
+    let name: String
+    let steps: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SeddlySpacing.xxs) {
+            Text(name)
+            Text(steps.formatted(.list(type: .and, width: .narrow)))
+                .font(.footnote)
+                .foregroundStyle(SeddlyColors.muted)
+        }
+    }
+}
+
+private struct WorkflowEditor: View {
     @Bindable var workflow: CustomWorkflow
-    @State private var newStep = ""
+    @Environment(AppServices.self) private var services
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         List {
-            Section("Workflow Name") {
+            Section("Name") {
                 TextField("Name", text: $workflow.name)
             }
-
-            Section("Steps (in order)") {
-                ForEach(Array(workflow.steps.enumerated()), id: \.offset) { index, step in
-                    HStack {
-                        Image(systemName: "\(index + 1).circle")
-                            .foregroundStyle(.secondary)
-                        Text(step)
-                        if index < workflow.steps.count - 1 {
-                            Spacer()
-                            Image(systemName: "arrow.down")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                }
-                .onMove { from, to in
-                    workflow.steps.move(fromOffsets: from, toOffset: to)
-                }
-                .onDelete { offsets in
-                    workflow.steps.remove(atOffsets: offsets)
-                }
-
-                HStack {
-                    TextField("Add step...", text: $newStep)
-                    Button {
-                        guard !newStep.isEmpty else { return }
-                        workflow.steps.append(newStep)
-                        newStep = ""
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                    }
-                    .disabled(newStep.isEmpty)
-                }
-            }
+            StepsSection(steps: $workflow.steps)
         }
         .navigationTitle(workflow.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { EditButton() }
+        }
+        .onDisappear {
+            do {
+                try modelContext.save()
+            } catch {
+                // The screen is gone, so the root view shows it.
+                services.store.saveErrorMessage = String(localized: "The workflow wasn't saved: \(error.localizedDescription) Try again.")
+            }
+        }
     }
 }
 
-struct CreateWorkflowView: View {
-    @Environment(\.modelContext) private var modelContext
+private struct NewWorkflowView: View {
+    let onSave: (CustomWorkflow) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var steps: [String] = []
-    @State private var newStep = ""
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Name") {
-                    TextField("Workflow name", text: $name)
+                    TextField("Name", text: $name)
                 }
-
-                Section("Steps") {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                        HStack {
-                            Image(systemName: "\(index + 1).circle")
-                                .foregroundStyle(.secondary)
-                            Text(step)
-                        }
-                    }
-                    .onDelete { offsets in
-                        steps.remove(atOffsets: offsets)
-                    }
-
-                    HStack {
-                        TextField("Add step...", text: $newStep)
-                        Button {
-                            guard !newStep.isEmpty else { return }
-                            steps.append(newStep)
-                            newStep = ""
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                        }
-                        .disabled(newStep.isEmpty)
-                    }
-                }
+                StepsSection(steps: $steps)
             }
-            .navigationTitle("New Workflow")
+            .navigationTitle("New workflow")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -177,13 +159,47 @@ struct CreateWorkflowView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let workflow = CustomWorkflow(name: name, steps: steps)
-                        modelContext.insert(workflow)
+                        onSave(CustomWorkflow(name: trimmedName, steps: steps))
                         dismiss()
                     }
-                    .disabled(name.isEmpty || steps.count < 2)
+                    .disabled(trimmedName.isEmpty || steps.count < 2)
                 }
             }
         }
     }
+}
+
+private struct StepsSection: View {
+    @Binding var steps: [String]
+    @State private var newStep = ""
+
+    private var trimmed: String { newStep.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Section {
+            ForEach(steps, id: \.self) { Text($0) }
+                .onMove { steps.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { steps.remove(atOffsets: $0) }
+            HStack {
+                TextField("Next step", text: $newStep)
+                    .onSubmit(add)
+                Button("Add", action: add)
+                    .disabled(trimmed.isEmpty || steps.contains(trimmed))
+            }
+        } header: {
+            Text("Steps")
+        } footer: {
+            Text("At least two, in order. Each name once.")
+        }
+    }
+
+    private func add() {
+        guard !trimmed.isEmpty, !steps.contains(trimmed) else { return }
+        steps.append(trimmed)
+        newStep = ""
+    }
+}
+
+#Preview {
+    NavigationStack { WorkflowManagementView() }.previewServices()
 }

@@ -1,213 +1,106 @@
 import SwiftUI
 
-// MARK: - Semantic Colors
-
-enum SeddlyColors {
-    // Status colors
-    static let pending = Color.blue
-    static let fulfilled = Color.green
-    static let overdue = Color.red
-    static let disputed = Color.orange
-    static let dismissed = Color.gray
-
-    // Confidence levels
-    static let confidenceHigh = Color.green
-    static let confidenceMedium = Color.yellow
-    static let confidenceLow = Color.gray
-
-    // Urgency
-    static let urgencyOverdue = Color.red
-    static let urgencyApproaching = Color.yellow
-    static let urgencySafe = Color.green
-    static let urgencyNone = Color.secondary
-
-    // Surfaces
-    static let surfaceSecondary = Color(.systemGray6)
-    static let customWorkflow = Color.purple
-
-    /// The brand colour for text and symbols: lighter than `accentColor` in
-    /// dark mode, where the fill colour would be too dark to read.
-    static let accentText = Color("AccentText")
-
-    // Banners
-    static let offlineBanner = Color.orange
-
-    /// Returns the semantic color for a commitment status.
-    static func status(_ status: CommitmentStatus) -> Color {
-        switch status {
-        case .pending: pending
-        case .fulfilled: fulfilled
-        case .overdue: overdue
-        case .disputed: disputed
-        case .dismissed: dismissed
-        }
-    }
-
-    /// Returns the semantic color for an urgency level.
-    static func urgency(_ level: UrgencyLevel) -> Color {
-        switch level {
-        case .overdue: urgencyOverdue
-        case .approaching: urgencyApproaching
-        case .safe: urgencySafe
-        case .none: urgencyNone
-        }
-    }
-
-    /// Returns the semantic color for a confidence score (0-10).
-    static func confidence(_ score: Int) -> Color {
-        switch score {
-        case 8...10: confidenceHigh
-        case 5...7: confidenceMedium
-        default: confidenceLow
-        }
-    }
-}
-
-// MARK: - Spacing
-
 enum SeddlySpacing {
-    /// 2pt - Tight vertical spacing (badge padding, date notes)
+    /// 2 pt, inside tags.
     static let xxs: CGFloat = 2
-    /// 4pt - Small spacing (between related elements, card vertical padding)
+    /// 4 pt, between lines that belong together.
     static let xs: CGFloat = 4
-    /// 6pt - Card internal spacing
-    static let sm: CGFloat = 6
-    /// 8pt - Standard component padding
+    /// 8 pt, between an icon and its text.
     static let md: CGFloat = 8
-    /// 12pt - Section spacing, HStack gaps
+    /// 12 pt, between parts of a card.
     static let lg: CGFloat = 12
-    /// 16pt - Screen-edge horizontal padding, banner padding
+    /// 16 pt, screen edges.
     static let xl: CGFloat = 16
-    /// 24pt - Large section gaps
+    /// 24 pt, between groups.
     static let xxl: CGFloat = 24
 }
 
-// MARK: - Corner Radii
-
 enum SeddlyRadius {
-    /// 8pt - Screenshots, small containers
     static let small: CGFloat = 8
-    /// 12pt - Cards, banners, standard containers
     static let medium: CGFloat = 12
-    /// 16pt - Bulk action bars, large containers
-    static let large: CGFloat = 16
 }
 
-// MARK: - Typography Presets
-
-enum SeddlyFont {
-    /// Primary card title: .subheadline.weight(.semibold)
-    static let cardTitle = Font.subheadline.weight(.semibold)
-    /// Body text: .body
-    static let cardBody = Font.body
-    /// Supporting info: .caption
-    static let supporting = Font.caption
-    /// Fine print, badges: .caption2
-    static let badge = Font.caption2
-    /// Bold badge: .caption2.weight(.bold)
-    static let badgeBold = Font.caption2.weight(.bold)
-    /// Monospaced text for raw content
-    static let monospaced = Font.system(.subheadline, design: .monospaced)
+/// Smallest side of anything that can be tapped.
+enum SeddlySize {
+    static let target: CGFloat = 44
 }
 
-// MARK: - Pill/Badge View Modifier
+// MARK: - Motion
 
-struct SeddlyPillStyle: ViewModifier {
-    var horizontalPadding: CGFloat = SeddlySpacing.sm
-    var verticalPadding: CGFloat = SeddlySpacing.xxs
-
-    func body(content: Content) -> some View {
-        content
-            .font(SeddlyFont.badge)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-            .clipShape(Capsule())
+@MainActor
+enum SeddlyMotion {
+    /// Animates a state change, or applies it at once when the user asked for
+    /// less motion.
+    static func run(_ change: () -> Void) {
+        if UIAccessibility.isReduceMotionEnabled {
+            change()
+        } else {
+            withAnimation(.easeInOut(duration: 0.25), change)
+        }
     }
 }
 
-extension View {
-    /// Applies standard pill/badge styling with capsule shape.
-    func seddlyPill(
-        horizontalPadding: CGFloat = SeddlySpacing.sm,
-        verticalPadding: CGFloat = SeddlySpacing.xxs
-    ) -> some View {
-        modifier(SeddlyPillStyle(
-            horizontalPadding: horizontalPadding,
-            verticalPadding: verticalPadding
-        ))
+// MARK: - Tag
+
+/// Small label on a pale background, for statuses.
+struct TagView: View {
+    let text: String
+    let color: Color
+    let wash: Color
+
+    init(_ text: String, color: Color = SeddlyColors.accentText, wash: Color = SeddlyColors.accentWash) {
+        self.text = text
+        self.color = color
+        self.wash = wash
+    }
+
+    init(status: CommitmentStatus, customLabel: String? = nil) {
+        self.init(customLabel ?? status.label, color: SeddlyColors.status(status), wash: SeddlyColors.wash(status))
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, SeddlySpacing.md)
+            .padding(.vertical, SeddlySpacing.xxs)
+            .background(wash, in: Capsule())
     }
 }
 
-// MARK: - Banner View Modifier
+// MARK: - Buttons
 
-struct SeddlyBannerStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding()
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: SeddlyRadius.medium))
-    }
-}
-
-extension View {
-    /// Applies standard banner styling (padding, material background, rounded corners).
-    func seddlyBanner() -> some View {
-        modifier(SeddlyBannerStyle())
-    }
-}
-
-// MARK: - Custom Button Styles
-
-/// Primary action button — filled accent background with white text.
+/// The main action of a screen.
 struct SeddlyPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
+            .multilineTextAlignment(.center)
             .padding(.horizontal, SeddlySpacing.xl)
             .padding(.vertical, SeddlySpacing.lg)
-            .frame(maxWidth: .infinity)
-            .background(Color.accentColor)
+            .frame(maxWidth: .infinity, minHeight: SeddlySize.target)
+            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: SeddlyRadius.medium))
             .foregroundStyle(.white)
-            .clipShape(RoundedRectangle(cornerRadius: SeddlyRadius.medium))
-            .opacity(configuration.isPressed ? 0.8 : 1.0)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.85 : isEnabled ? 1 : 0.5)
     }
 }
 
-/// Secondary action button — bordered with accent tint.
+/// An alternative next to a primary button.
 struct SeddlySecondaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.medium))
-            .padding(.horizontal, SeddlySpacing.xl)
-            .padding(.vertical, SeddlySpacing.lg)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
-            .foregroundStyle(SeddlyColors.accentText)
-            .clipShape(RoundedRectangle(cornerRadius: SeddlyRadius.medium))
-            .overlay(
-                RoundedRectangle(cornerRadius: SeddlyRadius.medium)
-                    .stroke(Color.accentColor.opacity(0.3), lineWidth: 1)
-            )
-            .opacity(configuration.isPressed ? 0.7 : 1.0)
-            .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
-    }
-}
+    @Environment(\.isEnabled) private var isEnabled
 
-/// Destructive action button — red tint.
-struct SeddlyDestructiveButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
+            .multilineTextAlignment(.center)
             .padding(.horizontal, SeddlySpacing.xl)
             .padding(.vertical, SeddlySpacing.lg)
-            .frame(maxWidth: .infinity)
-            .background(SeddlyColors.overdue.opacity(0.12))
-            .foregroundStyle(SeddlyColors.overdue)
-            .clipShape(RoundedRectangle(cornerRadius: SeddlyRadius.medium))
-            .opacity(configuration.isPressed ? 0.7 : 1.0)
-            .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
+            .frame(maxWidth: .infinity, minHeight: SeddlySize.target)
+            .background(SeddlyColors.accentWash, in: RoundedRectangle(cornerRadius: SeddlyRadius.medium))
+            .foregroundStyle(SeddlyColors.accentText)
+            .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.5)
     }
 }
 
@@ -219,45 +112,73 @@ extension ButtonStyle where Self == SeddlySecondaryButtonStyle {
     static var seddlySecondary: SeddlySecondaryButtonStyle { SeddlySecondaryButtonStyle() }
 }
 
-extension ButtonStyle where Self == SeddlyDestructiveButtonStyle {
-    static var seddlyDestructive: SeddlyDestructiveButtonStyle { SeddlyDestructiveButtonStyle() }
-}
+// MARK: - Rows
 
-// MARK: - Card View Modifier
+/// A choice in a list, with a checkmark and the matching VoiceOver trait.
+struct ChoiceRow: View {
+    let title: String
+    let icon: String?
+    let isSelected: Bool
+    let action: () -> Void
 
-struct SeddlyCardStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(SeddlySpacing.xl)
-            .background(SeddlyColors.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: SeddlyRadius.medium))
+    init(_ title: String, icon: String? = nil, isSelected: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.isSelected = isSelected
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                if let icon { Label(title, systemImage: icon) } else { Text(title) }
+                Spacer(minLength: SeddlySpacing.md)
+                Image(systemName: "checkmark")
+                    .foregroundStyle(SeddlyColors.accentText)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-extension View {
-    /// Applies card styling (padding, surface background, rounded corners).
-    func seddlyCard() -> some View {
-        modifier(SeddlyCardStyle())
+/// An icon with a heading and an explanation.
+struct ExplanationRow: View {
+    let icon: String
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: SeddlySpacing.xxs) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(SeddlyColors.muted)
+            }
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(SeddlyColors.accentText)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
-// MARK: - Dark Mode Semantic Colors
+/// A problem or hint inside a form. The icon carries the meaning too, not only
+/// the colour.
+struct FormMessage: View {
+    enum Kind { case error, warning }
 
-/// Adaptive colors that automatically adjust for light and dark mode.
-/// Use these for any color that needs to look good in both appearances.
-enum SeddlyAdaptiveColors {
-    /// Surface for cards and grouped content — light gray in light mode, dark gray in dark mode.
-    static let cardBackground = Color(.secondarySystemGroupedBackground)
-    /// Primary surface — white in light mode, near-black in dark mode.
-    static let primaryBackground = Color(.systemBackground)
-    /// Grouped content background.
-    static let groupedBackground = Color(.systemGroupedBackground)
-    /// Separator lines.
-    static let separator = Color(.separator)
-    /// Subtle text on colored backgrounds.
-    static let onAccent = Color.white
-    /// Status badge background that works in both modes.
-    static func statusBackground(_ status: CommitmentStatus) -> Color {
-        SeddlyColors.status(status).opacity(0.15)
+    let text: String
+    var kind = Kind.error
+
+    var body: some View {
+        Label(text, systemImage: kind == .error ? "exclamationmark.circle" : "exclamationmark.triangle")
+            .font(.footnote)
+            .foregroundStyle(kind == .error ? SeddlyColors.overdue : SeddlyColors.pending)
     }
 }

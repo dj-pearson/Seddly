@@ -20,13 +20,17 @@ struct SubscriptionPlan: Identifiable, Equatable, Sendable {
     /// "1 week" while this Apple ID can still use the free trial.
     var freeTrial: String?
 
-    var priceWithPeriod: String { displayPrice + (period == .monthly ? " / month" : " / year") }
+    var priceWithPeriod: String {
+        period == .monthly ? String(localized: "\(displayPrice) / month") : String(localized: "\(displayPrice) / year")
+    }
 
     /// What happens after the tap, in the words App Review expects.
     var renewalTerms: String {
-        let start = freeTrial.map { "Free for \($0), then \(priceWithPeriod)." } ?? "\(priceWithPeriod)."
-        return start + " Renews automatically until you cancel. Cancel at least 24 hours before the period "
-            + "ends in your App Store account settings."
+        let start = freeTrial.map { String(localized: "Free for \($0), then \(priceWithPeriod).") } ?? "\(priceWithPeriod)."
+        let renewal = String(
+            localized: "Renews automatically until you cancel. Cancel at least 24 hours before the period ends in your App Store account settings."
+        )
+        return "\(start) \(renewal)"
     }
 }
 
@@ -52,8 +56,8 @@ final class SubscriptionService {
         /// Text for the user, or nil when they cancelled and expect nothing.
         var message: String? {
             switch self {
-            case .purchased(let tier): "You're on Seddly \(tier.displayName)."
-            case .pending: "Your purchase needs approval. It unlocks by itself once it's approved."
+            case .purchased(let tier): String(localized: "You're on Seddly \(tier.displayName).")
+            case .pending: String(localized: "Your purchase needs approval. It unlocks by itself once it's approved.")
             case .cancelled: nil
             case .failed(let reason): reason
             }
@@ -68,10 +72,9 @@ final class SubscriptionService {
 
         var message: String? {
             switch self {
-            case .restored(let tier): "Your \(tier.displayName) subscription is active on this device."
+            case .restored(let tier): String(localized: "Your \(tier.displayName) subscription is active on this device.")
             case .nothingToRestore:
-                "No active subscription was found for this Apple ID. Check that you're signed in to the App Store "
-                    + "with the Apple ID you used to subscribe."
+                String(localized: "No active subscription was found. Check that you're signed in to the App Store with the Apple ID you used to subscribe.")
             case .cancelled: nil
             case .failed(let reason): reason
             }
@@ -156,8 +159,9 @@ final class SubscriptionService {
     }
 
     static func downgradeMessage(from: SubscriptionTier, to: SubscriptionTier) -> String {
-        let change = "Your \(from.displayName) subscription ended, so you're now on \(to.displayName). "
-        return change + "Everything you saved stays on this device. You can subscribe again in Settings."
+        String(
+            localized: "Your \(from.displayName) subscription ended, so you're now on \(to.displayName). Everything you saved stays on this device. You can subscribe again in Settings."
+        )
     }
 
     func dismissDowngradeMessage() { downgradeMessage = nil }
@@ -186,14 +190,14 @@ final class SubscriptionService {
                 if let plan = await Self.plan(for: product) { plans.append(plan) }
             }
             guard !plans.isEmpty else {
-                planLoad = .failed("Subscriptions aren't available in the App Store right now. Try again later.")
+                planLoad = .failed(String(localized: "Subscriptions aren't available in the App Store right now. Try again later."))
                 return
             }
             products = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.plans = plans.sorted { ($0.tier, $0.price) < ($1.tier, $1.price) }
             planLoad = .loaded
         } catch {
-            planLoad = .failed("Couldn't load prices from the App Store. Check your connection and try again.")
+            planLoad = .failed(String(localized: "Couldn't load prices from the App Store. Check your connection and try again."))
         }
     }
 
@@ -234,22 +238,21 @@ final class SubscriptionService {
 
     private static func describe(_ period: Product.SubscriptionPeriod) -> String {
         // The App Store reports a one-week offer as either 1 week or 7 days.
-        if period.unit == .day, period.value == 7 { return "1 week" }
-        let unit = switch period.unit {
-        case .day: "day"
-        case .week: "week"
-        case .month: "month"
-        case .year: "year"
-        @unknown default: "period"
+        if period.unit == .day, period.value == 7 { return String(localized: "1 week") }
+        return switch period.unit {
+        case .day: String(localized: "\(period.value) days")
+        case .week: String(localized: "\(period.value) weeks")
+        case .month: String(localized: "\(period.value) months")
+        case .year: String(localized: "\(period.value) years")
+        @unknown default: period.unit.localizedDescription
         }
-        return "\(period.value) \(unit)\(period.value == 1 ? "" : "s")"
     }
 
     // MARK: - Buying
 
     func purchase(_ plan: SubscriptionPlan) async -> PurchaseOutcome {
         guard let product = products[plan.id] else {
-            return .failed("This plan isn't available right now. Reopen this screen and try again.")
+            return .failed(String(localized: "This plan isn't available right now. Reopen this screen and try again."))
         }
         do {
             let token = try accountToken()
@@ -260,15 +263,14 @@ final class SubscriptionService {
                 return .purchased(max(currentTier, EntitlementRules.tier(forProductID: transaction.productID)))
             case .success(.unverified):
                 return .failed(
-                    "The App Store's receipt couldn't be verified, so nothing was unlocked. "
-                        + "Tap Restore Purchases, or contact Apple Support if you were charged."
+                    String(localized: "The App Store's receipt couldn't be verified, so nothing was unlocked. Tap Restore purchases, or contact Apple Support if you were charged.")
                 )
             case .pending:
                 return .pending
             case .userCancelled:
                 return .cancelled
             @unknown default:
-                return .failed("The App Store gave an unexpected answer. Tap Restore Purchases to check the result.")
+                return .failed(String(localized: "The App Store gave an unexpected answer. Tap Restore purchases to check the result."))
             }
         } catch StoreKitError.userCancelled {
             return .cancelled
@@ -293,13 +295,13 @@ final class SubscriptionService {
     private static func message(for error: any Error) -> String {
         switch error {
         case StoreKitError.networkError:
-            "The App Store couldn't be reached. Check your connection and try again."
+            String(localized: "The App Store couldn't be reached. Check your connection and try again.")
         case StoreKitError.notAvailableInStorefront, Product.PurchaseError.productUnavailable:
-            "This subscription isn't available in your country or region."
+            String(localized: "This subscription isn't available in your country or region.")
         case Product.PurchaseError.purchaseNotAllowed:
-            "Purchases are turned off on this device. Check Screen Time restrictions in the Settings app."
+            String(localized: "Purchases are turned off on this device. Check Screen Time restrictions in the Settings app.")
         default:
-            "The App Store couldn't finish: \(error.localizedDescription) Try again in a moment."
+            String(localized: "The App Store couldn't finish: \(error.localizedDescription) Try again in a moment.")
         }
     }
 }

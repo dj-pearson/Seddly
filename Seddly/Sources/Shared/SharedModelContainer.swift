@@ -4,7 +4,7 @@ import SwiftData
 enum SharedModelContainer {
     /// One container per process, so that the app and the intents running in
     /// it see each other's changes at once.
-    static let shared = Result { try create() }
+    static let shared = Result { LaunchArguments.isUITesting ? try inMemory() : try create() }
 
     static func create() throws -> ModelContainer {
         let schema = Schema(versionedSchema: SeddlySchemaV1.self)
@@ -39,14 +39,15 @@ enum SharedModelContainer {
         var errorDescription: String? {
             switch self {
             case .cannotOpen(let underlying):
-                "Seddly couldn't open its data: \(underlying.localizedDescription)"
+                String(localized: "Seddly couldn't open its data: \(underlying.localizedDescription)")
             }
         }
 
         // Reinstalling would delete the ledger, so it is never the advice.
         var recoverySuggestion: String? {
-            "Your data has not been deleted. Free up some storage, restart your device and open Seddly again. "
-                + "If this keeps happening, contact support@seddly.com before reinstalling."
+            String(
+                localized: "Your data has not been deleted. Free up some storage, restart your device and open Seddly again. If this keeps happening, contact support@seddly.com before reinstalling."
+            )
         }
     }
 }

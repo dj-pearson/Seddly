@@ -29,35 +29,35 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, LocalizedError {
 
     var title: String {
         switch self {
-        case .offline: "You're offline"
-        case .signedOut: "Couldn't confirm your account"
-        case .subscriptionRequired: "Subscription not confirmed"
-        case .rateLimited: "Too many requests"
-        case .serviceUnavailable: "The service is unavailable"
-        case .invalidRequest: "This text couldn't be analysed"
-        case .badResponse: "Unexpected answer from the service"
-        case .notConfigured: "Online features aren't set up in this build"
-        case .cancelled: "Interrupted"
-        case .unreadableImage: "No readable text"
-        case .photoUnavailable: "The screenshot couldn't be loaded"
-        case .deviceError: "Your device couldn't save this"
+        case .offline: String(localized: "You're offline")
+        case .signedOut: String(localized: "Couldn't confirm your account")
+        case .subscriptionRequired: String(localized: "Subscription not confirmed")
+        case .rateLimited: String(localized: "Too many requests")
+        case .serviceUnavailable: String(localized: "The service is unavailable")
+        case .invalidRequest: String(localized: "This text couldn't be analysed")
+        case .badResponse: String(localized: "Unexpected answer from the service")
+        case .notConfigured: String(localized: "Online features aren't set up in this build")
+        case .cancelled: String(localized: "Interrupted")
+        case .unreadableImage: String(localized: "No readable text")
+        case .photoUnavailable: String(localized: "The screenshot couldn't be loaded")
+        case .deviceError: String(localized: "Your device couldn't save this")
         }
     }
 
     var nextStep: String {
         switch self {
-        case .offline: "It will be retried when you're back online."
-        case .signedOut: "Check your connection and tap Retry. If this continues, use Restore Purchases in Settings."
-        case .subscriptionRequired: "Open Settings, then Manage Subscription, and tap Restore Purchases."
-        case .rateLimited: "It will be retried in a moment."
-        case .serviceUnavailable: "It will be retried automatically. You can also tap Retry."
-        case .invalidRequest: "Shorten or edit the text, or save it without AI."
-        case .badResponse: "It will be retried automatically. You can also tap Retry."
-        case .notConfigured: "You can keep using on-device detection."
-        case .cancelled: "It will continue the next time you open Seddly."
-        case .unreadableImage: "Try a sharper screenshot, or add the commitment by hand."
-        case .photoUnavailable: "Check that it is still in Photos and that Seddly has access to it."
-        case .deviceError: "Unlock your device, make sure it has free storage, and try again."
+        case .offline: String(localized: "It will be retried when you're back online.")
+        case .signedOut: String(localized: "Check your connection and tap Try again. If this continues, open Settings, then Subscription, and tap Restore purchases.")
+        case .subscriptionRequired: String(localized: "Open Settings, then Subscription, and tap Restore purchases.")
+        case .rateLimited: String(localized: "It will be retried in a moment.")
+        case .serviceUnavailable: String(localized: "It will be retried automatically. You can also tap Try again.")
+        case .invalidRequest: String(localized: "Shorten or edit the text, or save it without AI.")
+        case .badResponse: String(localized: "It will be retried automatically. You can also tap Try again.")
+        case .notConfigured: String(localized: "You can keep using on-device detection.")
+        case .cancelled: String(localized: "It will continue the next time you open Seddly.")
+        case .unreadableImage: String(localized: "Try a sharper screenshot, or add the commitment by hand.")
+        case .photoUnavailable: String(localized: "Check that it is still in Photos and that Seddly has access to it.")
+        case .deviceError: String(localized: "Unlock your device, make sure it has free storage, and try again.")
         }
     }
 }

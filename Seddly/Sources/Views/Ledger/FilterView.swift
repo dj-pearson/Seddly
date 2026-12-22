@@ -1,202 +1,103 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 struct FilterView: View {
-    @Binding var selectedStatus: CommitmentStatus?
-    @Binding var selectedEntityName: String?
-    @Binding var hasDeadlineOnly: Bool
-    @Binding var dateRangeStart: Date?
-    @Binding var dateRangeEnd: Date?
-    @Binding var selectedCategory: CommitmentCategory?
-    @Binding var amountMin: Double?
-    @Binding var amountMax: Double?
+    @Bindable var viewModel: LedgerViewModel
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \LocalEntity.name) private var entities: [LocalEntity]
-    @ScaledMetric(relativeTo: .caption) private var statusDotSize: CGFloat = 10
-    @ScaledMetric(relativeTo: .body) private var categoryIconWidth: CGFloat = 20
+    @Query(sort: \LocalEntity.name) private var people: [LocalEntity]
 
     var body: some View {
         NavigationStack {
             List {
                 Section("Status") {
-                    Button {
-                        selectedStatus = nil
-                    } label: {
-                        filterRow(label: "All", isSelected: selectedStatus == nil)
-                    }
-                    .foregroundStyle(.primary)
-
+                    ChoiceRow(String(localized: "Any"), isSelected: viewModel.filterStatus == nil) { viewModel.filterStatus = nil }
                     ForEach(CommitmentStatus.allCases) { status in
-                        Button {
-                            selectedStatus = status
-                        } label: {
-                            HStack {
-                                Circle()
-                                    .fill(colorForStatus(status))
-                                    .frame(width: statusDotSize, height: statusDotSize)
-                                    .accessibilityLabel("\(status.label) status")
-                                filterRow(label: status.label, isSelected: selectedStatus == status)
-                            }
+                        ChoiceRow(status.label, icon: status.icon, isSelected: viewModel.filterStatus == status) {
+                            viewModel.filterStatus = status
                         }
-                        .foregroundStyle(.primary)
-                        .accessibilityLabel("Filter by \(status.label)\(selectedStatus == status ? ", selected" : "")")
                     }
                 }
 
-                Section("Entity") {
-                    Button {
-                        selectedEntityName = nil
-                    } label: {
-                        filterRow(label: "All", isSelected: selectedEntityName == nil)
-                    }
-                    .foregroundStyle(.primary)
-
-                    ForEach(entities) { entity in
-                        Button {
-                            selectedEntityName = entity.name
-                        } label: {
-                            filterRow(
-                                label: "\(entity.name) (\(entity.totalCommitments))",
-                                isSelected: selectedEntityName == entity.name
-                            )
-                        }
-                        .foregroundStyle(.primary)
+                Section("Person or company") {
+                    Picker("Name", selection: $viewModel.filterEntityName) {
+                        Text("Anyone").tag(String?.none)
+                        ForEach(people) { Text($0.name).tag(Optional($0.name)) }
                     }
                 }
 
                 Section("Category") {
-                    Button {
-                        selectedCategory = nil
-                    } label: {
-                        filterRow(label: "All", isSelected: selectedCategory == nil)
-                    }
-                    .foregroundStyle(.primary)
-
-                    ForEach(CommitmentCategory.allCases) { category in
-                        Button {
-                            selectedCategory = category
-                        } label: {
-                            HStack {
-                                Image(systemName: category.icon)
-                                    .frame(width: categoryIconWidth)
-                                filterRow(label: category.label, isSelected: selectedCategory == category)
-                            }
-                        }
-                        .foregroundStyle(.primary)
+                    Picker("Category", selection: $viewModel.filterCategory) {
+                        Text("Any").tag(CommitmentCategory?.none)
+                        ForEach(CommitmentCategory.allCases) { Text($0.label).tag(Optional($0)) }
                     }
                 }
 
                 Section("Deadline") {
-                    Toggle("Has deadline only", isOn: $hasDeadlineOnly)
+                    Toggle("Only with a deadline", isOn: $viewModel.filterHasDeadlineOnly)
                 }
 
-                Section("Dollar Amount") {
-                    Toggle("Filter by amount", isOn: Binding(
-                        read: { amountMin != nil || amountMax != nil },
-                        write: {
-                            if $0 {
-                                amountMin = 0
-                                amountMax = nil
-                            } else {
-                                amountMin = nil
-                                amountMax = nil
-                            }
-                        }
-                    ))
-
-                    if amountMin != nil {
-                        HStack {
-                            Text("Min $")
-                            TextField("0", value: $amountMin, format: .number)
-                                .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
-                            Text("Max $")
-                            TextField("Any", value: $amountMax, format: .number)
-                                .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        .font(.subheadline)
-
-                        if let min = amountMin, let max = amountMax, min > max {
-                            Text("Min amount must be less than or equal to max amount")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                    }
-                }
-
-                Section("Date Range") {
-                    Toggle("Filter by date", isOn: Binding(
-                        read: { dateRangeStart != nil },
-                        write: {
-                            if $0 {
-                                dateRangeStart = Calendar.current.date(byAdding: .month, value: -1, to: .now)
-                                dateRangeEnd = .now
-                            } else {
-                                dateRangeStart = nil
-                                dateRangeEnd = nil
-                            }
-                        }
-                    ))
-
-                    if let start = dateRangeStart {
-                        DatePicker("From", selection: Binding(
-                            read: { start },
-                            write: { dateRangeStart = $0 }
-                        ), displayedComponents: .date)
-
-                        DatePicker("To", selection: Binding(
-                            read: { dateRangeEnd ?? .now },
-                            write: { dateRangeEnd = $0 }
-                        ), displayedComponents: .date)
-                    }
-                }
+                amountSection
+                dateSection
 
                 Section {
-                    Button("Clear All Filters") {
-                        selectedStatus = nil
-                        selectedEntityName = nil
-                        selectedCategory = nil
-                        hasDeadlineOnly = false
-                        dateRangeStart = nil
-                        dateRangeEnd = nil
-                        amountMin = nil
-                        amountMax = nil
-                    }
-                    .foregroundStyle(.red)
+                    Button("Clear filters", role: .destructive) { viewModel.clearFilters() }
+                        .disabled(!viewModel.isNarrowed)
                 }
             }
-            .navigationTitle("Filter")
+            .navigationTitle("Filters")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        dismiss()
-                    }
+                    Button("Done") { dismiss() }
                 }
             }
         }
     }
 
-    private func filterRow(label: String, isSelected: Bool) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            if isSelected {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(SeddlyColors.accentText)
+    private var amountSection: some View {
+        Section {
+            LabeledContent("At least") {
+                TextField("Any", value: $viewModel.filterAmountMin, format: .number)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Smallest amount")
             }
+            LabeledContent("At most") {
+                TextField("Any", value: $viewModel.filterAmountMax, format: .number)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Largest amount")
+            }
+            if let minimum = viewModel.filterAmountMin, let maximum = viewModel.filterAmountMax, minimum > maximum {
+                FormMessage(text: String(localized: "The smallest amount is larger than the largest."))
+            }
+        } header: {
+            Text("Amount in US dollars")
         }
     }
 
-    private func colorForStatus(_ status: CommitmentStatus) -> Color {
-        switch status {
-        case .pending: .blue
-        case .fulfilled: .green
-        case .overdue: .red
-        case .disputed: .orange
-        case .dismissed: .gray
+    private var dateSection: some View {
+        Section("Date added") {
+            Toggle("Only a period", isOn: Binding(
+                read: { viewModel.filterDateStart != nil },
+                write: { isOn in
+                    viewModel.filterDateStart = isOn ? Calendar.current.date(byAdding: .month, value: -1, to: .now) : nil
+                    viewModel.filterDateEnd = isOn ? .now : nil
+                }
+            ))
+            if let start = viewModel.filterDateStart {
+                DatePicker(
+                    "From", selection: Binding(read: { start }, write: { viewModel.filterDateStart = $0 }),
+                    displayedComponents: .date
+                )
+                DatePicker(
+                    "To", selection: Binding(
+                        read: { viewModel.filterDateEnd ?? .now }, write: { viewModel.filterDateEnd = $0 }
+                    ),
+                    in: start...,
+                    displayedComponents: .date
+                )
+            }
         }
     }
 }

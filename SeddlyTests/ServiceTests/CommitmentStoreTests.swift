@@ -38,6 +38,21 @@ struct CommitmentStoreTests {
         #expect(commitment.status == .pending)
     }
 
+    @Test("Removing the deadline of a missed item makes it pending again")
+    func deadlineRemoval() throws {
+        let commitment = try store.add(draft("Acme", deadline: TestStore.days(-3)), in: context)
+        try store.edit(commitment) { $0.deadline = nil }
+        #expect(commitment.status == .pending)
+    }
+
+    @Test("Correcting the name moves the item to that person")
+    func nameChange() throws {
+        let commitment = try store.add(draft("Acme"), in: context)
+        store.update(commitment) { $0.entityName = "Dana" }
+        #expect(commitment.entity?.name == "Dana")
+        #expect(commitment.isDirty)
+    }
+
     @Test("Time passing is not an edit")
     func timePassing() throws {
         let commitment = try store.add(draft("Acme", deadline: .now), in: context)

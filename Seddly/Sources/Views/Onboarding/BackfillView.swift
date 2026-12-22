@@ -1,10 +1,12 @@
 import SwiftUI
 
+/// Checks screenshots taken before Seddly was installed.
 struct BackfillView: View {
+    let onComplete: () -> Void
     @Environment(\.modelContext) private var modelContext
     @Environment(AppServices.self) private var services
-    @State private var selectedRange: BackfillRange = .thirtyDays
-    @State private var step: Step = .selection
+    @State private var range = BackfillRange.thirtyDays
+    @State private var step = Step.selection
 
     private enum Step: Equatable {
         case selection
@@ -15,181 +17,143 @@ struct BackfillView: View {
         case failed(String)
     }
 
-    var onComplete: () -> Void
+    private enum BackfillRange: CaseIterable {
+        case sevenDays, thirtyDays, ninetyDays, all
 
-    enum BackfillRange: String, CaseIterable {
-        case sevenDays = "Last 7 days"
-        case thirtyDays = "Last 30 days"
-        case ninetyDays = "Last 90 days"
-        case allTime = "All screenshots"
-
-        var date: Date? {
+        var label: String {
             switch self {
-            case .sevenDays: Calendar.current.date(byAdding: .day, value: -7, to: .now)
-            case .thirtyDays: Calendar.current.date(byAdding: .day, value: -30, to: .now)
-            case .ninetyDays: Calendar.current.date(byAdding: .day, value: -90, to: .now)
-            case .allTime: nil
+            case .sevenDays: String(localized: "Last 7 days")
+            case .thirtyDays: String(localized: "Last 30 days")
+            case .ninetyDays: String(localized: "Last 90 days")
+            case .all: String(localized: "All screenshots")
             }
+        }
+
+        var start: Date? {
+            let days: Int
+            switch self {
+            case .sevenDays: days = 7
+            case .thirtyDays: days = 30
+            case .ninetyDays: days = 90
+            case .all: return nil
+            }
+            return Calendar.current.date(byAdding: .day, value: -days, to: .now)
         }
     }
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-
-            switch step {
-            case .selection: selectionView
-            case .searching: ProgressView("Looking for screenshots…")
-            case .scanning: scanningView
-            case .complete(let progress): completeView(progress)
-            case .failed(let message): failedView(message)
+        ScrollView {
+            VStack(alignment: .leading, spacing: SeddlySpacing.xl) {
+                Text(title)
+                    .font(.title.bold())
+                    .accessibilityAddTraits(.isHeader)
+                content
             }
-
-            Spacer()
+            .frame(maxWidth: 480, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(SeddlySpacing.xxl)
         }
-        .padding()
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: SeddlySpacing.md) { actions }
+                .frame(maxWidth: 480)
+                .padding(SeddlySpacing.xl)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
+        }
     }
 
-    private var selectionView: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 60))
-                .foregroundStyle(SeddlyColors.accentText)
+    private var title: LocalizedStringKey {
+        switch step {
+        case .selection: "Check older screenshots"
+        case .searching, .scanning: "Checking your screenshots"
+        case .complete: "Done"
+        case .failed: "The check didn't start"
+        }
+    }
 
-            Text("Scan Existing Screenshots")
-                .font(.title2)
-                .fontWeight(.bold)
-
-            Text("Want to check your existing screenshots for commitments people have already made?")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-
-            VStack(spacing: 8) {
-                ForEach(BackfillRange.allCases, id: \.self) { range in
-                    Button {
-                        selectedRange = range
-                    } label: {
-                        HStack {
-                            Text(range.rawValue)
-                            Spacer()
-                            if selectedRange == range {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(SeddlyColors.accentText)
-                            }
-                        }
-                        .padding()
-                        .background(selectedRange == range ? Color.accentColor.opacity(0.1) : Color(.systemGray6))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
+    @ViewBuilder
+    private var content: some View {
+        switch step {
+        case .selection:
+            Text("Which screenshots should Seddly check for promises?")
+            VStack(spacing: 0) {
+                ForEach(BackfillRange.allCases, id: \.self) { option in
+                    ChoiceRow(option.label, isSelected: range == option) { range = option }
+                        .frame(minHeight: SeddlySize.target)
+                    if option != .all { Divider() }
                 }
             }
-
-            Button {
-                startBackfill()
-            } label: {
-                Text("Start Scanning")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
-            Button("Skip") {
-                onComplete()
-            }
-            .foregroundStyle(.secondary)
+        case .searching:
+            ProgressView("Looking for screenshots…")
+        case .scanning:
+            scanning
+        case .complete(let progress):
+            summary(progress)
+        case .failed(let message):
+            FormMessage(text: message)
         }
     }
 
-    private var scanningView: some View {
+    private var scanning: some View {
         let progress = services.processing.progress
-        return VStack(spacing: 20) {
+        return VStack(alignment: .leading, spacing: SeddlySpacing.md) {
             ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
-
-            Text("Scanning \(progress.done) of \(progress.total)")
-                .font(.title3)
-                .fontWeight(.semibold)
-
-            Text("\(progress.commitmentsFound) possible commitment\(progress.commitmentsFound == 1 ? "" : "s") found")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Button("Continue Later") { onComplete() }
-                .foregroundStyle(.secondary)
+                .accessibilityLabel("Progress")
+            Text("\(progress.done.formatted()) of \(progress.total.formatted())")
+                .monospacedDigit()
+            Text("\(progress.commitmentsFound) possible commitments found")
+            Text("You can continue now. Seddly checks the rest while it is open.")
+                .foregroundStyle(SeddlyColors.muted)
         }
     }
 
-    private func completeView(_ progress: ScreenshotProcessingService.Progress) -> some View {
-        VStack(spacing: 20) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 60))
-                .foregroundStyle(.green)
-
-            Text("Scan Complete")
-                .font(.title2)
-                .fontWeight(.bold)
-
-            VStack(spacing: 8) {
-                Text("\(progress.done) screenshot\(progress.done == 1 ? "" : "s") scanned")
-                    .foregroundStyle(.secondary)
-
-                if progress.commitmentsFound > 0 {
-                    Text("\(progress.commitmentsFound) possible commitment\(progress.commitmentsFound == 1 ? "" : "s") found")
-                        .fontWeight(.semibold)
-                        .foregroundStyle(SeddlyColors.accentText)
-                } else {
-                    Text("No commitments saved yet. Add one yourself, or share a screenshot of a promise to Seddly.")
-                        .foregroundStyle(.secondary)
-                }
-                if progress.failed > 0 {
-                    Text("\(progress.failed) couldn't be finished. Find them in the review queue.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .font(.subheadline)
-            .multilineTextAlignment(.center)
-
-            Button {
-                onComplete()
-            } label: {
-                Text("View Ledger")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-        }
-    }
-
-    private func failedView(_ message: String) -> some View {
-        VStack(spacing: 20) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 60))
-                .foregroundStyle(.orange)
-            Text(message)
-                .multilineTextAlignment(.center)
-            Button("Try Again") { step = .selection }
-                .buttonStyle(.borderedProminent)
-            Button("Skip") { onComplete() }
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func startBackfill() {
-        step = .searching
-        Task {
-            do {
-                _ = try await services.processing.enqueueBackfill(since: selectedRange.date, in: modelContext)
-            } catch {
-                step = .failed("The scan couldn't start: \(error.localizedDescription)")
-                return
-            }
-            step = .scanning
-            let progress = await services.processQueue()
+    private func summary(_ progress: ScreenshotProcessingService.Progress) -> some View {
+        VStack(alignment: .leading, spacing: SeddlySpacing.md) {
+            Text("\(progress.done) screenshots checked")
             if progress.commitmentsFound > 0 {
-                AppGroupDefaults.store.set(true, forKey: "showBackfillReviewBanner")
+                Text("\(progress.commitmentsFound) possible commitments found")
+                    .fontWeight(.semibold)
+            } else {
+                Text("Nothing was saved. Share a screenshot of a promise to Seddly, or type one in.")
             }
-            step = .complete(progress)
+            if progress.failed > 0 {
+                Text("\(progress.failed) screenshots couldn't be finished. You find them in the review queue.")
+            }
         }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        switch step {
+        case .selection:
+            Button("Start") { Task { await start() } }
+                .buttonStyle(.seddlyPrimary)
+            Button("Skip", action: onComplete)
+                .buttonStyle(.seddlySecondary)
+        case .searching, .scanning:
+            Button("Continue in the app", action: onComplete)
+                .buttonStyle(.seddlySecondary)
+        case .complete:
+            Button("Open your ledger", action: onComplete)
+                .buttonStyle(.seddlyPrimary)
+        case .failed:
+            Button("Try again") { step = .selection }
+                .buttonStyle(.seddlyPrimary)
+            Button("Skip", action: onComplete)
+                .buttonStyle(.seddlySecondary)
+        }
+    }
+
+    private func start() async {
+        step = .searching
+        do {
+            _ = try await services.processing.enqueueBackfill(since: range.start, in: modelContext)
+        } catch {
+            step = .failed(error.localizedDescription)
+            return
+        }
+        step = .scanning
+        step = .complete(await services.processQueue())
     }
 }
 
