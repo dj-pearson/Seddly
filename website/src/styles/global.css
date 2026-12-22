@@ -1,0 +1,374 @@
+@import '@fontsource-variable/instrument-sans/wght.css';
+
+:root {
+  color-scheme: light dark;
+  --paper: #fbfbfd;
+  --surface: #ffffff;
+  --sunken: #f1f2f8;
+  --ink: #14152b;
+  --muted: #575a77;
+  --rule: #dfe1ec;
+  --rule-strong: #bfc3d8;
+  --accent: #3f4fd6;
+  --accent-text: #3f4fd6;
+  --accent-hover: #3340b8;
+  --accent-wash: #eceefc;
+  --late: #b3261e;
+  --late-wash: #fbeceb;
+  --kept: #1c6b41;
+  --kept-wash: #e7f4ec;
+  --due: #8a4b00;
+  --due-wash: #fbf0e0;
+  --shadow: 0 1px 2px rgb(20 21 43 / 6%), 0 18px 48px -18px rgb(20 21 43 / 22%);
+  --width: 1120px;
+  --gutter: clamp(20px, 5vw, 40px);
+  --font: 'Instrument Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0f101b;
+    --surface: #181a29;
+    --sunken: #141522;
+    --ink: #eeeff8;
+    --muted: #a7abc6;
+    --rule: #2a2d42;
+    --rule-strong: #464a68;
+    --accent: #5b68ea;
+    --accent-text: #a3adff;
+    --accent-hover: #4f5cdd;
+    --accent-wash: #20243f;
+    --late: #ff9d94;
+    --late-wash: #3a1c1c;
+    --kept: #7fd6a3;
+    --kept-wash: #143022;
+    --due: #f0b768;
+    --due-wash: #35260f;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 24px 60px -20px rgb(0 0 0 / 70%);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+}
+
+html {
+  scroll-padding-top: 88px;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  font-family: var(--font);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+img,
+svg {
+  display: block;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.5rem, 6vw, 4rem);
+  line-height: 1.03;
+  letter-spacing: -0.036em;
+}
+
+h2 {
+  font-size: clamp(1.75rem, 3.6vw, 2.5rem);
+  letter-spacing: -0.03em;
+}
+
+h3 {
+  font-size: 1.1875rem;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--accent-text);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--width) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.section {
+  padding-block: clamp(56px, 9vw, 112px);
+}
+
+.section + .section {
+  border-top: 1px solid var(--rule);
+}
+
+.lede {
+  font-size: clamp(1.125rem, 2vw, 1.3125rem);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.9375rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+  padding: 12px 22px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--accent-hover);
+}
+
+.button.quiet {
+  background: transparent;
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.button.quiet:hover {
+  border-color: var(--ink);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* Top of every page except the homepage. */
+.page-head {
+  padding-block: clamp(48px, 8vw, 96px) clamp(32px, 5vw, 56px);
+}
+
+.page-head > * + * {
+  margin-top: 20px;
+}
+
+.page-head .lede {
+  max-width: 40rem;
+}
+
+.page-head h1 {
+  max-width: 16ch;
+}
+
+.crumb {
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+/* Long-form text: articles, legal pages, help. */
+.prose {
+  max-width: 43rem;
+}
+
+.prose > * + * {
+  margin-top: 1.15em;
+}
+
+.prose h2 {
+  margin-top: 2.2em;
+  font-size: 1.625rem;
+  letter-spacing: -0.022em;
+}
+
+.prose h3 {
+  margin-top: 1.8em;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+
+.prose li + li {
+  margin-top: 0.55em;
+}
+
+.prose li::marker {
+  color: var(--muted);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9688rem;
+  line-height: 1.45;
+}
+
+th,
+td {
+  padding: 14px 16px 14px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+thead th {
+  border-bottom-color: var(--rule-strong);
+  font-weight: 600;
+}
+
+tbody th {
+  font-weight: 500;
+}
+
+details {
+  border-bottom: 1px solid var(--rule);
+}
+
+details:first-of-type {
+  border-top: 1px solid var(--rule);
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 18px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::after {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: translateY(-2px) rotate(45deg);
+}
+
+details[open] summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+details > :not(summary) {
+  max-width: 43rem;
+  padding-bottom: 20px;
+  color: var(--muted);
+}
+
+/* Product illustrations. */
+.mock {
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.mock-note {
+  margin-top: 16px;
+  font-size: 0.8438rem;
+  color: var(--muted);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.tag.late {
+  color: var(--late);
+  background: var(--late-wash);
+}
+
+.tag.kept {
+  color: var(--kept);
+  background: var(--kept-wash);
+}
+
+.tag.due {
+  color: var(--due);
+  background: var(--due-wash);
+}
+
+.tag.plain {
+  color: var(--muted);
+  background: var(--sunken);
+}

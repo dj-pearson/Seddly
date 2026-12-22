@@ -1,179 +1,120 @@
-import WidgetKit
 import SwiftUI
-import SwiftData
+import WidgetKit
 
 struct WatchComplicationEntry: TimelineEntry {
     let date: Date
     let overdueCount: Int
-    let pendingCount: Int
-    let mostUrgentSummary: String?
-    let mostUrgentEntityName: String?
+    let openCount: Int
+    let mostUrgent: WatchSnapshot.Item?
+
+    init(date: Date, overdueCount: Int, openCount: Int, mostUrgent: WatchSnapshot.Item?) {
+        self.date = date
+        self.overdueCount = overdueCount
+        self.openCount = openCount
+        self.mostUrgent = mostUrgent
+    }
+
+    init(_ snapshot: WatchSnapshot, at date: Date) {
+        self.init(
+            date: date, overdueCount: snapshot.overdueCount(at: date), openCount: snapshot.openCount,
+            mostUrgent: snapshot.items.first
+        )
+    }
+
+    /// For the widget gallery, where no real data may be shown.
+    static let example = WatchComplicationEntry(date: .now, overdueCount: 1, openCount: 3, mostUrgent: .init(
+        id: UUID(), entityName: "Landlord", summary: "Fix the leak", deadline: nil, dollarAmount: nil, status: .overdue
+    ))
 }
 
 struct WatchComplicationProvider: TimelineProvider {
-    func placeholder(in context: Context) -> WatchComplicationEntry {
-        WatchComplicationEntry(date: .now, overdueCount: 2, pendingCount: 5, mostUrgentSummary: "Fix the leak", mostUrgentEntityName: "Landlord")
-    }
+    func placeholder(in context: Context) -> WatchComplicationEntry { .example }
 
     func getSnapshot(in context: Context, completion: @escaping (WatchComplicationEntry) -> Void) {
-        completion(loadEntry())
+        completion(context.isPreview ? .example : WatchComplicationEntry(current, at: .now))
     }
 
+    /// The watch app reloads this when data changes. In between, the numbers
+    /// change only when a day ends.
     func getTimeline(in context: Context, completion: @escaping (Timeline<WatchComplicationEntry>) -> Void) {
-        let entry = loadEntry()
-        // Adaptive refresh: 5 minutes when overdue items exist, 30 minutes otherwise
-        let refreshMinutes = entry.overdueCount > 0 ? 5 : 30
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: refreshMinutes, to: .now) ?? .now
-        let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
-        completion(timeline)
+        let snapshot = current
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let days = (1...3).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+        completion(Timeline(entries: ([.now] + days).map { WatchComplicationEntry(snapshot, at: $0) }, policy: .atEnd))
     }
 
-    private func loadEntry() -> WatchComplicationEntry {
-        guard let container = try? SharedModelContainer.create() else {
-            return WatchComplicationEntry(date: .now, overdueCount: 0, pendingCount: 0, mostUrgentSummary: nil, mostUrgentEntityName: nil)
-        }
-
-        let context = ModelContext(container)
-        let descriptor = FetchDescriptor<LocalCommitment>(
-            predicate: #Predicate { $0.statusRaw == "pending" }
-        )
-        let commitments = (try? context.fetch(descriptor)) ?? []
-
-        let overdueCommitments = commitments.filter { commitment in
-            guard let deadline = commitment.deadline else { return false }
-            return deadline < .now
-        }
-
-        // Find most urgent: earliest deadline among overdue, or earliest upcoming deadline
-        let mostUrgent: LocalCommitment? = if !overdueCommitments.isEmpty {
-            overdueCommitments
-                .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
-                .first
-        } else {
-            commitments
-                .filter { $0.deadline != nil }
-                .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
-                .first
-        }
-
-        return WatchComplicationEntry(
-            date: .now,
-            overdueCount: overdueCommitments.count,
-            pendingCount: commitments.count,
-            mostUrgentSummary: mostUrgent?.summary,
-            mostUrgentEntityName: mostUrgent?.entityName
-        )
-    }
+    private var current: WatchSnapshot { WatchSnapshotStore().load() ?? .empty }
 }
 
 struct WatchComplicationView: View {
-    var entry: WatchComplicationEntry
-    @Environment(\.widgetFamily) var family
+    let entry: WatchComplicationEntry
+    @Environment(\.widgetFamily) private var family
+
+    private var isOverdue: Bool { entry.overdueCount > 0 }
+    private var count: Int { isOverdue ? entry.overdueCount : entry.openCount }
+    private var tint: Color { isOverdue ? SeddlyColors.overdue : .primary }
 
     var body: some View {
+        content
+            .widgetURL(URL(string: "seddly-watch://ledger?filter=\(isOverdue ? "overdue" : "all")"))
+            .containerBackground(.clear, for: .widget)
+    }
+
+    private var countText: Text { isOverdue ? Text("\(count) overdue") : Text("\(count) open") }
+
+    @ViewBuilder
+    private var content: some View {
         switch family {
-        case .accessoryCircular:
-            circularView
-                .widgetURL(deepLinkURL)
-        case .accessoryRectangular:
-            rectangularView
-                .widgetURL(deepLinkURL)
-        case .accessoryCorner:
-            cornerView
-                .widgetURL(deepLinkURL)
-        case .accessoryInline:
-            inlineView
-                .widgetURL(deepLinkURL)
-        default:
-            circularView
-                .widgetURL(deepLinkURL)
+        case .accessoryRectangular: rectangular
+        case .accessoryCorner: corner
+        case .accessoryInline: countText
+        default: circular
         }
     }
 
-    private var deepLinkURL: URL {
-        if entry.overdueCount > 0 {
-            URL(string: "seddly-watch://ledger?filter=overdue")!
-        } else {
-            URL(string: "seddly-watch://ledger?filter=pending")!
-        }
-    }
-
-    private var circularView: some View {
+    private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
-                if entry.overdueCount > 0 {
-                    Text("\(entry.overdueCount)")
-                        .font(.title2.bold())
-                        .foregroundStyle(.red)
-                    Text("DUE")
-                        .font(.system(size: 8))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("\(entry.pendingCount)")
-                        .font(.title2.bold())
-                    Text("open")
-                        .font(.system(size: 8))
-                        .foregroundStyle(.secondary)
-                }
+                Text(count, format: .number)
+                    .font(.title2.bold())
+                    .foregroundStyle(tint)
+                Text(isOverdue ? "overdue" : "open")
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(SeddlyColors.muted)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(countText)
     }
 
-    private var rectangularView: some View {
+    private var rectangular: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                if entry.overdueCount > 0, let summary = entry.mostUrgentSummary {
-                    Text(entry.mostUrgentEntityName ?? "Overdue")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                    Text(summary)
+                countText
+                    .font(.headline)
+                    .foregroundStyle(tint)
+                if let item = entry.mostUrgent {
+                    Text(item.entityName)
                         .font(.caption)
-                        .lineLimit(1)
-                    Text("\(entry.overdueCount) overdue total")
+                    Text(item.summary)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else if let summary = entry.mostUrgentSummary {
-                    Text("Seddly")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text(summary)
-                        .font(.caption)
-                        .lineLimit(1)
-                    Text("\(entry.pendingCount) pending")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Seddly")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text("\(entry.pendingCount) pending")
-                        .font(.headline)
+                        .foregroundStyle(SeddlyColors.muted)
                 }
             }
-            Spacer()
-            Image(systemName: entry.overdueCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
-                .foregroundStyle(entry.overdueCount > 0 ? .red : .green)
+            .lineLimit(1)
+            Spacer(minLength: 0)
         }
     }
 
-    private var cornerView: some View {
-        Text("\(entry.overdueCount > 0 ? entry.overdueCount : entry.pendingCount)")
+    private var corner: some View {
+        Text(count, format: .number)
             .font(.title.bold())
-            .foregroundStyle(entry.overdueCount > 0 ? .red : .primary)
-            .widgetLabel {
-                Text(entry.overdueCount > 0 ? "overdue" : "pending")
-            }
-    }
-
-    private var inlineView: some View {
-        if entry.overdueCount > 0, let entity = entry.mostUrgentEntityName {
-            Text("\(entry.overdueCount) overdue — \(entity)")
-        } else if entry.overdueCount > 0 {
-            Text("\(entry.overdueCount) overdue commitments")
-        } else {
-            Text("\(entry.pendingCount) pending commitments")
-        }
+            .foregroundStyle(tint)
+            .widgetLabel(isOverdue ? "overdue" : "open")
     }
 }
 
@@ -185,19 +126,13 @@ struct SeddlyWatchComplication: Widget {
             WatchComplicationView(entry: entry)
         }
         .configurationDisplayName("Commitments")
-        .description("Overdue and pending commitment count.")
-        .supportedFamilies([
-            .accessoryCircular,
-            .accessoryRectangular,
-            .accessoryCorner,
-            .accessoryInline
-        ])
+        .description("How many commitments are open or overdue.")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryCorner, .accessoryInline])
     }
 }
 
 #Preview(as: .accessoryCircular) {
     SeddlyWatchComplication()
 } timeline: {
-    WatchComplicationEntry(date: .now, overdueCount: 3, pendingCount: 8, mostUrgentSummary: "Fix the leak", mostUrgentEntityName: "Landlord")
-    WatchComplicationEntry(date: .now, overdueCount: 0, pendingCount: 5, mostUrgentSummary: nil, mostUrgentEntityName: nil)
+    WatchComplicationEntry.example
 }

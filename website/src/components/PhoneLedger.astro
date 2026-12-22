@@ -1,0 +1,176 @@
+---
+/** The ledger screen, drawn in HTML. Shows only fields the app really stores. */
+const rows = [
+  {
+    who: 'Maple Court Rentals',
+    what: 'Send someone to fix the heating',
+    when: 'Due Friday, 2 days late',
+    state: 'late',
+    label: 'Overdue',
+    kind: 'Housing',
+  },
+  {
+    who: 'Juno Studio',
+    what: 'Pay the March invoice',
+    when: 'Due tomorrow',
+    amount: '$1,840.00',
+    state: 'due',
+    label: 'Pending',
+    kind: 'Freelance',
+  },
+  {
+    who: 'Brightline Appliances',
+    what: 'Refund the broken kettle',
+    when: 'Due Apr 9',
+    amount: '$64.99',
+    state: 'due',
+    label: 'Pending',
+    kind: 'Purchases',
+  },
+  {
+    who: 'Uncle Ray',
+    what: 'Bring back the ladder',
+    when: 'Done Mar 12',
+    state: 'kept',
+    label: 'Fulfilled',
+    kind: 'Personal',
+  },
+];
+---
+
+<div
+  class="phone"
+  role="img"
+  aria-label="Illustration of the Seddly ledger. Four promises: a landlord is two days late fixing the heating, a client owes $1,840 tomorrow, a shop owes a $64.99 refund by April 9, and a ladder has been returned."
+>
+  <div class="screen">
+    <div class="head">
+      <strong>Seddly</strong>
+      <span class="plus">+</span>
+    </div>
+    <p class="counts"><span><b>1</b> overdue</span><i></i><span><b>2</b> pending</span></p>
+    {
+      rows.map((row) => (
+        <div class={`row ${row.state}`}>
+          <div class="line">
+            <strong>{row.who}</strong>
+            <span class={`tag ${row.state}`}>{row.label}</span>
+          </div>
+          <p>{row.what}</p>
+          <div class="line meta">
+            <span class="when">{row.when}</span>
+            <span>{row.amount ?? row.kind}</span>
+          </div>
+        </div>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  .phone {
+    width: min(100%, 344px);
+    padding: 11px;
+    border-radius: 46px;
+    background: #14152b;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 22%) inset,
+      var(--shadow);
+  }
+
+  .screen {
+    overflow: hidden;
+    padding: 26px 18px 30px;
+    border-radius: 36px;
+    background: var(--surface);
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+
+  .head,
+  .line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .head {
+    font-size: 1.625rem;
+    letter-spacing: -0.03em;
+  }
+
+  .plus {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding-bottom: 3px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+
+  .counts {
+    margin: 4px 0 12px;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .counts b {
+    color: var(--ink);
+  }
+
+  .counts i {
+    display: inline-block;
+    width: 3px;
+    height: 3px;
+    margin: 0 7px 3px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+
+  .row {
+    position: relative;
+    padding: 13px 0 13px 14px;
+    border-top: 1px solid var(--rule);
+  }
+
+  .row::before {
+    content: '';
+    position: absolute;
+    inset: 14px auto 14px 0;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--rule-strong);
+  }
+
+  .row.late::before {
+    background: var(--late);
+  }
+
+  .row.due::before {
+    background: var(--due);
+  }
+
+  .row.kept::before {
+    background: var(--kept);
+  }
+
+  .row p {
+    margin: 3px 0 5px;
+  }
+
+  .meta {
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .late .when {
+    color: var(--late);
+    font-weight: 600;
+  }
+</style>

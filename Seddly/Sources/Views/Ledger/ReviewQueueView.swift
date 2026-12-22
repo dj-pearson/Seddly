@@ -4,9 +4,17 @@ import SwiftData
 struct ReviewQueueView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    private static let appGroupDefaults = UserDefaults(suiteName: AppConstants.appGroupIdentifier)
-    @AppStorage("approvedExtractionCount", store: appGroupDefaults) private var approvedExtractionCount = 0
-    @AppStorage("autoAnalyze", store: appGroupDefaults) private var autoAnalyze = false
+    @Environment(AppServices.self) private var services
+    /// Items that stopped with a reason. They stay until the user decides.
+    @Query(
+        filter: #Predicate<ProcessingQueue> { $0.processingStatusRaw == "pending" && $0.failureReasonRaw != nil },
+        sort: \ProcessingQueue.createdAt,
+        order: .reverse
+    )
+    private var stoppedItems: [ProcessingQueue]
+    @State private var errorMessage: String?
+    @State private var isPlanFull = false
+    @State private var showsPlans = false
     @Query(
         filter: #Predicate<LocalCommitment> { $0.needsAIProcessing == true },
         sort: \LocalCommitment.createdAt,
@@ -25,88 +33,163 @@ struct ReviewQueueView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if pendingReview.isEmpty {
+            List {
+                if searchText.isEmpty, !stoppedItems.isEmpty { stoppedSection }
+                if !filteredReview.isEmpty { reviewSection }
+            }
+            .overlay {
+                if pendingReview.isEmpty, stoppedItems.isEmpty {
                     ContentUnavailableView(
-                        "All Caught Up",
-                        systemImage: "checkmark.circle",
-                        description: Text("No commitments need your review right now.")
+                        "All caught up", systemImage: "checkmark.circle", description: Text("Nothing needs your review.")
                     )
-                } else if filteredReview.isEmpty {
+                } else if filteredReview.isEmpty, !searchText.isEmpty {
                     ContentUnavailableView.search(text: searchText)
-                } else {
-                    List {
-                        Section {
-                            Text("These items need your review. Seddly detected potential commitments but isn't confident enough to add them automatically.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        ForEach(filteredReview) { commitment in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(commitment.entityName)
-                                        .font(.subheadline)
-                                        .fontWeight(.semibold)
-                                    Spacer()
-                                    ConfidenceBadgeView(score: commitment.confidenceScore)
-                                }
-
-                                Text(commitment.summary)
-                                    .font(.body)
-
-                                if let reasoning = commitment.aiReasoning {
-                                    Text(reasoning)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                HStack {
-                                    Button {
-                                        commitment.needsAIProcessing = false
-                                        commitment.updatedAt = .now
-                                        approvedExtractionCount += 1
-                                        ClassifierFeedbackService.recordAutoDetection()
-                                        // Auto-enable auto-analyze after threshold
-                                        if approvedExtractionCount >= AppConstants.autoApproveAfterCount && !autoAnalyze {
-                                            autoAnalyze = true
-                                        }
-                                    } label: {
-                                        Label("Keep", systemImage: "checkmark")
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .controlSize(.small)
-
-                                    Button {
-                                        commitment.status = .dismissed
-                                        commitment.needsAIProcessing = false
-                                        commitment.updatedAt = .now
-                                        ClassifierFeedbackService.recordDismissal()
-                                        WatchSyncService.shared.sendCommitmentUpdate(
-                                            id: commitment.id, action: "updated",
-                                            entityName: commitment.entityName, summary: commitment.summary,
-                                            statusRaw: commitment.statusRaw
-                                        )
-                                    } label: {
-                                        Label("Dismiss", systemImage: "xmark")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
                 }
             }
-            .navigationTitle("Review Queue")
+            .navigationTitle("Review")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Search by name or summary")
+            .searchable(text: $searchText, prompt: "Name or promise")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .accessibilityIdentifier("review.done")
                 }
             }
+            .alert("Not saved", isPresented: Binding(
+                read: { errorMessage != nil }, write: { if !$0 { errorMessage = nil } }
+            )) {
+                if isPlanFull {
+                    Button("See plans") { showsPlans = true }
+                }
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
+            .sheet(isPresented: $showsPlans) { SubscriptionSheet() }
         }
     }
+
+    // MARK: - Unclear commitments
+
+    private var reviewSection: some View {
+        Section {
+            ForEach(filteredReview) { commitment in
+                VStack(alignment: .leading, spacing: SeddlySpacing.md) {
+                    Text(commitment.entityName)
+                        .font(.subheadline.weight(.semibold))
+                    Text(commitment.summary)
+                    ConfidenceBadgeView(score: commitment.confidenceScore)
+                    if let reasoning = commitment.aiReasoning {
+                        Text(reasoning)
+                            .font(.footnote)
+                            .foregroundStyle(SeddlyColors.muted)
+                    }
+                    if commitment.isHeldByPlan, let limit = services.subscription.currentTier.activeLimit {
+                        Label(
+                            "The Free plan tracks \(limit) active promises, so this one waits here. Finish one or upgrade to keep it.",
+                            systemImage: "tray.full"
+                        )
+                        .font(.footnote)
+                    }
+                    actionRow {
+                        Button("Keep") { keep(commitment) }
+                            .buttonStyle(.seddlyPrimary)
+                            .accessibilityIdentifier("review.keep")
+                        Button("Dismiss") { dismissItem(commitment) }
+                            .buttonStyle(.seddlySecondary)
+                            .accessibilityIdentifier("review.dismiss")
+                    }
+                }
+                .padding(.vertical, SeddlySpacing.xs)
+            }
+        } header: {
+            Text("Is this a commitment?")
+        } footer: {
+            Text("Keep the real ones. Until then they don't count as active and send no reminders.")
+        }
+    }
+
+    private func keep(_ commitment: LocalCommitment) {
+        do {
+            try services.store.keepReviewed(commitment)
+        } catch {
+            isPlanFull = error is PlanLimit.Reached
+            errorMessage = isPlanFull
+                ? error.localizedDescription : String(localized: "\(error.localizedDescription) Try again.")
+            return
+        }
+        ClassifierFeedbackService.recordAutoDetection()
+    }
+
+    private func dismissItem(_ commitment: LocalCommitment) {
+        services.store.finish([commitment], as: .dismissed)
+        ClassifierFeedbackService.recordDismissal()
+    }
+
+    /// Side by side, or stacked when the text is too large for that.
+    private func actionRow(@ViewBuilder _ buttons: () -> some View) -> some View {
+        let buttons = buttons()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: SeddlySpacing.md) { buttons }
+            VStack(spacing: SeddlySpacing.md) { buttons }
+        }
+    }
+
+    // MARK: - Screenshots that stopped
+
+    private var stoppedSection: some View {
+        Section("Not finished") {
+            ForEach(stoppedItems) { item in
+                VStack(alignment: .leading, spacing: SeddlySpacing.md) {
+                    Label(item.failure?.title ?? String(localized: "Not finished"), systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.weight(.semibold))
+                    if let text = item.extractedText {
+                        Text(text)
+                            .font(.subheadline)
+                            .lineLimit(2)
+                    }
+                    if let failure = item.failure {
+                        Text(failure.nextStep)
+                            .font(.footnote)
+                            .foregroundStyle(SeddlyColors.muted)
+                    }
+                    Button("Try again") { retry([item]) }
+                        .buttonStyle(.seddlyPrimary)
+                    if item.extractedText != nil {
+                        Button("Save without AI") {
+                            attempt { try services.processing.keepOnDevice(item, in: modelContext) }
+                        }
+                        .buttonStyle(.seddlySecondary)
+                    }
+                    Button("Remove") {
+                        attempt { try services.processing.discard(item, in: modelContext) }
+                    }
+                    .buttonStyle(.seddlySecondary)
+                }
+                .padding(.vertical, SeddlySpacing.xs)
+            }
+            if stoppedItems.count > 1 {
+                Button("Try all again") { retry(stoppedItems) }
+            }
+        }
+        .disabled(services.processing.isRunning)
+    }
+
+    private func retry(_ items: [ProcessingQueue]) {
+        attempt { try services.processing.retry(items, in: modelContext) }
+        Task { await services.processQueue() }
+    }
+
+    private func attempt(_ action: () throws -> Void) {
+        do {
+            try action()
+        } catch {
+            isPlanFull = false
+            errorMessage = String(localized: "\(error.localizedDescription) Try again.")
+        }
+    }
+}
+
+#Preview {
+    ReviewQueueView().previewServices()
 }

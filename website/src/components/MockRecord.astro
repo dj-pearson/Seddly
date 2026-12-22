@@ -1,0 +1,38 @@
+<div
+  class="mock record"
+  role="img"
+  aria-label="Illustration of the saved record. Who: Maple Court Rentals. What: fix the heating. Due: Friday, March 14. Amount: $75. Category: Housing. Status: Pending."
+>
+  <dl>
+    <div><dt>Who</dt><dd>Maple Court Rentals</dd></div>
+    <div><dt>What</dt><dd>Fix the heating</dd></div>
+    <div><dt>Due</dt><dd>Friday, March 14</dd></div>
+    <div><dt>Amount</dt><dd>$75.00</dd></div>
+    <div><dt>Status</dt><dd><span class="tag due">Pending</span></dd></div>
+  </dl>
+</div>
+
+<style>
+  .record {
+    max-width: 330px;
+    padding: 6px 18px;
+  }
+
+  dl > div {
+    display: grid;
+    grid-template-columns: 76px 1fr;
+    padding-block: 11px;
+  }
+
+  dl > div + div {
+    border-top: 1px solid var(--rule);
+  }
+
+  dt {
+    color: var(--muted);
+  }
+
+  dd {
+    font-weight: 600;
+  }
+</style>

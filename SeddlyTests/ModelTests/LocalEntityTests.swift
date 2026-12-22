@@ -1,66 +1,40 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
-@Suite("LocalEntity Accountability Score Tests")
+@Suite("LocalEntity score")
 struct LocalEntityTests {
-    @Test("accountabilityScore returns 0 for entity with no commitments")
-    func scoreNoCommitments() {
-        let entity = LocalEntity(name: "Nobody")
-        #expect(entity.accountabilityScore == 0)
-    }
-
-    @Test("accountabilityScore returns 100 for entity with all fulfilled")
-    func scoreAllFulfilled() {
-        let entity = LocalEntity(name: "Perfect Corp")
-        let c1 = LocalCommitment(entityName: "Perfect Corp", summary: "Task 1", fullText: "test", status: .fulfilled)
-        let c2 = LocalCommitment(entityName: "Perfect Corp", summary: "Task 2", fullText: "test", status: .fulfilled)
-        let c3 = LocalCommitment(entityName: "Perfect Corp", summary: "Task 3", fullText: "test", status: .fulfilled)
-        entity.commitments = [c1, c2, c3]
-
-        #expect(entity.accountabilityScore == 100)
-    }
-
-    @Test("accountabilityScore penalizes overdue commitments")
-    func scoreOverduePenalty() {
-        let entity = LocalEntity(name: "Late Corp")
-        let fulfilled = LocalCommitment(entityName: "Late Corp", summary: "Done", fullText: "test", status: .fulfilled)
-        let overdue = LocalCommitment(entityName: "Late Corp", summary: "Late", fullText: "test", status: .overdue)
-        entity.commitments = [fulfilled, overdue]
-
-        // Base: 1/2 fulfilled = 50, penalty: 1/2 overdue * 30 = 15, score = 35
-        #expect(entity.accountabilityScore == 35)
-        #expect(entity.accountabilityScore < 100)
-    }
-
-    @Test("accountabilityGrade returns A for 90+, B for 80+, etc.")
-    func gradeMapping() {
-        // All fulfilled = 100 → A
-        let entityA = LocalEntity(name: "A")
-        entityA.commitments = (0..<10).map {
-            LocalCommitment(entityName: "A", summary: "Task \($0)", fullText: "t", status: .fulfilled)
-        }
-        #expect(entityA.accountabilityGrade == "A")
-
-        // 0 fulfilled, 0 overdue but has commitments: all pending = 0 score → F
-        let entityF = LocalEntity(name: "F")
-        entityF.commitments = [
-            LocalCommitment(entityName: "F", summary: "Task", fullText: "t", status: .pending)
-        ]
-        #expect(entityF.accountabilityGrade == "F")
-    }
-
-    @Test("shareableScoreCard contains entity name and score")
-    func scoreCard() {
+    private func entity(_ statuses: [CommitmentStatus]) -> LocalEntity {
         let entity = LocalEntity(name: "Acme Corp")
-        let c1 = LocalCommitment(entityName: "Acme Corp", summary: "Done", fullText: "t", status: .fulfilled)
-        entity.commitments = [c1]
+        entity.commitments = statuses.map {
+            LocalCommitment(entityName: "Acme Corp", summary: "Task", fullText: "t", status: $0)
+        }
+        return entity
+    }
 
-        let card = entity.shareableScoreCard
-        #expect(card.contains("Acme Corp"))
-        #expect(card.contains("100/100"))
-        #expect(card.contains("Grade: A"))
-        #expect(card.contains("Fulfilled 1 of 1"))
-        #expect(card.contains("Seddly"))
+    @Test("There is no score until a commitment was kept or missed")
+    func noOutcomeYet() {
+        for statuses in [[], [.pending], [.pending, .disputed, .dismissed]] as [[CommitmentStatus]] {
+            let entity = entity(statuses)
+            #expect(entity.score.rate == nil)
+            #expect(entity.scoreExplanation == nil)
+            #expect(entity.shareableScoreCard.contains("None was fulfilled or missed yet"))
+        }
+    }
+
+    @Test("The score counts only kept and missed commitments")
+    func rate() {
+        #expect(entity([.fulfilled, .fulfilled]).score.rate == 1)
+        #expect(entity([.fulfilled, .overdue, .pending, .disputed, .dismissed]).score.rate == 0.5)
+        #expect(entity([.overdue]).score.rate == 0)
+    }
+
+    @Test("The shared overview says whose records it uses and gives no grade")
+    func scoreCard() {
+        let card = entity([.fulfilled, .overdue, .pending]).shareableScoreCard
+        #expect(card.contains("Acme Corp: my records in Seddly"))
+        #expect(card.contains("1 of 2 finished or missed commitments were fulfilled"))
+        #expect(card.contains("1 overdue"))
+        #expect(!card.localizedCaseInsensitiveContains("grade"))
     }
 }

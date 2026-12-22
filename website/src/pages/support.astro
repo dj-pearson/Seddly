@@ -1,121 +1,153 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { EMAIL } from '../config';
 ---
 
-<BaseLayout title="Support — Seddly">
-  <section class="page-header">
+<BaseLayout
+  title="Seddly support"
+  description="Help with screenshots, reminders, subscriptions, sync, export and deleting your data in Seddly for iPhone and Android."
+>
+  <div class="wrap page-head">
     <h1>Support</h1>
-    <p>Common questions and troubleshooting for Seddly.</p>
-  </section>
+    <p class="lede">
+      Email <a href={`mailto:${EMAIL.support}`}>{EMAIL.support}</a>. Tell us your phone model and what you expected to
+      happen. Please do not send screenshots with private messages in them.
+    </p>
+  </div>
 
-  <section class="faq-section">
-    <h2>Frequently Asked Questions</h2>
+  <div class="wrap groups">
+    <section>
+      <h2>Adding promises</h2>
+      <details>
+        <summary>Seddly did not pick up my screenshot</summary>
+        <p>
+          On the Free plan, Seddly does not look for screenshots by itself. Share the image to Seddly, or add the promise by
+          hand. On Pro and Pro+, open the app and let it scan. If nothing appears, check photo access below.
+        </p>
+      </details>
+      <details>
+        <summary>I turned down photo access. How do I allow it?</summary>
+        <p>
+          iPhone: Settings, then Apps, then Seddly, then Photos. On older versions, Seddly is in the main Settings list.
+          Android: Settings, Apps, Seddly, Permissions, Photos and videos. Sharing a single image to Seddly works without
+          photo access.
+        </p>
+      </details>
+      <details>
+        <summary>It got the name, date or amount wrong</summary>
+        <p>
+          Open the item and edit it. Text recognition and AI both make mistakes, especially with cropped screenshots and
+          words like “next Friday”.
+        </p>
+      </details>
+      <details>
+        <summary>Does it work without a connection?</summary>
+        <p>
+          Yes. Reading the screenshot, your ledger and reminders all work offline. AI and sync need a connection, and items
+          waiting for them stay in the queue until you are back online.
+        </p>
+      </details>
+    </section>
 
-    <details>
-      <summary>Why didn't Seddly detect my screenshot?</summary>
-      <p>Seddly processes screenshots when you open the app. If a screenshot was taken while the app was closed, open Seddly and it will scan for new screenshots automatically. Make sure you've granted photo library access in Settings &gt; Seddly.</p>
-    </details>
+    <section>
+      <h2>Reminders</h2>
+      <details>
+        <summary>I am not getting reminders</summary>
+        <p>
+          Check that notifications are allowed for Seddly in your phone’s settings, that alerts are on in Seddly’s settings,
+          and that the promise has a date. A promise without a date has nothing to remind you about.
+        </p>
+      </details>
+    </section>
 
-    <details>
-      <summary>How do I grant photo access after denying it?</summary>
-      <p>Go to your iPhone Settings &gt; Seddly &gt; Photos, and select "All Photos" or "Selected Photos" (choose your Screenshots album). You can also use the Share Sheet to send individual screenshots to Seddly without granting full photo access.</p>
-    </details>
+    <section>
+      <h2>Subscriptions</h2>
+      <details>
+        <summary>How do I cancel?</summary>
+        <p>
+          iPhone: Settings, your name, Subscriptions, Seddly. Android: Google Play, your profile picture, Payments and
+          subscriptions, Subscriptions, Seddly. You keep the plan until the end of the period you paid for. Deleting the app
+          does not cancel a subscription.
+        </p>
+      </details>
+      <details>
+        <summary>I paid, but the app still says Free</summary>
+        <p>
+          Open the subscription screen in Seddly and use Restore. You need to be signed in to the store with the account
+          that made the purchase. If that does not help, email us the date of the purchase.
+        </p>
+      </details>
+      <details>
+        <summary>What happens if I go back to Free?</summary>
+        <p>
+          Nothing is deleted. Finished items older than 30 days are hidden on Free but stay on your phone and in your export. You
+          cannot add another active promise while you have five or more.
+        </p>
+      </details>
+    </section>
 
-    <details>
-      <summary>How do I export my commitment history?</summary>
-      <p>On Pro+, tap any entity name to see their profile, then tap "Generate Summary" to create a formatted timeline. You can share this as text or export as PDF.</p>
-    </details>
-
-    <details>
-      <summary>Can I use Seddly without an internet connection?</summary>
-      <p>Yes. On-device OCR and rule-based commitment detection work fully offline. AI-powered extraction requires an internet connection but screenshots are queued for processing when you're back online.</p>
-    </details>
-
-    <details>
-      <summary>How do I cancel my subscription?</summary>
-      <p>Go to iPhone Settings &gt; [Your Name] &gt; Subscriptions &gt; Seddly, then tap "Cancel Subscription." Your Pro/Pro+ features will remain active until the end of your billing period.</p>
-    </details>
-
-    <details>
-      <summary>What happens to my data if I downgrade?</summary>
-      <p>Your commitments stay on your device. You won't lose any data. On the free tier, you'll be limited to 5 active commitments and won't have AI extraction, but existing commitments remain accessible.</p>
-    </details>
-
-    <details>
-      <summary>Is Seddly available on Android?</summary>
-      <p>Yes. Seddly is built for both iPhone and Android, with the same screenshot capture, on-device OCR, AI extraction, reminders, and home-screen widget on each. Neither store listing is live yet — see the <a href="/download">download page</a> to get notified when they launch.</p>
-    </details>
-  </section>
-
-  <section class="contact">
-    <h2>Still need help?</h2>
-    <p>Email us at <a href="mailto:support@seddly.com">support@seddly.com</a> and we'll get back to you within 24 hours.</p>
-  </section>
+    <section>
+      <h2>Your data</h2>
+      <details>
+        <summary>How do I export everything?</summary>
+        <p>In Seddly, open Settings and choose the export option. You can save your ledger as CSV or JSON on any plan.</p>
+      </details>
+      <details>
+        <summary>How do I delete everything?</summary>
+        <p>
+          In Seddly, open Settings and choose the delete option. If you have an account, use
+          <a href="/delete-account/">delete account</a> so that the copy on our server goes as well.
+        </p>
+      </details>
+      <details>
+        <summary>What happens if I delete the app?</summary>
+        <p>
+          The ledger on that phone is deleted with it. With Pro+ sync turned on, it comes back when you reinstall and sign
+          in. Otherwise it cannot be recovered, so export first.
+        </p>
+      </details>
+    </section>
+  </div>
 </BaseLayout>
 
 <style>
-  .page-header {
-    text-align: center;
-    padding: 6rem 2rem 3rem;
-    max-width: var(--max-width);
-    margin: 0 auto;
+  .groups {
+    padding-bottom: clamp(64px, 9vw, 112px);
   }
 
-  .page-header h1 {
-    font-size: 2.5rem;
-    font-weight: 800;
-    margin-bottom: 1rem;
+  section {
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    column-gap: 40px;
+    padding-block: 28px;
   }
 
-  .page-header p {
-    color: var(--color-text-muted);
-    font-size: 1.1rem;
-  }
-
-  .faq-section {
-    max-width: 700px;
-    margin: 0 auto;
-    padding: 0 2rem 3rem;
-  }
-
-  .faq-section h2 {
-    font-size: 1.5rem;
-    margin-bottom: 2rem;
-    text-align: left;
+  h2 {
+    grid-row: 1 / span 5;
+    padding-top: 18px;
+    font-size: 1.375rem;
   }
 
   details {
-    border-bottom: 1px solid var(--color-border);
-    padding: 1.2rem 0;
+    grid-column: 2;
   }
 
-  summary {
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 1rem;
+  .page-head .lede {
+    max-width: 46rem;
   }
 
-  details p {
-    margin-top: 0.8rem;
-    color: var(--color-text-muted);
-    font-size: 0.9rem;
-    line-height: 1.6;
-  }
+  @media (max-width: 760px) {
+    section {
+      grid-template-columns: 1fr;
+    }
 
-  .contact {
-    text-align: center;
-    padding: 3rem 2rem;
-    max-width: 700px;
-    margin: 0 auto;
-  }
+    h2 {
+      grid-row: auto;
+      padding-bottom: 12px;
+    }
 
-  .contact h2 {
-    font-size: 1.5rem;
-    margin-bottom: 1rem;
-  }
-
-  .contact p {
-    color: var(--color-text-muted);
-    font-size: 1rem;
+    details {
+      grid-column: 1;
+    }
   }
 </style>

@@ -1,0 +1,68 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { DELETE_MAILTO } from '../config';
+---
+
+<BaseLayout
+  title="Delete your Seddly account"
+  description="How to delete your Seddly account and its data, in the app or by email, and what is removed."
+>
+  <div class="wrap page-head">
+    <h1>Delete your account</h1>
+    <p class="lede">You can delete your Seddly account and everything stored with it, in the app or by email.</p>
+  </div>
+  <div class="wrap body">
+    <div class="prose">
+      <h2>In the app</h2>
+      <ol>
+        <li>Open Seddly and go to Settings.</li>
+        <li>Choose the option to delete your account.</li>
+        <li>Confirm. You need to be online.</li>
+      </ol>
+      <p>
+        The app says the account is deleted only when our server confirms that nothing is left. If it fails, your data stays
+        on the phone so that you can try again.
+      </p>
+
+      <h2>By email</h2>
+      <p>
+        If you no longer have the app, <a href={DELETE_MAILTO}>email us</a> from the address you signed in with. We may ask
+        a question to check that the account is yours. Accounts created for Pro without sign-in have no name or email
+        address attached, so those can only be deleted in the app.
+      </p>
+
+      <h2>What is deleted</h2>
+      <ul>
+        <li>Your account, and your email address if you gave one.</li>
+        <li>Every synced promise, person and company.</li>
+        <li>Subscription status, device tokens and the activity log kept for your account.</li>
+      </ul>
+
+      <h2>What is not</h2>
+      <ul>
+        <li>
+          <strong>Your subscription.</strong> Apple or Google bills it, and only you can cancel it.
+          <a href="/support/">How to cancel</a>
+        </li>
+        <li><strong>Purchase records</strong> held by Apple or Google.</li>
+        <li>
+          <strong>Copies you exported</strong> or sent to someone, and screenshots in your photo library.
+        </li>
+      </ul>
+      <p>
+        Backups kept by our hosting provider are overwritten on its normal schedule. If you never subscribed, you have no
+        account with us: deleting the data in the app’s settings removes everything.
+      </p>
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  .body {
+    padding-bottom: clamp(64px, 9vw, 112px);
+  }
+
+  .prose > h2:first-child {
+    margin-top: 0;
+  }
+</style>

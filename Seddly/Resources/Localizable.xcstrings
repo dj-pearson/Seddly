@@ -1,0 +1,1289 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@" : {
+      "shouldTranslate" : false
+    },
+    "%@ / month" : {
+      "comment" : "Price per month, such as \"$4.99 / month\"."
+    },
+    "%@ / year" : {
+      "comment" : "Price per year."
+    },
+    "%@ Free up some storage and try again." : {},
+    "%@ has no open or disputed items." : {},
+    "%@ has no score yet, because no commitment was kept or missed." : {},
+    "%@ Nothing was changed. Try again." : {},
+    "%@ of %@" : {},
+    "%@ per month" : {},
+    "%@ This version was made on your device." : {},
+    "%@ Try again." : {},
+    "%@ Your data is still there." : {},
+    "%@, %@" : {
+      "comment" : "A deadline and how late it is."
+    },
+    "%@, %@ is now due %@." : {},
+    "%@: %@. %lld overdue." : {},
+    "%@: my records in Seddly" : {},
+    "%lld" : {
+      "shouldTranslate" : false
+    },
+    "%lld active" : {
+      "comment" : "Number of active filters."
+    },
+    "%lld active promises at a time, added by hand or from the share sheet, with reminders. Found on your device, without an account." : {},
+    "%lld added to your ledger." : {},
+    "%lld characters of text from a screenshot" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld character of text from a screenshot"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld characters of text from a screenshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld commitments" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld commitment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld commitments"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld couldn't be saved: %@" : {},
+    "%lld days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld days ago" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days ago"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld days late" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day late"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days late"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld due in the next 7 days" : {},
+    "%lld had no readable text." : {},
+    "%lld items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items couldn't be uploaded. They stay on this device. Edit them, or sync again." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item couldn't be uploaded. It stays on this device. Edit it, or sync again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items couldn't be uploaded. They stay on this device. Edit them, or sync again."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items to review" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item to review"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items to review"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld months" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld month"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld months"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld more on your iPhone" : {},
+    "%lld of %lld finished or missed commitments were fulfilled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %#@total@"
+          },
+          "substitutions" : {
+            "total" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg finished or missed commitment was fulfilled"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg finished or missed commitments were fulfilled"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld fulfilled, %lld overdue." : {},
+    "%lld older finished commitments are hidden on your plan. They are still on this device and in your exports." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld older finished commitment is hidden on your plan. It is still on this device and in your exports."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld older finished commitments are hidden on your plan. They are still on this device and in your exports."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld open" : {
+      "comment" : "Number of open commitments."
+    },
+    "%lld open, none due this week." : {},
+    "%lld overdue" : {
+      "comment" : "Number of overdue commitments."
+    },
+    "%lld overdue, among others from %@." : {},
+    "%lld overdue, from %@." : {},
+    "%lld pending" : {
+      "comment" : "Number of commitments that are not due yet."
+    },
+    "%lld possible commitments found" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld possible commitment found"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld possible commitments found"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld screenshots checked" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld screenshot checked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld screenshots checked"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld screenshots couldn't be finished. You find them in the review queue." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld screenshot couldn't be finished. You find it in the review queue."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld screenshots couldn't be finished. You find them in the review queue."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld texts wait for your OK before AI analysis" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld text waits for your OK before AI analysis"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texts wait for your OK before AI analysis"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld to check. Open Seddly to review." : {},
+    "%lld waiting for your review" : {},
+    "%lld waiting in Seddly. Open the app to continue." : {},
+    "%lld weeks" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld week"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld weeks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld years" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld year"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld years"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "1 week" : {},
+    "a date" : {
+      "comment" : "Part of \"Found … on this device\"."
+    },
+    "A factual timeline of recorded commitments. Not legal advice." : {},
+    "A random ID that confirms your subscription to Seddly's server. It isn't linked to your name or email." : {},
+    "A score appears once a commitment has been fulfilled or missed." : {},
+    "A template, not legal advice. Check every line before you send it." : {},
+    "A timeline of %lld commitments" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A timeline of %lld commitment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A timeline of %lld commitments"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A workflow adds your own steps to a commitment. The status stays as it is. Add one below, then choose it on a commitment." : {},
+    "About" : {},
+    "Accepted warranty claim for replacement/repair" : {},
+    "Account" : {},
+    "Acknowledged" : {},
+    "Acme Corp" : {},
+    "Actions for %lld selected items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Actions for %lld selected item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Actions for %lld selected items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Add" : {},
+    "Add a Commitment" : {},
+    "Add a commitment" : {},
+    "Add a commitment first." : {},
+    "Add a note" : {},
+    "Add a template" : {},
+    "Add Commitment" : {},
+    "Add commitment" : {},
+    "Add commitments in Seddly on your iPhone." : {},
+    "Add one by hand, or let Seddly find them in your screenshots. It reads them on this device." : {},
+    "Add to calendar" : {},
+    "Added by hand" : {},
+    "Added: %@, %@, due %@." : {},
+    "Added: %@, %@." : {},
+    "Address" : {},
+    "Adds a commitment to track in Seddly." : {},
+    "Agreed to pay invoice" : {},
+    "AI analysis" : {},
+    "AI analysis and sync start once your subscription is confirmed. %@" : {},
+    "AI finds who promised what, by when" : {},
+    "All caught up" : {},
+    "All commitments" : {},
+    "All photos" : {},
+    "All screenshots" : {},
+    "All their commitments move to %@. This can't be undone." : {},
+    "Allow photo access in Settings" : {},
+    "Also from %@" : {},
+    "Always free" : {},
+    "Amount" : {},
+    "Amount in US dollars" : {},
+    "Amount: %@" : {},
+    "an amount" : {
+      "comment" : "Part of \"Found … on this device\"."
+    },
+    "Anonymous" : {},
+    "Any" : {},
+    "Anyone" : {},
+    "Anything that was on the screen, such as names and phone numbers. You can edit it before it is sent." : {},
+    "API access" : {},
+    "App Lock" : {},
+    "App Lock needs a device passcode. Set one in the Settings app, then try again." : {},
+    "Apple didn't return an identity. Try again." : {},
+    "Approved" : {},
+    "Asks for Face ID, Touch ID or your passcode when Seddly opens and after 30 seconds away, and hides it in the app switcher. Widgets and notifications then show no names or promises." : {},
+    "At least" : {},
+    "At least two, in order. Each name once." : {},
+    "At most" : {},
+    "Attach a screenshot" : {},
+    "Attached screenshot" : {},
+    "Back" : {},
+    "Be reminded of deadlines?" : {},
+    "Before a deadline, and when it has passed." : {},
+    "Before it is sent" : {},
+    "Billing" : {},
+    "Cable Co" : {},
+    "Can't open this link" : {},
+    "Cancel" : {},
+    "Cancel reminder" : {},
+    "Category" : {},
+    "Change photo access" : {},
+    "Changed %lld items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Changed %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Changed %lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Changes a commitment. Needs id." : {},
+    "Characters sent to the AI" : {},
+    "Characters sent to the AI: %lld" : {},
+    "Check Accountability" : {},
+    "Check older screenshots" : {},
+    "Check Overdue" : {},
+    "Check Overdue Commitments" : {},
+    "Check that it is still in Photos and that Seddly has access to it." : {},
+    "Check your connection and tap Try again. If this continues, open Settings, then Subscription, and tap Restore purchases." : {},
+    "Checking your screenshots" : {},
+    "Choose one from the list to see its details." : {},
+    "Choose photo access" : {},
+    "Clear filters" : {},
+    "Clear match" : {},
+    "Close" : {},
+    "Commitment" : {},
+    "Commitment ID" : {},
+    "COMMITMENT RECORD" : {},
+    "Commitment text or name" : {},
+    "Commitment: %@" : {},
+    "Commitments" : {},
+    "Committed to processing claim" : {},
+    "Completed" : {},
+    "Confirm it's you to turn off App Lock." : {},
+    "Confirm it's you to turn on App Lock." : {},
+    "Confirming your subscription" : {},
+    "Continue" : {},
+    "Continue in the app" : {},
+    "Copied" : {},
+    "Copy" : {},
+    "Copy address" : {},
+    "Copy the text of a conversation, tap Add a commitment, then Paste." : {},
+    "Copy token" : {},
+    "Couldn't confirm your account" : {},
+    "Couldn't load prices from the App Store. Check your connection and try again." : {},
+    "Creates a commitment. Needs entity_name and summary." : {},
+    "Daily summary" : {},
+    "Date added" : {},
+    "Deadline" : {},
+    "Deadline reminders" : {},
+    "Deadline: %@" : {},
+    "Delete" : {},
+    "Delete account and all data" : {},
+    "Delete all data" : {},
+    "Delete all data?" : {},
+    "Delete commitment" : {},
+    "Delete everything" : {},
+    "Delete this commitment?" : {},
+    "Delete your account and all data?" : {},
+    "Deletes a commitment." : {},
+    "Delivery Window" : {},
+    "Denied" : {},
+    "Describe the promise" : {},
+    "Detection on the free plan" : {},
+    "Detection: %@, %lld out of 10" : {},
+    "Dismiss" : {},
+    "Dismiss Commitment" : {},
+    "Dismissed" : {},
+    "Dismisses this commitment." : {},
+    "Dispute summaries" : {},
+    "Dispute summaries and letters come with Pro+" : {},
+    "Dispute summaries written by AI, as a PDF" : {},
+    "Dispute summary" : {},
+    "Dispute summary: %@" : {},
+    "Disputed" : {},
+    "Documents" : {},
+    "Dollar amount" : {},
+    "Don't send, use on-device detection" : {},
+    "Done" : {},
+    "due %@" : {
+      "comment" : "In parentheses after a promise."
+    },
+    "Due %@" : {},
+    "Due by" : {},
+    "Due by: %@" : {},
+    "Due by: %@ (%@)" : {},
+    "Due in" : {},
+    "Due in %lld days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Due in %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Due in %lld days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Due today" : {},
+    "Due tomorrow" : {},
+    "Due yesterday" : {},
+    "Edit" : {},
+    "Edit %lld items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Edit %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Edit %lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Edit commitment" : {},
+    "Edit it, or remove anything you don't want to send." : {},
+    "Email support@seddly.com" : {},
+    "Enter an amount such as %@, or leave this empty." : {},
+    "Enter what was promised." : {},
+    "Enter who made the promise." : {},
+    "Enter your name first." : {},
+    "Escalated" : {},
+    "Escalation letter" : {},
+    "Everything in Pro" : {},
+    "Everything is deleted" : {},
+    "Example" : {},
+    "Export" : {},
+    "Filed" : {},
+    "Fill in from a copied message" : {},
+    "Filters" : {},
+    "Finds an open commitment by its text and changes its deadline." : {},
+    "Finds an open commitment by its text and marks it fulfilled." : {},
+    "Fix the kitchen tap" : {},
+    "Format" : {},
+    "Found %@ on this device. No text was sent anywhere." : {},
+    "Found %lld new commitments" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Found %lld new commitment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Found %lld new commitments"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Found in a screenshot" : {},
+    "Free for %@, then %@." : {},
+    "Free plan" : {},
+    "Freelance" : {},
+    "From" : {},
+    "From: %@" : {},
+    "Fulfilled" : {},
+    "Generated %@" : {},
+    "Generated %@ by Seddly" : {},
+    "Generated by Seddly (seddly.com)" : {},
+    "Get reminded" : {},
+    "Get support" : {},
+    "Guaranteed service/repair completion" : {},
+    "Has a deadline" : {},
+    "Help" : {},
+    "Hi %@," : {},
+    "Hi," : {},
+    "Hide snoozed" : {},
+    "Hides it from the ledger until then. The deadline and its reminders stay as they are." : {},
+    "Hides “%@” from the ledger for a while. The deadline and its reminders stay as they are." : {},
+    "Housing" : {},
+    "How it was added" : {},
+    "How it works" : {},
+    "How long Anthropic keeps it" : {},
+    "How long Seddly keeps it" : {},
+    "How many commitments are open or overdue." : {},
+    "How your data is used" : {},
+    "If the same person or company is saved under two names, you can merge them here." : {},
+    "If you sign in, your ledger is stored on Seddly's server to sync your devices." : {},
+    "In collection" : {},
+    "In Photos or right after taking it, tap Share and choose Seddly. This needs no photo access." : {},
+    "In progress" : {},
+    "In total" : {},
+    "Insurance" : {},
+    "Insurance claim" : {},
+    "Insurance Claim" : {},
+    "Interrupted" : {},
+    "Invoiced" : {},
+    "iOS can't limit an app to screenshots. Seddly looks only at the Screenshots album." : {},
+    "iPhone not in reach" : {},
+    "Is this a commitment?" : {},
+    "It goes to Seddly's server, hosted by Supabase, and then to Anthropic's Claude AI. You see it first, unless you turned that off." : {},
+    "It has no readable text." : {},
+    "It wasn't deleted: %@ Try again." : {},
+    "It will be retried automatically. You can also tap Try again." : {},
+    "It will be retried in a moment." : {},
+    "It will be retried when you're back online." : {},
+    "It will continue the next time you open Seddly." : {},
+    "JSON" : {},
+    "Keep" : {
+      "comment" : "Keeps an unclear commitment in the ledger."
+    },
+    "Keep asking me" : {},
+    "Keep separate" : {},
+    "Keep the real ones. Until then they don't count as active and send no reminders." : {},
+    "Keep the record" : {},
+    "Keep track of what people promised you" : {},
+    "Landlord" : {},
+    "Largest amount" : {},
+    "Last 30 days" : {},
+    "Last 7 days" : {},
+    "Last 90 days" : {},
+    "Last synced" : {},
+    "Last update" : {},
+    "Later" : {},
+    "Lease / Rental Promise" : {},
+    "Ledger" : {},
+    "Let Seddly find the promises" : {},
+    "Letter" : {},
+    "Letters and API access" : {},
+    "Likely match" : {},
+    "Lists %lld open or disputed items from %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lists %#@count@%2$@."
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg open or disputed item from "
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg open or disputed items from "
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Lists commitments. Accepts status, entity, limit and offset." : {},
+    "Loading prices…" : {},
+    "Loading…" : {},
+    "Log" : {},
+    "Look for promises you already have?" : {},
+    "Looking for screenshots…" : {},
+    "Make a timeline on this device" : {},
+    "Manage subscription" : {},
+    "Mark as fulfilled" : {},
+    "Mark as fulfilled: %@" : {},
+    "Mark Commitment as Fulfilled" : {},
+    "Mark Fulfilled" : {},
+    "Marked as fulfilled" : {},
+    "Marked as fulfilled: %@, %@" : {},
+    "Marks this commitment as fulfilled." : {},
+    "Medical" : {},
+    "Medical Appointment / Follow-Up" : {},
+    "Merge" : {},
+    "Merge duplicate names" : {},
+    "Merge into it" : {},
+    "Merge names" : {},
+    "Merge these names?" : {},
+    "Merge…" : {},
+    "Monthly" : {},
+    "More" : {},
+    "More information needed" : {},
+    "Name" : {},
+    "Name or promise" : {},
+    "New" : {},
+    "New deadline" : {},
+    "New in your ledger" : {},
+    "New screenshots checked when you open Seddly" : {},
+    "New workflow" : {},
+    "Next deadline" : {},
+    "Next step" : {},
+    "No active subscription was found. Check that you're signed in to the App Store with the Apple ID you used to subscribe." : {},
+    "No commitment selected" : {},
+    "No deadline" : {},
+    "No limit on open promises" : {},
+    "No open commitment matches %@." : {},
+    "No open commitments" : {},
+    "No promise found" : {},
+    "No promises yet" : {},
+    "No readable text" : {},
+    "No reminders" : {},
+    "No similar names" : {},
+    "No text is sent for AI analysis. On-device detection may miss promises." : {},
+    "No tracking" : {},
+    "None" : {},
+    "None was fulfilled or missed yet" : {},
+    "Not asked yet" : {},
+    "Not at all. The server logs only the time and length of each request." : {},
+    "Not attached. Seddly keeps a link to the photo, which needs access to your photo library." : {},
+    "Not connected yet" : {},
+    "Not deleted" : {},
+    "Not enough data" : {},
+    "Not finished" : {},
+    "Not merged" : {},
+    "Not now" : {},
+    "Not saved" : {},
+    "Not synced yet" : {},
+    "Notes" : {},
+    "Notes: %@" : {},
+    "Nothing in the text reads like a promise." : {},
+    "Nothing is overdue." : {},
+    "Nothing needs your review." : {},
+    "Nothing open" : {},
+    "Nothing to export" : {},
+    "Nothing to write about" : {},
+    "Nothing was saved" : {},
+    "Nothing was saved. Share a screenshot of a promise to Seddly, or type one in." : {},
+    "Nothing was sent" : {},
+    "Notifications are off, so reminders don't arrive." : {},
+    "Now overdue" : {},
+    "Off" : {},
+    "OK" : {},
+    "On your device" : {},
+    "One year of finished promises" : {},
+    "Online features aren't set up in this build" : {},
+    "Online features aren't set up in this build." : {},
+    "Only a period" : {},
+    "Only with a deadline" : {},
+    "open" : {
+      "comment" : "Below the number of open commitments."
+    },
+    "Open" : {},
+    "Open Seddly on your iPhone once to load your commitments." : {},
+    "Open Seddly to load your commitments" : {},
+    "Open Seddly to see the commitment." : {},
+    "Open Seddly to see them" : {},
+    "Open Settings" : {},
+    "Open Settings, then Subscription, and tap Restore purchases." : {},
+    "Open your ledger" : {},
+    "Opens the Settings app" : {},
+    "Optional" : {},
+    "Original text" : {},
+    "Overdue" : {},
+    "overdue" : {
+      "comment" : "Below the number of overdue commitments."
+    },
+    "Overdue commitment" : {},
+    "Paid" : {},
+    "Paid out" : {},
+    "Partly paid" : {},
+    "Paste a message" : {},
+    "Pay the March invoice" : {},
+    "Payment" : {},
+    "Payment Agreement" : {},
+    "Pending" : {},
+    "People and companies" : {},
+    "Person or company" : {},
+    "Personal" : {},
+    "Photo access" : {},
+    "Photos" : {},
+    "Plan" : {},
+    "Plans" : {},
+    "Possible commitments found" : {},
+    "Possible promise" : {},
+    "Privacy" : {},
+    "Privacy details" : {},
+    "Privacy details on the web" : {},
+    "Privacy policy" : {},
+    "Pro checks your new screenshots when you open the app. Pro+ also keeps your devices in sync and writes dispute summaries." : {},
+    "Progress" : {},
+    "promise language" : {
+      "comment" : "Part of \"Found … on this device\"."
+    },
+    "Promised" : {},
+    "Promised delivery by specified date" : {},
+    "Promised refund" : {},
+    "Promised to complete repair/maintenance" : {},
+    "Promised to return security deposit" : {},
+    "Promises are found on this device. The free plan needs no account and sends none of your content." : {},
+    "Proof of your purchase" : {},
+    "Purchases" : {},
+    "Purchases are turned off on this device. Check Screen Time restrictions in the Settings app." : {},
+    "Quoted" : {},
+    "Read and change your ledger from your own tools. The API comes with Pro+." : {},
+    "Reading %@ of %@…" : {},
+    "Reading screenshots…" : {},
+    "Reading your image…" : {},
+    "Reading your screenshots…" : {},
+    "Recorded: %@" : {},
+    "Refresh" : {},
+    "Refund $45 for the outage" : {},
+    "Refund Promise" : {},
+    "Remind me on" : {},
+    "Reminded" : {},
+    "Reminder" : {},
+    "Reminder set for %@" : {},
+    "Reminders" : {},
+    "Remove" : {},
+    "Remove from calendar" : {},
+    "Remove screenshot" : {},
+    "Renews automatically until you cancel. Cancel at least 24 hours before the period ends in your App Store account settings." : {},
+    "Repair" : {},
+    "Replaces a reminder you set for this commitment before." : {},
+    "Reported" : {},
+    "Requested" : {},
+    "Requests" : {},
+    "Requests about your account and subscription contain none of your content and aren't listed." : {},
+    "Required" : {},
+    "Restore purchases" : {},
+    "Returns one commitment." : {},
+    "Review" : {},
+    "Save" : {},
+    "Save without AI" : {},
+    "Saved in Seddly" : {},
+    "Saved to Seddly" : {},
+    "Saving" : {},
+    "Scan existing screenshots" : {},
+    "Scheduled" : {},
+    "Scheduled follow-up or procedure" : {},
+    "Scheduled reminders" : {},
+    "Screenshot" : {},
+    "Screenshot attached" : {},
+    "Screenshot of the original message" : {},
+    "Screenshot taken" : {},
+    "Screenshots Seddly can read" : {},
+    "Search commitments" : {},
+    "Security" : {},
+    "Security Deposit Return" : {},
+    "Seddly" : {},
+    "Seddly can notify you before a deadline, when one has passed, and with a short summary once a day." : {},
+    "Seddly can't open this link. It may be incomplete." : {},
+    "Seddly checks up to three recent screenshots on this device and shows you the result. Nothing is saved or sent." : {},
+    "Seddly couldn't confirm it's you: %@ Try again." : {},
+    "Seddly couldn't open its data: %@" : {},
+    "Seddly couldn't read its data: %@ Try the link again." : {},
+    "Seddly finds the promise in the text. You can also type one in." : {},
+    "Seddly found %lld commitments in your screenshots." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Seddly found %lld commitment in your screenshots."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Seddly found %lld commitments in your screenshots."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Seddly has no access to your calendar. Allow it in Settings, Privacy & Security, Calendars." : {},
+    "Seddly has no ads and no analytics, and doesn't sell your data." : {},
+    "Seddly has nothing saved from %@." : {},
+    "Seddly is empty now, as after a new install." : {},
+    "Seddly is locked" : {},
+    "Seddly may not send notifications. Allow them in Settings, then set the reminder again." : {},
+    "Seddly reads images, and this item doesn't contain one." : {},
+    "Seddly saves who said what and by when, reminds you, and keeps the record in case you need it." : {},
+    "Seddly will send the text of every new screenshot that may contain a promise, without showing it to you first." : {},
+    "Seddly's server doesn't store the text. Anthropic says it deletes it within 30 days, with exceptions for the law and its usage policy." : {},
+    "See everything one person or company promised, in order." : {},
+    "See open and overdue commitments at a glance." : {},
+    "See plans" : {},
+    "Select" : {},
+    "Select all" : {},
+    "Selected photos" : {},
+    "Send a reminder message" : {},
+    "Send and analyze" : {},
+    "Send and write with AI" : {},
+    "Send it in the Authorization header. It gives access to your whole ledger and works for about an hour. Keep it secret." : {},
+    "Send without asking" : {},
+    "Send without asking?" : {},
+    "Sent with Seddly" : {},
+    "Service Guarantee" : {},
+    "Set" : {},
+    "Set a reminder" : {},
+    "Set category" : {},
+    "Set status" : {},
+    "Settings" : {},
+    "Several open commitments match %@. Use more of the text." : {},
+    "Share" : {},
+    "Share a screenshot" : {},
+    "Share as text" : {},
+    "Share file" : {},
+    "Share PDF" : {},
+    "Share the record" : {},
+    "Share this log" : {},
+    "Share this overview" : {},
+    "Shared to Seddly" : {},
+    "Sharing a screenshot to Seddly works without this." : {},
+    "Shorten or edit the text, or save it without AI." : {},
+    "Shorten the name to %lld characters." : {},
+    "Shorten the promise to %lld characters." : {},
+    "Show all" : {},
+    "Show me" : {},
+    "Show more" : {},
+    "Showing %lld of %lld" : {},
+    "Sign in to keep your ledger the same on all your devices. If you signed in with another account before, items synced with that account are removed from this device." : {},
+    "Sign in with Apple didn't finish: %@" : {},
+    "Sign out" : {},
+    "Signed by Apple and linked to a random ID, so that the server knows your plan." : {},
+    "Signed in" : {},
+    "Signing in…" : {},
+    "Skip" : {},
+    "Smallest amount" : {},
+    "Snooze" : {},
+    "Snooze until" : {},
+    "Snoozed items" : {},
+    "Snoozed only" : {},
+    "Snoozed until %@" : {},
+    "Something went wrong" : {},
+    "Sort and select" : {},
+    "Sort by" : {},
+    "Source" : {},
+    "Source: %@" : {},
+    "Source: detected in a screenshot" : {},
+    "Source: entered by hand" : {},
+    "Source: image shared to Seddly" : {},
+    "Spreadsheet (CSV)" : {},
+    "Start" : {},
+    "Status" : {},
+    "Status: %@" : {},
+    "Step" : {},
+    "Step %lld of %lld" : {},
+    "Steps" : {},
+    "Subscribe to %@" : {},
+    "Subscription" : {},
+    "Subscription changed" : {},
+    "Subscription not confirmed" : {},
+    "Subscriptions aren't available in the App Store right now. Try again later." : {},
+    "Sync" : {},
+    "Sync now" : {},
+    "Sync, if you sign in" : {},
+    "Syncing…" : {},
+    "Tells you how many commitments are overdue." : {},
+    "Tells you how many of their promises a person or company kept, from your records." : {},
+    "Templates" : {},
+    "Temporary storage: changes will be lost" : {},
+    "Terms of service" : {},
+    "Text from new screenshots goes to Seddly's server, hosted by Supabase, and to Anthropic without showing it to you first." : {},
+    "Text from your screenshot" : {},
+    "Text is read and checked on this device. No account needed." : {},
+    "Text is read from them on this device. The images are never sent." : {},
+    "Text to send" : {},
+    "Text you choose to send" : {},
+    "Text you send to the AI and items you sync are listed here." : {},
+    "The API works with your synced ledger. Go back to Settings and sign in with Apple first." : {},
+    "The App Store couldn't be reached. Check your connection and try again." : {},
+    "The App Store couldn't finish: %@ Try again in a moment." : {},
+    "The App Store gave an unexpected answer. Tap Restore purchases to check the result." : {},
+    "The App Store's receipt couldn't be verified, so nothing was unlocked. Tap Restore purchases, or contact Apple Support if you were charged." : {},
+    "The check didn't start" : {},
+    "The commitment was deleted, but its calendar event wasn't. Remove it in the Calendar app." : {},
+    "The file couldn't be made: %@ Free up some storage and try again." : {},
+    "The file holds every commitment with its original text and notes. Screenshots aren't included." : {},
+    "The Free plan tracks %lld active promises, so this one waits here. Finish one or upgrade to keep it." : {},
+    "The Free plan tracks %lld active promises. Finish one or upgrade to add more." : {},
+    "The Keychain isn't available: %@. Unlock your device and try again." : {},
+    "The message is read on this device." : {},
+    "The name, and the promises, dates, amounts and statuses it covers, go to Seddly's server and Anthropic when you ask for one." : {},
+    "The PDF couldn't be made: %@ Free up some storage and open this again." : {},
+    "The reminder wasn't set: %@ Try again." : {},
+    "The same ledger on all your devices" : {},
+    "The screenshot couldn't be loaded" : {},
+    "The screenshot couldn't be loaded. Check your connection if it is in iCloud, then choose it again." : {},
+    "The screenshot couldn't be loaded. It may have been deleted, or Seddly may have no access to it." : {},
+    "The screenshot itself is never sent." : {},
+    "The service is unavailable" : {},
+    "The smallest amount is larger than the largest." : {},
+    "The text can contain names, phone numbers or anything else that was on the screen." : {},
+    "The text goes to Seddly's server, which Supabase hosts, and from there to Anthropic, whose Claude model reads it." : {},
+    "The workflow wasn't saved: %@ Try again." : {},
+    "There are no screenshots from the last 30 days on this device." : {},
+    "There is no calendar to add events to. Create one in the Calendar app first." : {},
+    "They appear once a commitment has a deadline." : {},
+    "This can't be undone. To keep the record, dismiss it instead." : {},
+    "This commitment has no deadline. Add one first." : {},
+    "This commitment isn't on this device. It may have been deleted, or it was saved on a device that doesn't sync with this one." : {},
+    "This commitment was deleted" : {},
+    "This day has passed, so it will show as overdue." : {},
+    "This deletes everything on this device, your account and all synced data on our servers. It doesn't cancel your subscription; do that in the App Store. It can't be undone." : {},
+    "This deletes everything Seddly saved on this device. It can't be undone." : {},
+    "This is a reminder about something you said you would do:" : {},
+    "This plan isn't available right now. Reopen this screen and try again." : {},
+    "This subscription isn't available in your country or region." : {},
+    "This text couldn't be analysed" : {},
+    "This was only an example. Next, you can choose which screenshots to check and save." : {},
+    "Timeline" : {},
+    "Timeline of commitments from %@" : {},
+    "Times" : {},
+    "Times: %lld" : {},
+    "To" : {},
+    "To %@, %@" : {},
+    "To review" : {},
+    "To: %@" : {},
+    "Token" : {},
+    "Too many requests" : {},
+    "Try %@ free for %@" : {},
+    "Try a sharper screenshot, or add the commitment by hand." : {},
+    "Try again" : {},
+    "Try all again" : {},
+    "Try it on your screenshots" : {},
+    "Turn on reminders" : {},
+    "Uncategorized" : {},
+    "Unclear match" : {},
+    "Under review" : {},
+    "Undo" : {},
+    "Unexpected answer from the service" : {},
+    "Unknown error" : {},
+    "Unlock" : {},
+    "Unlock Seddly to see your commitments." : {},
+    "Unlock your device, make sure it has free storage, and try again." : {},
+    "Up to 30 days, it says, with exceptions for the law and its usage policy. By default it doesn't train on the text." : {},
+    "Up to date" : {},
+    "Update Commitment Deadline" : {},
+    "Update Deadline" : {},
+    "Updating…" : {},
+    "Use a template" : {},
+    "Use on-device detection only" : {},
+    "Version" : {},
+    "Waiting for review in Seddly: %lld. The Free plan tracks %lld active promises. Finish one or upgrade to keep more." : {},
+    "Waiting to upload" : {},
+    "Wake" : {
+      "comment" : "Ends the snooze of a commitment."
+    },
+    "Warranty claim" : {},
+    "Warranty Claim" : {},
+    "What did they promise?" : {},
+    "What it can contain" : {},
+    "What Seddly found" : {},
+    "What Seddly sent from this device" : {},
+    "What was promised?" : {},
+    "What was sent" : {},
+    "What was sent from this device" : {},
+    "Which screenshots should Seddly check for promises?" : {},
+    "Who made the commitment?" : {},
+    "Who made the promise?" : {},
+    "With AI, the name, promises, dates, amounts and statuses go to Seddly's server, hosted by Supabase, and then to Anthropic. Notes and screenshots aren't sent." : {},
+    "with Apple" : {},
+    "With photo access, Seddly can check screenshots you took before. It looks only at the Screenshots album. With Pro, it also checks new ones when you open the app." : {},
+    "With Pro" : {},
+    "With Pro+" : {},
+    "Workflow" : {},
+    "Workflows" : {},
+    "Yearly" : {},
+    "Yearly costs %@ less than twelve months." : {},
+    "You can continue now. Seddly checks the rest while it is open." : {},
+    "You can keep using on-device detection." : {},
+    "You can send the text of a screenshot to Seddly's server, hosted by Supabase, and to Anthropic's Claude AI. You see it first and decide." : {},
+    "You see the text of each screenshot and decide before it is sent." : {},
+    "You're offline" : {},
+    "You're offline. AI and sync continue later." : {},
+    "You're on Seddly %@." : {},
+    "Your %@ subscription ended, so you're now on %@. Everything you saved stays on this device. You can subscribe again in Settings." : {},
+    "Your %@ subscription is active on this device." : {},
+    "Your account and data are deleted. To also remove Seddly from your Apple ID, open Settings, tap your name, then Sign in with Apple." : {},
+    "Your calendar wasn't changed: %@" : {},
+    "Your choice wasn't saved: %@ Try again." : {},
+    "Your data" : {},
+    "Your data couldn't be opened" : {},
+    "Your data has not been deleted. Free up some storage, restart your device and open Seddly again. If this keeps happening, contact support@seddly.com before reinstalling." : {},
+    "Your device couldn't save this" : {},
+    "Your full history" : {},
+    "Your last change wasn't saved: %@ Free up some storage and try again." : {},
+    "Your ledger, with the text of each promise and your notes, is stored on Seddly's server. It is encrypted on the way, but not end-to-end." : {},
+    "Your name" : {},
+    "Your open commitments" : {},
+    "Your plan" : {},
+    "Your purchase needs approval. It unlocks by itself once it's approved." : {},
+    "Your reminder" : {},
+    "Your screenshots" : {},
+    "Your screenshots stay on your device" : {},
+    "your Seddly account" : {},
+    "Your workflows" : {}
+  },
+  "version" : "1.0"
+}

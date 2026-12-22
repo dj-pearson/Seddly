@@ -1,0 +1,63 @@
+---
+/** A text message with the parts Seddly picks out. Marks are optional. */
+const { marked = false } = Astro.props;
+---
+
+<div
+  class="mock message"
+  role="img"
+  aria-label="Illustration of a text message from Maple Court Rentals: I'll have someone out to fix the heating by Friday. We'll knock $75 off next month's rent too."
+>
+  <p class="from">Maple Court Rentals</p>
+  <p class="bubble">
+    {
+      marked ? (
+        <>
+          I’ll have <mark>someone out to fix the heating</mark> <mark>by Friday</mark>. We’ll knock <mark>$75 off</mark>{' '}
+          next month’s rent too.
+        </>
+      ) : (
+        <>I’ll have someone out to fix the heating by Friday. We’ll knock $75 off next month’s rent too.</>
+      )
+    }
+  </p>
+  <p class="time">Tuesday 6:42 PM</p>
+</div>
+
+<style>
+  .message {
+    max-width: 330px;
+    padding: 16px 18px 14px;
+  }
+
+  .from {
+    margin-bottom: 8px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .bubble {
+    padding: 11px 15px;
+    border-radius: 19px 19px 19px 5px;
+    background: var(--sunken);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  .time {
+    margin-top: 7px;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  mark {
+    padding: 1px 0;
+    border-radius: 4px;
+    background: var(--accent-wash);
+    color: var(--accent-text);
+    font-weight: 600;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+</style>

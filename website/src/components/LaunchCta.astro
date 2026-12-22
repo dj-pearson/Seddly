@@ -1,0 +1,29 @@
+---
+import { LAUNCH_MAILTO, RELEASED, STORES } from '../config';
+
+/** Before launch this opens an email draft. Once a listing exists it links to the store. */
+---
+
+<div class="cta">
+  <div class="actions">
+    {STORES.ios && <a class="button" href={STORES.ios}>Get it on the App Store</a>}
+    {STORES.android && <a class="button" href={STORES.android}>Get it on Google Play</a>}
+    {!RELEASED && <a class="button" href={LAUNCH_MAILTO}>Email me at launch</a>}
+    <slot />
+  </div>
+  {
+    !RELEASED && (
+      <p class="small muted">
+        Seddly is in development for iPhone and Android and is not in either store yet. The button opens a draft in
+        your email app.
+      </p>
+    )
+  }
+</div>
+
+<style>
+  .cta > p {
+    margin-top: 14px;
+    max-width: 30rem;
+  }
+</style>

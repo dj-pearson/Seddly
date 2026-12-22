@@ -1,42 +1,53 @@
 import Foundation
 import SwiftData
-import os
 
 enum SharedModelContainer {
-    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pearsonmedia.Seddly", category: "SharedModelContainer")
+    /// One container per process, so that the app and the intents running in
+    /// it see each other's changes at once.
+    static let shared = Result { LaunchArguments.isUITesting ? try inMemory() : try create() }
 
     static func create() throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SeddlySchemaV2.self)
+        let schema = Schema(versionedSchema: SeddlySchemaV1.self)
         let config = ModelConfiguration(
             schema: schema,
             groupContainer: .identifier(AppConstants.appGroupIdentifier)
         )
         do {
-            let container = try ModelContainer(
+            return try ModelContainer(
                 for: schema,
                 migrationPlan: SeddlyMigrationPlan.self,
                 configurations: [config]
             )
-            logger.info("ModelContainer created successfully with migration plan")
-            return container
         } catch {
-            logger.error("Migration failed: \(error.localizedDescription)")
-            throw MigrationError.migrationFailed(underlying: error)
+            AppLogger.general.error("Could not open the store: \(error.localizedDescription, privacy: .public)")
+            throw StoreError.cannotOpen(underlying: error)
         }
     }
 
-    enum MigrationError: LocalizedError {
-        case migrationFailed(underlying: Error)
+    /// In-memory store with the full schema, for previews and tests.
+    static func inMemory() throws -> ModelContainer {
+        let schema = Schema(versionedSchema: SeddlySchemaV1.self)
+        return try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        )
+    }
+
+    enum StoreError: LocalizedError {
+        case cannotOpen(underlying: any Error)
 
         var errorDescription: String? {
             switch self {
-            case .migrationFailed(let underlying):
-                "Data migration failed: \(underlying.localizedDescription)"
+            case .cannotOpen(let underlying):
+                String(localized: "Seddly couldn't open its data: \(underlying.localizedDescription)")
             }
         }
 
+        // Reinstalling would delete the ledger, so it is never the advice.
         var recoverySuggestion: String? {
-            "Try reinstalling the app. If the problem persists, contact support."
+            String(
+                localized: "Your data has not been deleted. Free up some storage, restart your device and open Seddly again. If this keeps happening, contact support@seddly.com before reinstalling."
+            )
         }
     }
 }

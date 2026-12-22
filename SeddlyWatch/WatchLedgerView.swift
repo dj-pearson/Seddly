@@ -1,191 +1,167 @@
 import SwiftUI
-import SwiftData
-import WidgetKit
-import os
-
-enum WatchLedgerFilter: String {
-    case all
-    case overdue
-    case pending
-}
 
 struct WatchLedgerView: View {
-    @Query(
-        filter: #Predicate<LocalCommitment> { $0.statusRaw == "pending" },
-        sort: \LocalCommitment.createdAt,
-        order: .reverse
-    )
-    private var pendingCommitments: [LocalCommitment]
-
-    @Environment(\.modelContext) private var modelContext
-    @State private var activeFilter: WatchLedgerFilter = .all
-
-    private var overdueCommitments: [LocalCommitment] {
-        pendingCommitments.filter { $0.isOverdue }
+    private enum Filter: String {
+        case all, overdue, pending
     }
 
-    private var upcomingCommitments: [LocalCommitment] {
-        pendingCommitments
-            .filter { !$0.isOverdue }
-            .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
+    @Environment(WatchLedger.self) private var ledger
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var filter = Filter.all
+
+    private var items: [WatchSnapshot.Item] { ledger.snapshot?.items ?? [] }
+
+    private func overdue(at date: Date) -> [WatchSnapshot.Item] {
+        filter == .pending ? [] : items.filter { Self.isOverdue($0, at: date) }
     }
 
-    private var filteredOverdue: [LocalCommitment] {
-        activeFilter == .pending ? [] : overdueCommitments
+    private func upcoming(at date: Date) -> [WatchSnapshot.Item] {
+        filter == .overdue ? [] : items.filter { !Self.isOverdue($0, at: date) }
     }
 
-    private var filteredUpcoming: [LocalCommitment] {
-        activeFilter == .overdue ? [] : upcomingCommitments
+    static func isOverdue(_ item: WatchSnapshot.Item, at date: Date) -> Bool {
+        DeadlineRules.isOverdue(status: item.status, deadline: item.deadline, now: date)
     }
 
     var body: some View {
         NavigationStack {
-            if pendingCommitments.isEmpty {
-                ContentUnavailableView(
-                    "No Commitments",
-                    systemImage: "checkmark.circle",
-                    description: Text("All clear! Open Seddly on your iPhone to add commitments.")
-                )
-            } else {
-                List {
-                    syncStatusSection
-
-                    if !filteredOverdue.isEmpty {
-                        Section {
-                            ForEach(filteredOverdue) { commitment in
-                                WatchCommitmentRow(commitment: commitment)
-                                    .swipeActions(edge: .trailing) {
-                                        Button {
-                                            fulfillCommitment(commitment)
-                                        } label: {
-                                            Label("Fulfill", systemImage: "checkmark.circle.fill")
-                                        }
-                                        .tint(.green)
-                                    }
-                            }
-                        } header: {
-                            Label("Overdue", systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.red)
-                        }
-                    }
-
-                    if !filteredUpcoming.isEmpty {
-                        Section("Upcoming") {
-                            ForEach(filteredUpcoming.prefix(5)) { commitment in
-                                WatchCommitmentRow(commitment: commitment)
-                                    .swipeActions(edge: .trailing) {
-                                        Button {
-                                            fulfillCommitment(commitment)
-                                        } label: {
-                                            Label("Fulfill", systemImage: "checkmark.circle.fill")
-                                        }
-                                        .tint(.green)
-                                    }
-                            }
-                        }
+            Group {
+                if ledger.snapshot == nil {
+                    ContentUnavailableView(
+                        "Not connected yet",
+                        systemImage: "iphone.slash",
+                        description: Text("Open Seddly on your iPhone once to load your commitments.")
+                    )
+                } else if items.isEmpty {
+                    ContentUnavailableView(
+                        "Nothing open",
+                        systemImage: "checkmark.circle",
+                        description: Text("Add commitments in Seddly on your iPhone.")
+                    )
+                } else {
+                    list
+                }
+            }
+            .navigationTitle("Seddly")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        ledger.requestSnapshot()
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
                     }
                 }
-                .navigationTitle("Seddly")
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    refreshData()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-            }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { ledger.requestSnapshot() }
         }
         .onOpenURL { url in
-            handleDeepLink(url)
+            // The complication links here with seddly-watch://ledger?filter=…
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            guard url.host == "ledger", let value = query?.first(where: { $0.name == "filter" })?.value else { return }
+            filter = Filter(rawValue: value) ?? .all
         }
     }
 
-    @ViewBuilder
-    private var syncStatusSection: some View {
-        let syncService = WatchSyncService.shared
-        Section {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(syncStatusColor(syncService.syncStatus))
-                    .frame(width: 8, height: 8)
-                Text(syncStatusText(syncService.syncStatus))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if let lastSync = syncService.lastSyncDate {
-                    Text(lastSync, style: .relative)
+    private var list: some View {
+        TimelineView(.everyMinute) { timeline in
+            let overdue = overdue(at: timeline.date)
+            let upcoming = upcoming(at: timeline.date)
+            List {
+                status
+                if filter != .all {
+                    Button("Show all") { filter = .all }
+                }
+                if !overdue.isEmpty {
+                    Section("Overdue") {
+                        ForEach(overdue) { row($0, isOverdue: true) }
+                    }
+                }
+                if !upcoming.isEmpty {
+                    Section("Open") {
+                        ForEach(upcoming) { row($0, isOverdue: false) }
+                    }
+                }
+                if let snapshot = ledger.snapshot, snapshot.openCount > snapshot.items.count {
+                    Text("\(snapshot.openCount - snapshot.items.count) more on your iPhone")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(SeddlyColors.muted)
                 }
             }
         }
     }
 
-    private func syncStatusColor(_ status: WatchSyncService.WatchSyncStatus) -> Color {
-        switch status {
-        case .synced: .green
-        case .syncing: .orange
-        case .unreachable: .red
-        case .idle: .gray
+    private func row(_ item: WatchSnapshot.Item, isOverdue: Bool) -> some View {
+        WatchCommitmentRow(item: item, isOverdue: isOverdue) { ledger.fulfill(item) }
+            .swipeActions(edge: .trailing) {
+                Button {
+                    ledger.fulfill(item)
+                } label: {
+                    Label("Fulfilled", systemImage: "checkmark.circle.fill")
+                }
+                .tint(Color.accentColor)
+            }
+    }
+
+    private var status: some View {
+        HStack(spacing: 6) {
+            Image(systemName: statusIcon)
+            Text(statusText)
+            Spacer()
+            if let date = ledger.snapshot?.generatedAt {
+                Text(date, style: .relative)
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(SeddlyColors.muted)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var statusIcon: String {
+        switch ledger.connection {
+        case .upToDate: "checkmark.circle"
+        case .requesting: "arrow.triangle.2.circlepath"
+        case .waiting: "clock"
+        case .unreachable: "iphone.slash"
         }
     }
 
-    private func syncStatusText(_ status: WatchSyncService.WatchSyncStatus) -> String {
-        switch status {
-        case .synced: "Synced with iPhone"
-        case .syncing: "Syncing..."
-        case .unreachable: "iPhone unreachable"
-        case .idle: "Waiting to connect"
+    private var statusText: LocalizedStringKey {
+        switch ledger.connection {
+        case .upToDate: "Up to date"
+        case .requesting: "Updating…"
+        case .waiting: "Last update"
+        case .unreachable: "iPhone not in reach"
         }
-    }
-
-    private func fulfillCommitment(_ commitment: LocalCommitment) {
-        commitment.statusRaw = "completed"
-        commitment.updatedAt = Date()
-        do {
-            try modelContext.save()
-        } catch {
-            Logger(subsystem: "com.pearsonmedia.Seddly", category: "watch").error("Failed to save fulfillment for \(commitment.id): \(error.localizedDescription)")
-        }
-
-        WatchSyncService.shared.sendFulfillment(commitmentID: commitment.id)
-    }
-
-    private func refreshData() {
-        WatchSyncService.shared.requestSync()
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    private func handleDeepLink(_ url: URL) {
-        guard url.scheme == "seddly-watch",
-              url.host == "ledger",
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let filterParam = components.queryItems?.first(where: { $0.name == "filter" })?.value,
-              let filter = WatchLedgerFilter(rawValue: filterParam) else {
-            return
-        }
-        activeFilter = filter
     }
 }
 
 struct WatchCommitmentRow: View {
-    let commitment: LocalCommitment
+    let item: WatchSnapshot.Item
+    let isOverdue: Bool
+    let onFulfill: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(commitment.entityName)
+            Text(item.entityName)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(commitment.summary)
+                .foregroundStyle(SeddlyColors.muted)
+            Text(item.summary)
                 .font(.caption)
-                .lineLimit(2)
-            if let deadline = commitment.deadline {
-                Text(deadline, style: .relative)
-                    .font(.caption2)
-                    .foregroundStyle(commitment.isOverdue ? .red : .orange)
+                .lineLimit(3)
+            if let deadline = item.deadline {
+                Label {
+                    Text(deadline, format: .dateTime.weekday().day().month())
+                } icon: {
+                    Image(systemName: isOverdue ? "exclamationmark.triangle.fill" : "calendar")
+                }
+                .font(.caption2)
+                .foregroundStyle(isOverdue ? SeddlyColors.overdue : SeddlyColors.muted)
             }
         }
+        .accessibilityElement(children: .combine)
+        // Swiping is hard to discover, and hard for some people to do.
+        .accessibilityAction(named: "Mark as fulfilled", onFulfill)
     }
 }

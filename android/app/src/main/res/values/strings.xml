@@ -1,27 +1,559 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Seddly</string>
-    <string name="tab_ledger">Ledger</string>
-    <string name="tab_settings">Settings</string>
-    <string name="empty_ledger_title">No Commitments Yet</string>
-    <string name="empty_ledger_subtitle">Take a screenshot of a promise, commitment, or agreement and Seddly will track it for you.</string>
-    <string name="add_manual">Add Manually</string>
-    <string name="filter">Filter</string>
-    <string name="search">Search</string>
-    <string name="fulfill">Fulfill</string>
-    <string name="dismiss">Dismiss</string>
-    <string name="delete">Delete</string>
+
+    <!-- Common -->
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
-    <string name="confirm">Confirm</string>
-    <string name="deadline">Deadline</string>
-    <string name="entity">Entity</string>
+    <string name="ok">OK</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="retry">Try again</string>
+    <string name="clear">Clear</string>
+    <string name="loading">Loading…</string>
+    <string name="not_now">Not now</string>
+    <string name="see_plans">See plans</string>
+    <string name="unknown_sender">Unknown sender</string>
+
+    <!-- Dates -->
+    <string name="due_today">Due today</string>
+    <string name="due_tomorrow">Due tomorrow</string>
+    <string name="due_on">Due %1$s</string>
+    <plurals name="due_in_days">
+        <item quantity="one">Due in %1$d day</item>
+        <item quantity="other">Due in %1$d days</item>
+    </plurals>
+    <plurals name="days_overdue">
+        <item quantity="one">%1$d day overdue</item>
+        <item quantity="other">%1$d days overdue</item>
+    </plurals>
+
+    <!-- Failures: what happened, then what to do -->
+    <string name="failure_offline">You are offline. Check your connection and try again.</string>
+    <string name="failure_signed_out">Your session ended. Try again, or sign in again in Settings.</string>
+    <string name="failure_subscription_required">This needs a paid plan. If you have one, restore your purchase in Settings.</string>
+    <string name="failure_rate_limited">Too many requests right now. Wait a few minutes, then try again.</string>
+    <string name="failure_service_unavailable">The service is not responding. Try again in a few minutes.</string>
+    <string name="failure_invalid_request">This text could not be processed. Shorten it or enter the details yourself.</string>
+    <string name="failure_bad_response">The answer could not be read. Try again, or enter the details yourself.</string>
+    <string name="failure_not_configured">Cloud features are not available in this version of Seddly.</string>
+    <string name="failure_unreadable_image">This image could not be read. Try another screenshot or enter the details yourself.</string>
+    <string name="failure_photo_unavailable">This image is no longer available. Pick it again or enter the details yourself.</string>
+
+    <!-- Notifications -->
+    <string name="channel_deadlines">Deadline reminders</string>
+    <string name="channel_deadlines_description">The day before a deadline, and when one is missed</string>
+    <string name="channel_processing">Screenshots to review</string>
+    <string name="channel_processing_description">When automatic scanning finds a possible commitment</string>
+    <string name="notification_due_today">Due today</string>
+    <string name="notification_due_tomorrow">Due tomorrow</string>
+    <string name="notification_due_soon">Deadline coming up</string>
+    <string name="notification_overdue">Deadline missed</string>
+    <string name="notification_commitment_text">%1$s: %2$s</string>
+    <!-- Replaces the name and the promise while the app lock is on -->
+    <string name="notification_locked_text">Open Seddly to see the commitment.</string>
+    <plurals name="notification_review_title">
+        <item quantity="one">%1$d possible commitment to review</item>
+        <item quantity="other">%1$d possible commitments to review</item>
+    </plurals>
+    <string name="notification_review_text">Check the details before they join your ledger.</string>
+    <string name="reminder_prompt_title">Get a reminder before the deadline?</string>
+    <string name="reminder_prompt_text">Seddly can notify you the day before a deadline and when one is missed. Reminders are created on this phone.</string>
+    <string name="reminder_prompt_confirm">Turn on reminders</string>
+
+    <!-- Widget -->
+    <string name="widget_description">Overdue and upcoming commitments</string>
+    <string name="widget_none">Nothing due</string>
+    <string name="widget_empty">No open commitments</string>
+
+    <!-- Commitment form -->
+    <string name="form_entity">Who made the promise</string>
+    <string name="form_entity_hint">Person or company</string>
+    <string name="form_summary">What was promised</string>
+    <string name="form_category">Category</string>
+    <string name="form_deadline">Deadline</string>
+    <string name="form_deadline_hint">Optional</string>
+    <string name="form_pick_date">Choose date</string>
+    <string name="form_deadline_past">This date has passed, so it will be saved as overdue.</string>
+    <string name="form_amount">Amount (USD)</string>
+    <string name="form_notes">Notes</string>
+    <string name="form_required">Required</string>
+    <string name="form_amount_invalid">Enter an amount such as 1,250.00</string>
+    <string name="manual_title">Add commitment</string>
+    <string name="limit_title">You have reached the free limit</string>
+    <plurals name="limit_text">
+        <item quantity="one">The free plan tracks %1$d active commitment. Mark one as fulfilled or dismiss it, or upgrade for unlimited commitments.</item>
+        <item quantity="other">The free plan tracks %1$d active commitments. Mark one as fulfilled or dismiss it, or upgrade for unlimited commitments.</item>
+    </plurals>
+
+    <!-- Capture -->
+    <string name="capture_title">Review screenshot</string>
+    <string name="capture_reading">Reading the text on this phone…</string>
+    <string name="capture_image">The screenshot being reviewed</string>
+    <string name="capture_no_text">No text was found in this image. You can enter the details yourself.</string>
+    <string name="capture_check">Check the details against the screenshot, then save.</string>
+    <string name="capture_no_name">No name was found. Add who made the promise.</string>
+    <string name="capture_text">Text found</string>
+    <string name="capture_item">Commitment %1$d of %2$d</string>
+    <string name="capture_remove_item">Leave this one out</string>
+    <string name="capture_ai">Analyze with AI</string>
+    <string name="capture_ai_running">Analyzing…</string>
+    <string name="capture_ai_nothing">The AI found no commitment in this text. You can still save the details below.</string>
+    <string name="capture_ai_consent_title">Send this text to the AI?</string>
+    <string name="capture_ai_consent_text">Only the text below is sent, never the image. It goes to Seddly\'s server and to Anthropic\'s Claude. Remove anything you do not want to send.</string>
+    <string name="capture_ai_send">Send text</string>
+    <string name="capture_ai_upsell">Pro can find several commitments in one screenshot with AI.</string>
+    <plurals name="capture_save">
+        <item quantity="one">Save commitment</item>
+        <item quantity="other">Save %1$d commitments</item>
+    </plurals>
+    <string name="import_screenshot">Import screenshot</string>
+    <string name="add_manually">Add manually</string>
+
+    <!-- Review queue -->
+    <string name="review_title">To review</string>
+    <plurals name="review_banner">
+        <item quantity="one">%1$d item to review</item>
+        <item quantity="other">%1$d items to review</item>
+    </plurals>
+    <string name="review_empty_title">Nothing to review</string>
+    <string name="review_empty_text">Possible commitments from your screenshots appear here before they join your ledger.</string>
+    <string name="review_open">Review</string>
+    <string name="review_keep">Keep</string>
+    <string name="review_discard">Discard</string>
+    <string name="review_captured">Screenshot from %1$s</string>
+
+    <!-- Ledger -->
+    <string name="empty_ledger_title">No commitments yet</string>
+    <!-- Tablets: fills the space beside the list until a commitment is chosen -->
+    <string name="ledger_choose">Choose a commitment to see it here</string>
+    <string name="ledger_no_matches">No commitments match your search or filter.</string>
+    <string name="selection_close">Cancel selection</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="link_not_found">This commitment is not on this phone.</string>
+
+    <!-- Paywall -->
+    <string name="paywall_title">Seddly plans</string>
+    <string name="paywall_headline">Keep every promise on record</string>
+    <string name="paywall_monthly">Monthly</string>
+    <string name="paywall_yearly">Yearly</string>
+    <string name="paywall_save">Save %1$d%%</string>
+    <string name="paywall_per_month">per month</string>
+    <string name="paywall_per_year">per year</string>
+    <string name="paywall_current">Current plan</string>
+    <string name="paywall_free">Free</string>
+    <string name="paywall_pro">Pro</string>
+    <string name="paywall_pro_plus">Pro+</string>
+    <string name="paywall_subscribe">Subscribe to %1$s</string>
+    <string name="paywall_switch">Switch to %1$s</string>
+    <string name="paywall_terms_monthly">%1$s is charged to your Google Play account every month until you cancel. Cancel any time in Google Play; access lasts until the end of the paid month.</string>
+    <string name="paywall_terms_yearly">%1$s is charged to your Google Play account every year until you cancel. Cancel any time in Google Play; access lasts until the end of the paid year.</string>
+    <string name="paywall_restore">Restore purchases</string>
+    <string name="paywall_manage">Manage in Google Play</string>
+    <string name="paywall_terms">Terms</string>
+    <string name="paywall_privacy">Privacy</string>
+    <string name="paywall_unavailable">Plans could not be loaded from Google Play. Check that you are online and signed in to Google Play, then try again.</string>
+    <string name="paywall_pending">Your payment is pending. Google Play will finish it, and your plan starts then.</string>
+    <string name="paywall_completed">You are on %1$s. Thank you.</string>
+    <!-- %1$s is the plan name, such as Pro -->
+    <string name="paywall_scheduled">You will switch to %1$s at your next renewal. Your current plan stays until then.</string>
+    <string name="paywall_failed">The purchase did not go through and you were not charged. Try again.</string>
+    <string name="paywall_store_unavailable">Google Play is not available right now. Try again in a few minutes.</string>
+    <string name="paywall_server_unavailable">Our server could not be reached, so no purchase was started. Check your connection and try again.</string>
+    <string name="paywall_already_owned">You already own this plan. Use Restore purchases.</string>
+    <string name="paywall_restored">Your purchase was restored.</string>
+    <string name="paywall_nothing_to_restore">No active subscription was found for this Google Play account.</string>
+    <string name="paywall_unverified">Your subscription is active, but it could not be confirmed with our server, so AI and sync may not work yet.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_plan">Plan</string>
+    <string name="settings_current_plan">Current plan</string>
+    <string name="settings_scanning">Screenshots</string>
+    <string name="settings_auto_scan">Scan new screenshots</string>
+    <string name="settings_auto_scan_text">Text is read on this phone. You review what is found.</string>
+    <string name="settings_auto_scan_partial">Seddly can only see the photos you selected. Allow all photos to scan new screenshots.</string>
+    <string name="settings_auto_scan_locked">Included in Pro</string>
+    <string name="settings_auto_scan_denied">Seddly needs access to your photos. Allow it in the app\'s system settings.</string>
+    <string name="settings_auto_analyze">Analyze automatically with AI</string>
+    <string name="settings_auto_analyze_text">Sends the text of likely commitments to our AI provider without asking each time. Screenshots stay on this phone.</string>
+    <string name="settings_scan_now">Scan now</string>
+    <string name="settings_photo_access">Change photo access</string>
+    <string name="settings_reminders_section">Reminders</string>
+    <string name="settings_reminders">Deadline reminders</string>
+    <string name="settings_reminders_text">The day before a deadline, and when one is missed</string>
+    <string name="settings_reminders_blocked">Notifications are off for Seddly. Turn them on in system settings.</string>
+    <string name="settings_open_system">Open system settings</string>
+    <string name="settings_sync">Sync</string>
+    <string name="settings_sync_locked">Sync between your devices is included in Pro+</string>
+    <string name="settings_sync_sign_in">Sign in with Google</string>
+    <string name="settings_sync_sign_in_text">Sync needs an account so your other devices can find your commitments. Sent: names, summaries, original text, dates, amounts and notes. Not sent: images.</string>
+    <string name="settings_sync_unavailable">Sign-in is not available in this version of Seddly.</string>
+    <string name="settings_sync_account">Signed in as %1$s</string>
+    <string name="settings_sync_account_unnamed">Signed in with Google</string>
+    <string name="settings_sync_never">Not synced yet</string>
+    <string name="settings_sync_last">Last synced %1$s</string>
+    <string name="settings_sync_running">Syncing…</string>
+    <string name="settings_sync_now">Sync now</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_sign_in_failed">Google sign-in did not finish. Try again.</string>
+    <string name="settings_sign_in_no_account">No Google account is available on this phone. Add one in system settings, then try again.</string>
+    <string name="settings_data">Data</string>
+    <string name="settings_delete">Delete all data</string>
+    <string name="settings_delete_title">Delete all data on this phone?</string>
+    <string name="settings_delete_confirm">Delete everything</string>
+    <string name="settings_delete_failed">Some data could not be deleted. Try again, or clear Seddly\'s storage in system settings.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version</string>
+
+    <!-- Common actions -->
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="share">Share</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="undo">Undo</string>
+    <string name="undo_too_late">This was already sent to your account and cannot be undone.</string>
+    <string name="more">More options</string>
+    <string name="open">Open</string>
+    <string name="select">Select</string>
+    <string name="expanded">Expanded</string>
+    <string name="collapsed">Collapsed</string>
+    <string name="preview">Preview</string>
+    <string name="percent">%1$d%%</string>
+    <string name="page_of">Page %1$d of %2$d</string>
+    <plurals name="days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="tab_ledger">Ledger</string>
+    <string name="tab_people">People</string>
+    <string name="pro_plus_required">This is part of Pro+.</string>
+
+    <!-- Status, category and source -->
+    <string name="status_pending">Pending</string>
+    <string name="status_open">Open</string>
+    <string name="status_fulfilled">Fulfilled</string>
+    <string name="status_overdue">Overdue</string>
+    <string name="status_disputed">Disputed</string>
+    <string name="status_dismissed">Dismissed</string>
+    <string name="category_housing">Housing</string>
+    <string name="category_freelance">Freelance</string>
+    <string name="category_purchases">Purchases</string>
+    <string name="category_personal">Personal</string>
+    <string name="category_medical">Medical</string>
+    <string name="category_insurance">Insurance</string>
+    <string name="category_uncategorized">Uncategorized</string>
+    <string name="source_auto">Found by automatic scanning</string>
+    <string name="source_manual">Added by hand</string>
+    <string name="source_share">Screenshot you added</string>
+
+    <!-- When -->
+    <string name="no_deadline">No deadline</string>
+    <string name="snoozed_until">Snoozed until %1$s</string>
+    <string name="fulfilled_on">Fulfilled %1$s</string>
+    <plurals name="due_days_late">
+        <item quantity="one">Due %1$s, %2$d day late</item>
+        <item quantity="other">Due %1$s, %2$d days late</item>
+    </plurals>
+
+    <!-- Changing commitments -->
+    <string name="mark_fulfilled">Mark fulfilled</string>
+    <string name="snooze">Snooze</string>
+    <string name="snooze_three_days">Snooze for 3 days</string>
+    <plurals name="snooze_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="marked_fulfilled">
+        <item quantity="one">%1$d marked as fulfilled</item>
+        <item quantity="other">%1$d marked as fulfilled</item>
+    </plurals>
+    <plurals name="marked_dismissed">
+        <item quantity="one">%1$d dismissed</item>
+        <item quantity="other">%1$d dismissed</item>
+    </plurals>
+    <string name="commitment_deleted">Commitment deleted</string>
+    <string name="review_discarded">Screenshot discarded</string>
+    <string name="edit_title">Edit commitment</string>
+    <string name="discard_title">Discard your changes?</string>
+    <string name="discard">Discard</string>
+    <string name="keep_editing">Keep editing</string>
+
+    <!-- Finding commitments -->
+    <string name="filter_all">All</string>
+    <string name="filter_snoozed">Snoozed</string>
+    <string name="sort">Sort</string>
+    <string name="sort_status">Needs attention</string>
+    <string name="sort_deadline">Deadline</string>
+    <string name="sort_entity">Name</string>
+    <string name="sort_added">Newest first</string>
+    <string name="sort_amount">Highest amount</string>
+    <plurals name="count_overdue">
+        <item quantity="one">%1$d overdue</item>
+        <item quantity="other">%1$d overdue</item>
+    </plurals>
+    <plurals name="count_pending">
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
+    </plurals>
+    <plurals name="count_open">
+        <item quantity="one">%1$d open</item>
+        <item quantity="other">%1$d open</item>
+    </plurals>
+    <string name="search">Search</string>
+    <string name="search_hint">Search names, promises and notes</string>
+    <string name="search_close">Close search</string>
+    <plurals name="selection_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="history_hidden">
+        <item quantity="one">%1$d older finished commitment is hidden on your plan. It is still on this phone and in your exports.</item>
+        <item quantity="other">%1$d older finished commitments are hidden on your plan. They are still on this phone and in your exports.</item>
+    </plurals>
+    <string name="ledger_no_matches_text">Try another word or filter.</string>
+    <string name="ledger_all_snoozed">Everything is snoozed. Choose Snoozed to see it.</string>
+    <string name="ledger_show_all">Show all</string>
+    <string name="empty_ledger_text">Import a screenshot of a promise, share one to Seddly from another app, or add it yourself. Seddly keeps track of the date.</string>
+
+    <!-- Commitment detail -->
+    <string name="detail_title">Commitment</string>
+    <string name="detail_gone">This commitment is no longer on this phone.</string>
+    <string name="detail_added">Added</string>
+    <string name="detail_source">Source</string>
+    <string name="detail_screenshot_date">Screenshot taken</string>
+    <string name="detail_screenshot">The original screenshot</string>
+    <string name="detail_confidence">Confidence</string>
+    <string name="confidence_format" tools:ignore="PluralsCandidate">%1$d out of 10</string>
+    <string name="confidence_description" tools:ignore="PluralsCandidate">Confidence %1$d out of 10</string>
+    <string name="detail_original">Original text</string>
+    <string name="detail_reasoning">Why the AI picked this</string>
     <string name="amount">Amount</string>
-    <string name="status">Status</string>
-    <string name="confidence">Confidence</string>
-    <string name="notes">Notes</string>
-    <string name="summary">Summary</string>
-    <string name="processing">Processing…</string>
-    <string name="scan_screenshots">Scan Screenshots</string>
-    <string name="no_permissions">Permission required to access screenshots</string>
+    <string name="open_profile">Open profile</string>
+    <string name="change_status">Change status</string>
+    <string name="snoozed_note">Snoozed until %1$s. Reminders still arrive.</string>
+    <string name="end_snooze">Show it again now</string>
+    <string name="add_to_calendar">Add to calendar</string>
+    <string name="no_calendar_app">No calendar app was found on this phone.</string>
+    <string name="delete_title">Delete this commitment?</string>
+    <string name="delete_text">You can undo this for a few seconds.</string>
+
+    <!-- Sharing a commitment -->
+    <string name="share_details">Share details</string>
+    <string name="share_reminder">Send a reminder message</string>
+    <string name="share_who">From: %1$s</string>
+    <string name="share_what">Promise: %1$s</string>
+    <string name="share_deadline">Deadline: %1$s</string>
+    <string name="share_amount">Amount: %1$s</string>
+    <string name="share_status">Status: %1$s</string>
+    <string name="share_recorded">Recorded: %1$s</string>
+    <string name="share_original">Original text:\n%1$s</string>
+    <string name="reminder_message_opening">Hi %1$s, I am following up on this: %2$s</string>
+    <string name="reminder_message_due">It is due %1$s.</string>
+    <string name="reminder_message_was_due">It was due %1$s.</string>
+    <string name="reminder_message_closing">Could you let me know where things stand? Thank you.</string>
+
+    <!-- People -->
+    <plurals name="people_count">
+        <item quantity="one">%1$d person or company</item>
+        <item quantity="other">%1$d people and companies</item>
+    </plurals>
+    <plurals name="person_commitments">
+        <item quantity="one">%1$d commitment</item>
+        <item quantity="other">%1$d commitments</item>
+    </plurals>
+    <string name="person_fulfilled">fulfilled</string>
+    <string name="people_empty_title">No one here yet</string>
+    <string name="people_empty_text">Everyone who makes you a promise gets a profile here, with what they said and how it turned out.</string>
+    <string name="not_enough_data">Not enough data</string>
+    <string name="not_enough_data_text">A score appears once a commitment has been fulfilled or missed.</string>
+    <string name="person_title">Profile</string>
+    <string name="person_gone">There are no commitments under this name any more.</string>
+    <plurals name="person_rate">
+        <item quantity="one">%1$d of %2$d finished or missed commitment was fulfilled</item>
+        <item quantity="other">%1$d of %2$d finished or missed commitments were fulfilled</item>
+    </plurals>
+    <string name="person_total">Commitments</string>
+    <string name="person_average">Average time to fulfill</string>
+    <string name="person_timeline">Timeline</string>
+    <string name="duplicate_question">Are %1$s and %2$s the same?</string>
+    <string name="merge">Merge</string>
+    <string name="keep_separate">Keep separate</string>
+    <string name="merge_title">Which name should stay?</string>
+    <string name="merge_text">All commitments move to the name you choose. The other profile is removed. This cannot be undone.</string>
+    <string name="dispute_tools_locked">Pro+ can turn this history into a dated dispute summary or a letter.</string>
+
+    <!-- Dispute summary -->
+    <string name="dispute_title">Dispute summary</string>
+    <string name="dispute_intro">Choose what goes into the summary.</string>
+    <string name="dispute_consent">To write the summary, the name and the ticked commitments (what was promised, dates, amounts, status and source) are sent to Seddly\'s server and to Anthropic\'s Claude. Screenshots and notes are not sent.</string>
+    <plurals name="dispute_write">
+        <item quantity="one">Send %1$d commitment and write summary</item>
+        <item quantity="other">Send %1$d commitments and write summary</item>
+    </plurals>
+    <string name="dispute_timeline">Make a timeline without AI</string>
+    <plurals name="dispute_too_many">
+        <item quantity="one">A summary can cover %1$d commitment. Untick the rest.</item>
+        <item quantity="other">A summary can cover %1$d commitments. Untick the rest.</item>
+    </plurals>
+    <string name="dispute_writing">Writing the summary. This can take up to two minutes.</string>
+    <string name="dispute_failed">The AI summary could not be written. %1$s Below is a timeline made on this phone.</string>
+    <string name="dispute_check">AI makes mistakes. Check every date and amount before you use this.</string>
+    <string name="dispute_by_ai">Written by AI</string>
+    <string name="dispute_on_device">Made on this phone</string>
+    <string name="dispute_file_name">Seddly dispute summary.pdf</string>
+    <string name="dispute_document_title">Dispute summary: %1$s</string>
+    <string name="dispute_document_made">Created %1$s from commitments recorded in Seddly</string>
+    <string name="dispute_document_made_ai">Written with AI on %1$s from commitments recorded in Seddly</string>
+    <string name="dispute_document_footer">This document was generated by Seddly (seddly.com). It is a factual timeline of recorded commitments and does not constitute legal advice.</string>
+    <string name="timeline_heading">Timeline of commitments from %1$s</string>
+    <plurals name="timeline_totals">
+        <item quantity="one">%1$d commitment: %2$d fulfilled, %3$d overdue, %4$d disputed.</item>
+        <item quantity="other">%1$d commitments: %2$d fulfilled, %3$d overdue, %4$d disputed.</item>
+    </plurals>
+
+    <!-- Escalation letter -->
+    <string name="letter_title">Escalation letter</string>
+    <string name="letter_intro">A draft made on this phone from everything still open. Read it and change what does not fit before you send it. It is not legal advice.</string>
+    <string name="letter_kind">About</string>
+    <string name="letter_kind_general">General</string>
+    <string name="letter_sender">Your name</string>
+    <string name="letter_sender_missing">Add your name to share or copy the letter.</string>
+    <string name="letter_name_missing">[Your name]</string>
+    <string name="letter_nothing_open">Nothing is open</string>
+    <string name="letter_nothing_open_text">A letter lists open and disputed commitments. This profile has none.</string>
+    <string name="letter_header">To: %1$s\nFrom: %2$s\nRe: %3$s</string>
+    <string name="letter_subject_general">Commitments that remain open</string>
+    <string name="letter_subject_housing">Open repair and maintenance commitments</string>
+    <string name="letter_subject_freelance">Open payment and delivery commitments</string>
+    <string name="letter_subject_purchases">Open purchase and warranty commitments</string>
+    <string name="letter_subject_medical">Open care, billing and scheduling commitments</string>
+    <string name="letter_subject_insurance">Open commitments about my claim</string>
+    <string name="letter_opening_general">I am writing about commitments that were made to me and are still open. I kept a record of each one.</string>
+    <string name="letter_opening_housing">I am writing about commitments made to me regarding my home that are still open. I kept a record of each one.</string>
+    <string name="letter_opening_freelance">I am writing about commitments made during our work together that are still open. I kept a record of each one.</string>
+    <string name="letter_opening_purchases">I am writing about commitments made to me about a purchase that are still open. I kept a record of each one.</string>
+    <string name="letter_opening_medical">I am writing about commitments your office made regarding my care, billing or scheduling that are still open. I kept a record of each one.</string>
+    <string name="letter_opening_insurance">I am writing about commitments your company made regarding my claim that are still open. I kept a record of each one.</string>
+    <string name="letter_list">The following remain open:</string>
+    <string name="letter_item">%1$d. %2$s</string>
+    <string name="letter_item_recorded">Recorded: %1$s</string>
+    <string name="letter_item_deadline">Deadline: %1$s</string>
+    <plurals name="letter_item_late">
+        <item quantity="one">%1$d day overdue</item>
+        <item quantity="other">%1$d days overdue</item>
+    </plurals>
+    <string name="letter_item_amount">Amount: %1$s</string>
+    <string name="letter_closing">Please confirm in writing within 10 business days when and how each of these will be resolved. If something here is not correct, let me know.</string>
+    <string name="letter_signature">Sincerely,\n%1$s</string>
+
+    <!-- Export -->
+    <string name="export_title">Export</string>
+    <plurals name="export_text">
+        <item quantity="one">%1$d commitment, including one your plan hides</item>
+        <item quantity="other">%1$d commitments, including those your plan hides</item>
+    </plurals>
+    <string name="export_csv">CSV</string>
+    <string name="export_csv_text">For spreadsheets such as Google Sheets or Excel</string>
+    <string name="export_json">JSON</string>
+    <string name="export_json_text">Everything, including the original text, for other software</string>
+    <string name="export_warning">The file is not encrypted. Anyone who can open it can read your commitments. Screenshots are not included.</string>
+    <string name="export_empty">Nothing to export</string>
+    <string name="export_empty_text">Your commitments can be exported here once you have added some.</string>
+    <string name="save_to_phone">Save</string>
+    <string name="export_saved">Saved.</string>
+    <string name="export_failed">The file could not be created. Check that there is free space, then try again or choose another place.</string>
+
+    <!-- Activity log -->
+    <string name="audit_title">What was sent</string>
+    <string name="audit_text">Every time Seddly sent your commitments or screenshot text from this phone.</string>
+    <string name="audit_empty">Seddly has not sent any commitments or screenshot text from this phone.</string>
+    <string name="audit_limits">Not listed: diagnostics and an installation ID that Google\'s text recognition sends to Google, sign-in, subscription checks with Google Play and our server, and anything you share or export yourself.</string>
+    <string name="audit_extraction">Screenshot text sent to the AI</string>
+    <plurals name="audit_dispute">
+        <item quantity="one">%1$d commitment sent for a dispute summary</item>
+        <item quantity="other">%1$d commitments sent for a dispute summary</item>
+    </plurals>
+    <plurals name="audit_sync">
+        <item quantity="one">%1$d item synced to your account</item>
+        <item quantity="other">%1$d items synced to your account</item>
+    </plurals>
+    <string name="audit_other">Data sent</string>
+    <string name="audit_details">%1$s · %2$s</string>
+    <plurals name="audit_length">
+        <item quantity="one">%1$d character</item>
+        <item quantity="other">%1$,d characters</item>
+    </plurals>
+
+    <!-- Introduction -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_start">Start</string>
+    <string name="example">Example</string>
+    <string name="example_description">Example of the ledger with one overdue and one pending commitment</string>
+    <string name="example_landlord">Harbor Rentals</string>
+    <string name="example_landlord_promise">Someone will come and fix the heater</string>
+    <string name="example_client">Dana, Northline Studio</string>
+    <string name="example_client_promise">Final invoice will be paid</string>
+    <string name="onboarding_welcome_title">Keep track of what people promise you</string>
+    <string name="onboarding_welcome_text">Landlords, clients, shops, friends. Seddly keeps who said it, what they said and when it is due.</string>
+    <string name="onboarding_how_title">How it works</string>
+    <string name="onboarding_how_capture_title">Share a screenshot</string>
+    <string name="onboarding_how_capture_text">From a chat, an email or anywhere else. You can also type a promise in yourself.</string>
+    <string name="onboarding_how_check_title">Check the details</string>
+    <string name="onboarding_how_check_text">Seddly suggests the name, date and amount. You can correct anything it gets wrong.</string>
+    <string name="onboarding_how_remind_title">Get reminded</string>
+    <string name="onboarding_how_remind_text">The day before a deadline, and again if it is missed.</string>
+    <string name="onboarding_privacy_title">What happens to your screenshots</string>
+    <string name="onboarding_privacy_device_title">Read on this phone</string>
+    <string name="onboarding_privacy_device_text">Screenshots are never uploaded. The free plan needs no account.</string>
+    <string name="onboarding_privacy_ai_title">AI only on paid plans</string>
+    <string name="onboarding_privacy_ai_text">Pro can send recognized text to an AI. You see the text first, unless you turn on automatic analysis.</string>
+    <string name="onboarding_privacy_google_title">What Google receives</string>
+    <string name="onboarding_privacy_google_text">The text recognition comes from Google. It sends Google diagnostics and an installation ID, but not your screenshots or their text.</string>
+
+    <!-- App lock -->
+    <string name="lock_title">Seddly is locked</string>
+    <string name="lock_unlock">Unlock Seddly</string>
+    <string name="lock_unlock_button">Unlock</string>
+    <string name="lock_confirm">Confirm it is you</string>
+    <string name="lock_failed">That did not work. Try again.</string>
+    <string name="lock_no_screen_lock">This phone no longer has a screen lock. Add one to open Seddly.</string>
+    <string name="lock_add_screen_lock">Open security settings</string>
+
+    <!-- More settings -->
+    <string name="settings_security">Security</string>
+    <string name="settings_lock">App lock</string>
+    <string name="settings_lock_text">Asks for your fingerprint, face or screen lock 30 seconds after you leave Seddly. Also hides Seddly in recent apps, hides names and promises on the widget and in reminders, and blocks screenshots of it.</string>
+    <string name="settings_lock_unavailable">Set up a screen lock on this phone first</string>
+    <string name="settings_export_text">Save or share your commitments as CSV or JSON</string>
+    <string name="settings_audit_text">What left this phone, and when</string>
+    <string name="settings_delete_text">Removes everything Seddly stored on this phone</string>
+    <string name="settings_deleting">Deleting…</string>
+    <string name="settings_deleted">All data on this phone was deleted.</string>
+    <string name="settings_delete_message">Your commitments, saved screenshots, reminders and settings are removed from this phone. This cannot be undone.</string>
+    <string name="settings_delete_message_sync">Your commitments, saved screenshots, reminders and settings are removed from this phone, and you are signed out. This cannot be undone. The copy in your Seddly account stays. To remove that too, choose Delete account instead.</string>
+    <string name="settings_delete_account">Delete account</string>
+    <string name="settings_delete_account_text">Removes your account, everything synced to it and everything on this phone</string>
+    <string name="settings_delete_account_title">Delete your account?</string>
+    <string name="settings_delete_account_message">Your account and everything stored with it are removed from our server, and then everything Seddly stored on this phone. This cannot be undone. You need to be online.</string>
+    <string name="settings_delete_account_subscription">This does not cancel your subscription. Only you can do that, in Google Play. While you keep it, Seddly creates a new anonymous ID to check it.</string>
+    <string name="settings_delete_account_failed">Your account was not deleted and nothing was removed. %1$s</string>
+    <string name="settings_account_deleted">Your account and all data on this phone were deleted.</string>
+    <string name="settings_support">Help and support</string>
+    <string name="settings_support_text">Answers, and how to reach us</string>
+    <string name="settings_privacy">Privacy policy</string>
+    <string name="settings_terms">Terms of use</string>
+
+    <!-- Plans -->
+    <plurals name="paywall_free_features">
+        <item quantity="one">%1$d active commitment\nFinished commitments from the last 30 days\nText recognition on your phone\nDeadline reminders\nProfiles and CSV or JSON export</item>
+        <item quantity="other">%1$d active commitments\nFinished commitments from the last 30 days\nText recognition on your phone\nDeadline reminders\nProfiles and CSV or JSON export</item>
+    </plurals>
+    <string name="paywall_pro_features">No limit on active commitments\nFinished commitments from the last year\nAI finds commitments in screenshot text\nAutomatic screenshot scanning</string>
+    <string name="paywall_pro_plus_features">Everything in Pro\nYour whole history\nSync between your devices\nAI dispute summaries, saved as PDF\nDrafted escalation letters</string>
+
+    <!-- Widget while the app lock is on -->
+    <string name="widget_locked">Locked</string>
 </resources>

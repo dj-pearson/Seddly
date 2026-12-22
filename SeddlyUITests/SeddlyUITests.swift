@@ -1,175 +1,162 @@
 import XCTest
 
+/// Drives the real app. `--uitesting` starts it with an empty store in memory
+/// and default settings, so tests don't depend on each other.
 final class SeddlyUITests: XCTestCase {
-    let app = XCUIApplication()
-
-    override func setUpWithError() throws {
+    override func setUp() {
         continueAfterFailure = false
-        app.launchArguments.append("--uitesting")
+    }
+
+    @MainActor
+    private func launch(onboarded: Bool = true, samples: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        if samples { app.launchArguments.append("--sample-data") }
+        // `-key value` overrides a stored setting. Without it, the app must be
+        // able to change the setting itself.
+        if onboarded { app.launchArguments += ["-hasCompletedOnboarding", "YES"] }
         app.launch()
+        return app
     }
 
-    // MARK: - Onboarding
-
     @MainActor
-    func testOnboardingFlowDisplays() throws {
-        // On first launch, onboarding should appear
-        let welcomeText = app.staticTexts["Seddly"]
-        XCTAssertTrue(welcomeText.waitForExistence(timeout: 5))
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    // MARK: - Manual Entry Flow (US-090)
-
     @MainActor
-    func testManualEntryFlowSavesToLedger() throws {
-        // Navigate to manual entry (tab bar or button)
-        let addButton = app.buttons["Add Commitment"]
-        if addButton.waitForExistence(timeout: 5) {
-            addButton.tap()
-        } else {
-            // Try tab bar
-            let manualTab = app.tabBars.buttons["Manual"]
-            if manualTab.waitForExistence(timeout: 3) {
-                manualTab.tap()
-            }
-        }
-
-        // Fill entity name
-        let entityField = app.textFields["Entity Name"]
-        if entityField.waitForExistence(timeout: 3) {
-            entityField.tap()
-            entityField.typeText("Test Company")
-        }
-
-        // Fill summary
-        let summaryField = app.textFields["Summary"]
-        if summaryField.waitForExistence(timeout: 3) {
-            summaryField.tap()
-            summaryField.typeText("Will deliver refund by Friday")
-        }
-
-        // Tap save
-        let saveButton = app.buttons["Save"]
-        if saveButton.waitForExistence(timeout: 3) {
-            saveButton.tap()
-        }
-
-        // Verify we return to ledger and commitment appears
-        let ledgerText = app.staticTexts["Test Company"]
-        XCTAssertTrue(ledgerText.waitForExistence(timeout: 5),
-                      "Saved commitment should appear in ledger")
+    private func row(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'ledger.row' AND label CONTAINS %@", text)).firstMatch
     }
 
-    // MARK: - Commitment Detail Edit (US-090)
-
     @MainActor
-    func testCommitmentDetailEditStatus() throws {
-        // Find first commitment in the ledger
-        let firstCell = app.cells.firstMatch
-        guard firstCell.waitForExistence(timeout: 5) else {
-            // No commitments in ledger — skip gracefully
-            return
-        }
-        firstCell.tap()
-
-        // Look for edit button or status picker
-        let editButton = app.buttons["Edit"]
-        if editButton.waitForExistence(timeout: 3) {
-            editButton.tap()
-        }
-
-        // Look for status picker
-        let statusPicker = app.buttons["Status"]
-        if statusPicker.waitForExistence(timeout: 3) {
-            statusPicker.tap()
-
-            // Select a different status
-            let fulfilledOption = app.buttons["Fulfilled"]
-            if fulfilledOption.waitForExistence(timeout: 3) {
-                fulfilledOption.tap()
-            }
-        }
-
-        // Navigate back
-        let backButton = app.navigationBars.buttons.firstMatch
-        if backButton.waitForExistence(timeout: 3) {
-            backButton.tap()
-        }
+    private func assertAppears(_ element: XCUIElement, _ message: String = "", line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), message, line: line)
     }
 
-    // MARK: - Filter Flow (US-090)
-
     @MainActor
-    func testFilterFlowApplyAndClear() throws {
-        // Look for filter button in ledger
-        let filterButton = app.buttons["Filter"]
-        guard filterButton.waitForExistence(timeout: 5) else {
-            // Filter button might have different label
-            let filterIcon = app.buttons["line.3.horizontal.decrease.circle"]
-            guard filterIcon.waitForExistence(timeout: 3) else { return }
-            filterIcon.tap()
-            return
+    func testOnboardingEndsInAnEmptyLedger() {
+        let app = launch(onboarded: false)
+        for _ in 1...3 {
+            assertAppears(app.buttons["onboarding.continue"])
+            app.buttons["onboarding.continue"].tap()
         }
-        filterButton.tap()
-
-        // Look for filter options
-        let statusFilter = app.buttons["Pending"]
-        if statusFilter.waitForExistence(timeout: 3) {
-            statusFilter.tap()
-        }
-
-        // Apply/close filter sheet
-        let applyButton = app.buttons["Apply"]
-        if applyButton.waitForExistence(timeout: 3) {
-            applyButton.tap()
-        } else {
-            // Dismiss by tapping outside or back
-            let doneButton = app.buttons["Done"]
-            if doneButton.waitForExistence(timeout: 2) {
-                doneButton.tap()
-            }
-        }
-
-        // Verify filter badge is visible
-        let badge = app.images["line.3.horizontal.decrease.circle.fill"]
-        if badge.exists {
-            XCTAssertTrue(badge.exists, "Filter badge should show when filter is active")
-        }
-
-        // Clear filters
-        if filterButton.waitForExistence(timeout: 3) {
-            filterButton.tap()
-        }
-        let clearButton = app.buttons["Clear"]
-        if clearButton.waitForExistence(timeout: 3) {
-            clearButton.tap()
-        }
+        assertAppears(app.buttons["Choose photo access"])
+        app.buttons["onboarding.notNow"].tap()
+        assertAppears(app.buttons["Turn on reminders"])
+        app.buttons["onboarding.notNow"].tap()
+        assertAppears(element("ledger.empty.add", in: app))
     }
 
-    // MARK: - Deep Link Navigation (US-090)
+    @MainActor
+    func testAddedCommitmentAppearsInLedger() {
+        let app = launch()
+        let add = element("ledger.empty.add", in: app)
+        assertAppears(add)
+        add.tap()
+
+        let name = element("entry.name", in: app)
+        assertAppears(name)
+        name.tap()
+        name.typeText("Harbor Repairs")
+        let promise = element("entry.summary", in: app)
+        promise.tap()
+        promise.typeText("Refund the order")
+        app.buttons["entry.save"].tap()
+
+        assertAppears(row("Harbor Repairs", in: app), "The saved commitment should be in the ledger")
+        XCTAssertTrue(row("Refund the order", in: app).exists)
+    }
 
     @MainActor
-    func testDeepLinkOpensCommitment() throws {
-        // Test that the app handles a deep link URL gracefully
-        // We use a fake UUID — app should show "not found" alert instead of crashing
-        let fakeURL = URL(string: "seddly://commitment/00000000-0000-0000-0000-000000000000")!
+    func testFulfillingCanBeUndone() {
+        let app = launch(samples: true)
+        let heater = row("Fix the heater", in: app)
+        assertAppears(heater)
+        XCTAssertTrue(heater.label.contains("Overdue"))
 
-        // Open URL (this simulates universal link / deep link)
-        app.open(fakeURL)
+        heater.swipeRight()
+        app.buttons["Fulfilled"].firstMatch.tap()
+        let undo = app.buttons["Undo"]
+        assertAppears(undo)
+        XCTAssertFalse(row("Fix the heater", in: app).label.contains("Overdue"))
 
-        // App should not crash — that's the primary assertion
-        // If commitment not found, an alert should appear
-        let alert = app.alerts.firstMatch
-        if alert.waitForExistence(timeout: 5) {
-            // Dismiss the alert
-            let okButton = alert.buttons["OK"]
-            if okButton.exists {
-                okButton.tap()
-            }
-        }
+        undo.tap()
+        let overdue = NSPredicate(format: "label CONTAINS 'Overdue'")
+        expectation(for: overdue, evaluatedWith: row("Fix the heater", in: app))
+        waitForExpectations(timeout: 5)
+    }
 
-        // App should still be running
-        XCTAssertTrue(app.state == .runningForeground,
-                      "App should remain running after deep link with invalid ID")
+    @MainActor
+    func testSearchNarrowsTheLedger() {
+        let app = launch(samples: true)
+        assertAppears(row("Fix the heater", in: app))
+        let search = app.searchFields.firstMatch
+        if !search.exists { app.swipeDown() }
+        assertAppears(search)
+        search.tap()
+        search.typeText("lease")
+        assertAppears(row("Send the signed lease", in: app))
+        XCTAssertFalse(row("Fix the heater", in: app).exists)
+        XCTAssertEqual(element("ledger.results", in: app).label, "Showing 1 of 3")
+    }
+
+    @MainActor
+    func testDetailLeadsToThePersonAndTheirScore() {
+        let app = launch(samples: true)
+        let heater = row("Fix the heater", in: app)
+        assertAppears(heater)
+        heater.tap()
+        assertAppears(app.buttons["detail.edit"])
+
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'From' AND label CONTAINS 'Northside Rentals'"))
+            .firstMatch.tap()
+        let score = element("person.score", in: app)
+        assertAppears(score)
+        XCTAssertTrue(score.label.contains("50%"), score.label)
+        XCTAssertTrue(score.label.contains("1 of 2 finished or missed commitments were fulfilled"), score.label)
+    }
+
+    @MainActor
+    func testFreePlanSaysWhatItHides() {
+        let app = launch(samples: true)
+        assertAppears(row("Fix the heater", in: app))
+        XCTAssertFalse(row("Refund the deposit", in: app).exists)
+        let hidden = element("ledger.hiddenItems", in: app)
+        if !hidden.exists { app.swipeUp() }
+        assertAppears(hidden)
+        app.buttons["See plans"].firstMatch.tap()
+        assertAppears(app.navigationBars["Plans"])
+    }
+
+    @MainActor
+    func testDeletingAllDataEmptiesTheLedger() {
+        let app = launch(samples: true)
+        assertAppears(row("Fix the heater", in: app))
+        app.tabBars.buttons["Settings"].tap()
+        // AI analysis comes with Pro, so its switches must not appear here.
+        assertAppears(element("settings.subscription", in: app))
+        XCTAssertFalse(element("settings.sendWithoutAsking", in: app).exists)
+
+        let delete = element("settings.delete", in: app)
+        for _ in 0..<6 where !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        app.alerts.buttons["Delete everything"].tap()
+        assertAppears(app.alerts["Everything is deleted"])
+        app.alerts.buttons["OK"].tap()
+        app.tabBars.buttons["Ledger"].tap()
+        assertAppears(element("ledger.empty.add", in: app))
+    }
+
+    @MainActor
+    func testLinkToMissingItemExplainsItself() throws {
+        let app = launch()
+        let link = try XCTUnwrap(URL(string: "seddly://commitment/00000000-0000-0000-0000-000000000000"))
+        app.open(link)
+        let alert = app.alerts["Can't open this link"]
+        assertAppears(alert)
+        alert.buttons["OK"].tap()
+        XCTAssertEqual(app.state, .runningForeground)
     }
 }

@@ -1,10 +1,14 @@
 import Foundation
 import SwiftData
 
-// MARK: - Schema V1 (Initial Release)
-
+/// The only schema so far: nothing has shipped, so changes go straight in here.
+///
+/// After the first release, freeze this version's models before changing one,
+/// add the next version, and give the plan a stage. Two versions that list the
+/// same model classes have the same checksum, and Core Data aborts the process
+/// when it opens the store.
 enum SeddlySchemaV1: VersionedSchema {
-    static var versionIdentifier = Schema.Version(1, 0, 0)
+    static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
 
     static var models: [any PersistentModel.Type] {
         [
@@ -12,45 +16,13 @@ enum SeddlySchemaV1: VersionedSchema {
             LocalEntity.self,
             ProcessingQueue.self,
             PrivacyAuditEntry.self,
-            CustomWorkflow.self
+            CustomWorkflow.self,
+            SyncTombstone.self,
         ]
     }
 }
-
-// MARK: - Schema V2 (Template for next migration)
-
-enum SeddlySchemaV2: VersionedSchema {
-    static var versionIdentifier = Schema.Version(2, 0, 0)
-
-    static var models: [any PersistentModel.Type] {
-        // Currently identical to V1. When a schema change is needed:
-        // 1. Copy the V1 model classes here with the changes applied
-        // 2. Add a migration stage in SeddlyMigrationPlan
-        [
-            LocalCommitment.self,
-            LocalEntity.self,
-            ProcessingQueue.self,
-            PrivacyAuditEntry.self,
-            CustomWorkflow.self
-        ]
-    }
-}
-
-// MARK: - Migration Plan
 
 enum SeddlyMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] {
-        [SeddlySchemaV1.self, SeddlySchemaV2.self]
-    }
-
-    static var stages: [MigrationStage] {
-        [migrateV1toV2]
-    }
-
-    // V1 → V2: Lightweight migration (no data transformation needed yet)
-    // When schema changes require data transformation, convert to .custom() with willMigrate/didMigrate closures
-    static let migrateV1toV2 = MigrationStage.lightweight(
-        fromVersion: SeddlySchemaV1.self,
-        toVersion: SeddlySchemaV2.self
-    )
+    static var schemas: [any VersionedSchema.Type] { [SeddlySchemaV1.self] }
+    static var stages: [MigrationStage] { [] }
 }

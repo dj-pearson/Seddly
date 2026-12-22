@@ -1,9 +1,8 @@
-import CoreML
-import UIKit
-import Vision
+import Foundation
 
-actor ClassifierService {
-    enum ScreenshotCategory: String {
+/// Sorts screenshots before the promise rules run.
+enum ClassifierService {
+    enum ScreenshotCategory: String, Sendable {
         case conversation
         case receipt
         case termsAgreement = "terms_agreement"
@@ -21,22 +20,9 @@ actor ClassifierService {
         }
     }
 
-    /// Classify a screenshot image into a category.
-    ///
-    /// Uses a Core ML model when available. Falls back to heuristic
-    /// classification based on OCR text content until the trained
-    /// model is integrated.
-    func classify(_ image: UIImage, ocrText: String? = nil) async -> ScreenshotCategory {
-        // Phase 1: Heuristic classification based on OCR text
-        // Core ML model will replace this once trained with labeled data
-        if let text = ocrText {
-            return heuristicClassify(text: text)
-        }
-
-        return .other
-    }
-
-    private func heuristicClassify(text: String) -> ScreenshotCategory {
+    /// Decides from the recognised text whether a screenshot can hold a
+    /// promise. Images without text never can.
+    static func classify(text: String) -> ScreenshotCategory {
         let lowercased = text.lowercased()
         let lineCount = text.components(separatedBy: .newlines).count
 

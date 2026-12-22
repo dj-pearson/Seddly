@@ -1,107 +1,120 @@
 ---
+import Legal from '../components/Legal.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { COMPANY, EMAIL } from '../config';
 ---
 
-<BaseLayout title="Terms of Use — Seddly">
-  <section class="legal">
-    <h1>Terms of Use</h1>
-    <p class="effective">Effective Date: March 23, 2026</p>
+<BaseLayout
+  title="Terms of use | Seddly"
+  description="The terms for using the Seddly apps on iPhone and Android: what Seddly does, subscriptions, your content, and limits."
+>
+  <div class="wrap page-head"><h1>Terms of use</h1></div>
+  <Legal effective="December 22, 2026">
+    <p>
+      These terms are an agreement between you and {COMPANY} ("we") for using the Seddly apps and seddly.com. By using Seddly
+      you accept them. If you do not accept them, please do not use it.
+    </p>
 
-    <p>These Terms of Use ("Terms") govern your use of the Seddly mobile application ("App") provided by Pearson Media LLC ("we," "us," "our").</p>
+    <h2>1. What Seddly does</h2>
+    <p>
+      Seddly helps you keep a personal record of promises other people make to you. It reads text from screenshots, suggests
+      who promised what and by when, and reminds you. Some features need a paid plan, a connection or a sign-in.
+    </p>
 
-    <h2>1. Acceptance of Terms</h2>
-    <p>By downloading, installing, or using the App, you agree to these Terms. If you do not agree, do not use the App.</p>
+    <h2>2. It is a record, not legal advice</h2>
+    <p>
+      We are not a law firm and Seddly does not give legal advice. Records, dispute summaries and drafted letters are
+      information that you should check before you use it. We do not certify that a screenshot is genuine or promise that a
+      court, bank or company will accept it. Do not rely on Seddly for legal deadlines.
+    </p>
 
-    <h2>2. Description of Service</h2>
-    <p>Seddly is a personal accountability tool that extracts commitments, deadlines, and monetary amounts from screenshots using on-device text recognition and AI-powered analysis. The App is designed for personal use and informational purposes only.</p>
+    <h2>3. It makes mistakes</h2>
+    <p>
+      Text recognition and AI can misread or miss a name, date, amount or promise. Reminders can be delayed or blocked by your
+      device. Check anything that matters, and keep your original messages.
+    </p>
 
-    <h2>3. Not Legal Advice</h2>
-    <p>Seddly is not a legal tool, legal service, or substitute for legal advice. Commitment timelines, dispute summaries, and extracted data are informational and may support your personal records, but they do not constitute legal evidence, legal documentation, or legal advice. Consult a licensed attorney for legal matters.</p>
+    <h2>4. Who can use it</h2>
+    <p>You must be at least 13, or old enough in your country to agree to these terms. If you are not, a parent must agree for you.</p>
 
-    <h2>4. Subscriptions and Billing</h2>
+    <h2>5. Paid plans</h2>
     <ul>
-      <li>The App offers free and paid subscription tiers (Pro and Pro+).</li>
-      <li>Subscriptions are billed through the Apple App Store and are subject to Apple's terms and conditions.</li>
-      <li>Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current billing period.</li>
-      <li>You can manage and cancel subscriptions in your iPhone Settings &gt; [Your Name] &gt; Subscriptions.</li>
-      <li>Refunds are handled by Apple per their refund policy.</li>
+      <li>Pro and Pro+ are monthly or yearly subscriptions bought through the Apple App Store or Google Play.</li>
+      <li>The price and any free trial are shown before you confirm. The store charges your store account.</li>
+      <li>
+        A plan renews automatically at the end of each period unless you cancel at least 24 hours before it ends. A free trial
+        becomes a paid plan unless you cancel at least 24 hours before the trial ends.
+      </li>
+      <li>
+        Cancel on iPhone in Settings, your name, Subscriptions. Cancel on Android in Google Play, Payments and subscriptions.
+        Deleting the app or your account does not cancel a plan.
+      </li>
+      <li>After you cancel, you keep the plan until the end of the period you paid for.</li>
+      <li>
+        Apple and Google handle payments and refunds under their own terms. Nothing here limits refund or cancellation rights
+        you have by law.
+      </li>
+      <li>If we raise a price, the store will tell you first and, where required, ask you to agree.</li>
+      <li>AI features have usage limits that protect the service. Reasonable personal use should not reach them.</li>
     </ul>
 
-    <h2>5. User Responsibilities</h2>
+    <h2>6. Your content</h2>
+    <p>
+      Your screenshots, text and records are yours. You allow us to process them only as needed to run the features you use,
+      as described in the <a href="/privacy/legal/">privacy policy</a>. You are responsible for having the right to record and
+      share what you put in.
+    </p>
+
+    <h2>7. Fair use</h2>
+    <p>Do not use Seddly to:</p>
     <ul>
-      <li>You are responsible for the accuracy of manually entered commitments.</li>
-      <li>You acknowledge that AI-powered extraction may produce errors, and you are responsible for reviewing and correcting extracted data.</li>
-      <li>You will not use the App for surveillance, harassment, or any purpose that violates applicable law.</li>
-      <li>You will not attempt to reverse-engineer, decompile, or tamper with the App.</li>
+      <li>harass, threaten, stalk or secretly monitor anyone;</li>
+      <li>record or publish private information unlawfully;</li>
+      <li>create false records, or present an edited screenshot as genuine;</li>
+      <li>break the law, or attack, overload or get around the limits of the service.</li>
     </ul>
 
-    <h2>6. Intellectual Property</h2>
-    <p>The App, including its design, code, and content, is owned by Pearson Media LLC and is protected by copyright and other intellectual property laws. Your commitment data belongs to you.</p>
+    <h2>8. Our rights</h2>
+    <p>
+      We give you a personal, non-transferable license to use Seddly on devices you own or control. The apps, name and design
+      belong to {COMPANY}. You may not copy, resell or reverse engineer the apps, except where the law allows it regardless of
+      this term.
+    </p>
 
-    <h2>7. Limitation of Liability</h2>
-    <p>To the maximum extent permitted by law, Pearson Media LLC shall not be liable for any indirect, incidental, special, consequential, or punitive damages arising from your use of the App. Our total liability shall not exceed the amount you paid for the App in the 12 months preceding the claim.</p>
+    <h2>9. Changes and ending</h2>
+    <p>
+      You can stop at any time. We may suspend an account that seriously or repeatedly breaks these terms. We may change or
+      stop a feature. If we stop a paid service, we will give reasonable notice so that you can export your data.
+    </p>
+    <p>
+      We may update these terms. We will post the new version here and tell you in the app about important changes. If you do
+      not agree with a change, stop using Seddly and cancel your plan.
+    </p>
 
-    <h2>8. Disclaimer of Warranties</h2>
-    <p>The App is provided "as is" without warranties of any kind, either express or implied. We do not guarantee the accuracy of AI-powered commitment extraction, deadline detection, or entity identification.</p>
+    <h2>10. No warranty</h2>
+    <p>
+      As far as the law allows, Seddly is provided “as is” and without warranties of any kind, including that it will be
+      accurate, uninterrupted or fit for a particular purpose.
+    </p>
 
-    <h2>9. Termination</h2>
-    <p>We may terminate or suspend your access to the App at any time for violation of these Terms. You may stop using the App at any time by uninstalling it.</p>
+    <h2>11. Limits on liability</h2>
+    <p>
+      As far as the law allows, we are not liable for indirect or consequential losses, or for a missed deadline, a lost claim
+      or a failed dispute. Our total liability is limited to what you paid for Seddly in the 12 months before the claim.
+    </p>
+    <p>
+      Some places do not allow these limits. Nothing in these terms excludes liability that cannot be excluded, or takes away
+      rights you have as a consumer where you live.
+    </p>
 
-    <h2>10. Changes to Terms</h2>
-    <p>We may update these Terms from time to time. Continued use of the App after changes constitutes acceptance of the updated Terms.</p>
+    <h2>12. App stores</h2>
+    <p>
+      If you got Seddly from Apple or Google, these terms are between you and us, not them. They are not responsible for the
+      app or for support. Their own terms also apply to your use of the store. Apple and its subsidiaries may enforce these
+      terms against you as third-party beneficiaries for the iPhone app.
+    </p>
 
-    <h2>11. Governing Law</h2>
-    <p>These Terms are governed by the laws of the United States. Any disputes arising from these Terms shall be resolved in the courts of the state where Pearson Media LLC is incorporated.</p>
-
-    <h2>12. Contact</h2>
-    <p>For questions about these Terms, contact us at:<br/>
-      <a href="mailto:legal@seddly.com">legal@seddly.com</a><br/>
-      Pearson Media LLC</p>
-  </section>
+    <h2>13. Contact</h2>
+    <p>{COMPANY}, <a href={`mailto:${EMAIL.legal}`}>{EMAIL.legal}</a></p>
+  </Legal>
 </BaseLayout>
-
-<style>
-  .legal {
-    max-width: 750px;
-    margin: 0 auto;
-    padding: 6rem 2rem 4rem;
-  }
-
-  .legal h1 {
-    font-size: 2rem;
-    font-weight: 800;
-    margin-bottom: 0.5rem;
-  }
-
-  .effective {
-    color: var(--color-text-muted);
-    margin-bottom: 2rem;
-    font-size: 0.9rem;
-  }
-
-  .legal h2 {
-    font-size: 1.3rem;
-    margin-top: 2.5rem;
-    margin-bottom: 0.8rem;
-    text-align: left;
-  }
-
-  .legal p {
-    color: var(--color-text-muted);
-    font-size: 0.95rem;
-    margin-bottom: 1rem;
-    line-height: 1.7;
-  }
-
-  .legal ul {
-    color: var(--color-text-muted);
-    font-size: 0.95rem;
-    padding-left: 1.5rem;
-    margin-bottom: 1rem;
-  }
-
-  .legal li {
-    margin-bottom: 0.5rem;
-    line-height: 1.6;
-  }
-</style>

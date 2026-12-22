@@ -1,9 +1,18 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
+@MainActor
 @Suite("LedgerViewModel Tests")
 struct LedgerViewModelTests {
+    /// The view model restores the last sort order and filters, so each test
+    /// starts without any.
+    init() {
+        for key in ["ledger_sortOrder", "ledger_filterStatus", "ledger_filterCategory"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
     @Test("Sorts by deadline proximity")
     func sortByDeadline() {
         let vm = LedgerViewModel()
@@ -101,8 +110,6 @@ struct LedgerViewModelTests {
         #expect(commitment.status == .dismissed)
     }
 
-    // MARK: - US-148
-
     @Test("activeFilterCount counts each distinct filter once")
     func activeFilterCount() {
         let vm = LedgerViewModel()
@@ -137,8 +144,6 @@ struct LedgerViewModelTests {
         #expect(vm.activeFilterCount == 6)
     }
 
-    // MARK: - US-145
-
     @Test("Memoized sort returns identical results for unchanged inputs")
     func sortedCommitmentsIsMemoized() {
         let vm = LedgerViewModel()
@@ -150,8 +155,6 @@ struct LedgerViewModelTests {
         let second = vm.sortedCommitments(input)
         #expect(first.map(\.id) == second.map(\.id))
     }
-
-    // MARK: - US-149 (snooze)
 
     @Test("Snooze hides commitment by default and surfaces it under snoozedOnly")
     func snoozeVisibility() {
@@ -175,17 +178,6 @@ struct LedgerViewModelTests {
         #expect(vm.sortedCommitments(input).count == 2)
     }
 
-    @Test("Expired snoozes are cleared on wake")
-    func wakeExpiredSnoozes() {
-        let vm = LedgerViewModel()
-        let commitment = LocalCommitment(entityName: "A", summary: "t", fullText: "t")
-        commitment.snoozedUntil = Date.now.addingTimeInterval(-1) // already past
-        let woken = vm.wakeExpiredSnoozes(in: [commitment])
-        #expect(woken == [commitment.id])
-        #expect(commitment.snoozedUntil == nil)
-        #expect(!commitment.isSnoozed)
-    }
-
     @Test("Changing a filter invalidates the memoized sort result")
     func memoizationInvalidatesOnFilterChange() {
         let vm = LedgerViewModel()
@@ -201,5 +193,25 @@ struct LedgerViewModelTests {
         let after = vm.sortedCommitments([pending, fulfilled])
         #expect(after.count == 1)
         #expect(after[0].entityName == "B")
+    }
+
+    @Test("Filtering by a name matches that name only")
+    func exactNameFilter() {
+        let vm = LedgerViewModel()
+        let ann = LocalCommitment(entityName: "Ann", summary: "t", fullText: "t")
+        let hannah = LocalCommitment(entityName: "Hannah", summary: "t", fullText: "t")
+        vm.filterEntityName = "Ann"
+        #expect(vm.sortedCommitments([ann, hannah]).map(\.entityName) == ["Ann"])
+    }
+
+    @Test("The end of a date range includes the whole day")
+    func dateRange() {
+        let vm = LedgerViewModel()
+        let item = LocalCommitment(entityName: "A", summary: "t", fullText: "t")
+        vm.filterDateStart = .now
+        vm.filterDateEnd = Calendar.current.startOfDay(for: .now)
+        #expect(vm.sortedCommitments([item]).count == 1)
+        vm.clearFilters()
+        #expect(!vm.isNarrowed)
     }
 }

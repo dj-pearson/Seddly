@@ -1,17 +1,24 @@
 {
   "project": "Seddly",
-  "branchName": "claude/production-gaps-deep-dive-clw8fr",
-  "description": "Loop 10 — Production readiness deep dive. A full audit of the repository against GitHub Actions run history uncovered the single most important fact about this project: of 56 workflow runs across all 9 previous loops, ZERO have succeeded. The iOS app has never compiled in CI, the Android app has never built, and the Supabase and website deploy workflows have never completed. Every previous loop's 'Ship it' verdict was self-assessed from source reading alone, with no green build behind it. This loop closes the real gap between the current state and production: a malformed XcodeGen target spec that fails project generation, Info.plists with no bundle version keys, a watchOS target that imports an iOS-only framework, an Android Gradle wrapper that is a 531-byte shell stub with no wrapper JAR, a settings.gradle.kts typo that fails Gradle configuration, a release build type with no signing config, a development-only APNs entitlement, a missing export-compliance key, and a deprecated Claude model ID in both Edge Functions. Stories are ordered so that the build comes back first and everything else is verified against real CI output rather than asserted.",
+  "branchName": "claude/wizardly-hawking-6cynyj",
+  "description": "Loop 11 - Enterprise readiness. Five parallel audits (iOS services, iOS UI, Android, Supabase, website and release) read the whole repository, ran the backend migrations against a real Postgres and rendered every web page. Result: neither app had ever compiled, no purchase could reach the server, any signed-in user could grant themselves Pro+, and many features reported success without doing anything. US-199 onward fix those gaps and run before the LEAP growth stories. docs/BACKEND_CONTRACT.md defines the shared network contract.",
   "ralphLoop": {
-    "currentLoop": 10,
-    "lastReviewDate": "2026-07-30",
-    "passingCount": 27,
-    "totalCount": 30,
-    "completionRate": "90%",
-    "reviewer": "Claude Code Production Readiness Deep Dive",
-    "verdict": "Loop 10 — 21/24 shipped. The loop's real finding: 56 of 56 prior CI runs had failed and nothing in this repository had ever been built by machine. Root cause was a Docker-based secret scan on a macOS runner (US-189) failing at step 2 of every run, compounded by a branch filter that never matched this project's branch names (US-188), so nobody saw it. With those removed, five further blockers surfaced from real logs and were fixed in sequence: a malformed XcodeGen spec, a missing Release.xcconfig, hardcoded simulator destinations, plus an Astro dynamic route that had blocked every website deploy and a stub gradlew that had blocked every Android build. xcodegen generate and the website build now both succeed for the first time. Also shipped: production APNs entitlement, export compliance, bundle versions, watchOS compilation and a real complication target, Android signing and Play publishing, a SwiftLint config, StoreKit drift tests, and migration off a retired Claude model that would have 404'd every Pro extraction. NOT DONE and carried to Loop 11: US-182 Android sync merge, US-183 Android widget data, US-187 Room schema export — all three need an environment where the Android build runs, which this one is not (dl.google.com is blocked by network policy). iOS CI is progressing step by step but is not yet green; the compile itself has not been reached."
+    "currentLoop": 11,
+    "lastReviewDate": "2026-12-22",
+    "passingCount": 67,
+    "totalCount": 108,
+    "completionRate": "62%",
+    "reviewer": "Claude Code enterprise readiness audit",
+    "verdict": "Loop 11 - backend, Android and website are built, tested and green on GitHub for the first time. iOS code is complete but unproven: 21 stories stay false until the self-hosted Mac builds it. Nothing is deployed or in a store. The LEAP growth stories have not been started, except the parts of LEAP-001 and LEAP-003 that were defects."
   },
   "previousLoops": [
+    {
+      "loop": 10,
+      "date": "2026-07-30",
+      "passingCount": 27,
+      "totalCount": 30,
+      "verdict": "Loop 10 — 21/24 shipped. The loop's real finding: 56 of 56 prior CI runs had failed and nothing in this repository had ever been built by machine. Root cause was a Docker-based secret scan on a macOS runner (US-189) failing at step 2 of every run, compounded by a branch filter that never matched this project's branch names (US-188), so nobody saw it. With those removed, five further blockers surfaced from real logs and were fixed in sequence: a malformed XcodeGen spec, a missing Release.xcconfig, hardcoded simulator destinations, plus an Astro dynamic route that had blocked every website deploy and a stub gradlew that had blocked every Android build. xcodegen generate and the website build now both succeed for the first time. Also shipped: production APNs entitlement, export compliance, bundle versions, watchOS compilation and a real complication target, Android signing and Play publishing, a SwiftLint config, StoreKit drift tests, and migration off a retired Claude model that would have 404'd every Pro extraction. NOT DONE and carried to Loop 11: US-182 Android sync merge, US-183 Android widget data, US-187 Room schema export — all three need an environment where the Android build runs, which this one is not (dl.google.com is blocked by network policy). iOS CI is progressing step by step but is not yet green; the compile itself has not been reached."
+    },
     {
       "loop": 8,
       "date": "2026-04-17",
@@ -289,39 +296,6 @@
       "notes": "Added supabase/functions/deno.json pinning lint rules (recommended tag) and strict compiler options (strict, noImplicitAny, noUnusedLocals, noUnusedParameters, noFallthroughCasesInSwitch), and pointed both 'deno lint' and 'deno check' at it — previously both ran with unpinned defaults, so a type error strict mode would catch could deploy. Rewrote the type-check step to enable globstar, expand the entrypoints into an array, and assert the count matches a 'find' of the function directories before invoking deno, so a partial or empty match fails loudly rather than passing as success. IMPORTANT CORRECTION to this story's original premise: I had assumed the '**' glob failed to expand and that deno received a literal pattern. That is wrong — with globstar off bash degrades '**' to '*', and 'supabase/functions/*/index.ts' matches all six functions. Verified directly: the old form expands to exactly the same six paths. So the glob was working, by accident, and would only have broken for a nested layout. The real gap in this story was the missing pinned configuration. The historical Deploy Supabase failures (2026-03-26, 03-27, 04-02) remain unexplained — their logs have aged out with 410 Gone, so I cannot attribute them. Could not execute deno locally to confirm a clean check: deno is not installed in this environment."
     },
     {
-      "id": "US-182",
-      "title": "Implement Android remote-to-local sync merge",
-      "category": "Android — Sync",
-      "description": "As a Pro+ Android subscriber, I need cloud sync to actually pull remote changes. android/.../service/sync/SyncService.kt returns 0 from the remote merge path with the comment 'For now, return 0 as placeholder for remote data merge'. Push works but pull does not, so a user with both an iPhone and an Android device sees a one-way sync and silent data divergence.",
-      "acceptanceCriteria": [
-        "SyncService fetches remote commitments and entities changed since the last sync timestamp",
-        "Remote records are merged into Room using the same last-write-wins rule the iOS SyncService applies",
-        "Soft-deleted remote records are honoured rather than resurrected",
-        "The returned count reflects the number of records actually merged",
-        "Conflicts and failures are surfaced to the caller rather than swallowed",
-        "Unit tests cover insert, update, delete, and conflict cases"
-      ],
-      "priority": 14,
-      "passes": false,
-      "notes": "NOT STARTED — carried to Loop 11. SyncService.kt:129 still returns 0 with the comment 'For now, return 0 as placeholder for remote data merge', so Pro+ sync on Android is push-only: a user with both an iPhone and an Android device sees one-way sync and silent data divergence. This needs real implementation against the Supabase schema plus Room merge semantics matching the iOS SyncService's last-write-wins rule, and unit tests for insert/update/delete/conflict. It was deprioritised behind the build-blocking work because no Android code could compile at all until US-172/173 landed. Note this environment cannot build Android — dl.google.com is blocked by the network policy — so it should be done where the Gradle build can actually run."
-    },
-    {
-      "id": "US-183",
-      "title": "Wire the Android home-screen widget to real data",
-      "category": "Android — Widget",
-      "description": "As an Android user, I need the widget to show my actual commitments. android/.../ui/widget/SeddlyWidget.kt renders static content with the comment 'For now, showing static placeholder that will be wired to data', so the widget ships as a decorative tile while the iOS widget shows live data.",
-      "acceptanceCriteria": [
-        "The Glance widget reads upcoming commitments from Room",
-        "It renders the same next-due information the iOS widget shows",
-        "An explicit empty state is rendered when there are no upcoming commitments",
-        "The widget updates when underlying data changes rather than only on manual refresh",
-        "Widget data loading happens off the main thread"
-      ],
-      "priority": 15,
-      "passes": false,
-      "notes": "NOT STARTED — carried to Loop 11. SeddlyWidget.kt:51 still renders static content with the comment 'For now, showing static placeholder that will be wired to data', so the Android widget ships as a decorative tile while the iOS widget shows live data. Needs the Glance widget reading upcoming commitments from Room off the main thread, an explicit empty state, and update-on-data-change. Same constraint as US-182: deprioritised behind the build-blocking work, and best done where the Android build can run."
-    },
-    {
       "id": "US-184",
       "title": "Correct the website's Android availability claim",
       "category": "Website",
@@ -366,22 +340,6 @@
       "priority": 18,
       "passes": true,
       "notes": "The release job built an AAB, uploaded it as a GitHub artifact, and stopped — nothing ever reached the Play Console, so shipping required a human to download the artifact and upload it by hand. versionCode was also hardcoded to 1, so two consecutive releases would collide and Play would reject the second even in that manual flow. versionCode now reads ANDROID_VERSION_CODE, which CI sets from github.run_number (monotonic per workflow), falling back to 1 locally — a value that can never reach Play because only the CI release job holds the signing keystore. versionName still tracks the marketing version. Added a Play Console publishing step targeting the internal track with status completed, so the upload is automated while promotion to production stays a deliberate human action. It runs after the existing 'needs: [build-and-test, secrets-scan]' gate and after the US-174 signature verification, so an unsigned or unverified bundle can never be published. Documented all five Android secrets in SETUP.md section 12 — they were consumed by android-ci.yml but had never been documented at all — plus the watch complication profile from US-171, and flagged the ANDROID_KEYSTORE_FILE to ANDROID_KEYSTORE_BASE64 rename for anyone migrating. Verified by diffing every 'secrets.*' reference across all five workflow files against the documented names: nothing is used-but-undocumented."
-    },
-    {
-      "id": "US-187",
-      "title": "Export and commit Room schemas for migration testing",
-      "category": "Android — Database",
-      "description": "As an Android developer, I need Room schemas under version control. build.gradle.kts sets `room.schemaLocation` to $projectDir/schemas, but android/app/schemas/ does not exist, so no schema JSON has ever been exported. Without a committed schema history, Room migration tests cannot run and a schema change can ship a crash on upgrade for every existing install.",
-      "acceptanceCriteria": [
-        "android/app/schemas/ contains the exported JSON for the current database version",
-        "The schemas directory is committed and not gitignored",
-        "The Room schema location is registered as a test asset directory so migration tests can read it",
-        "A migration test asserts the current schema opens cleanly",
-        "SETUP.md documents that a schema bump requires committing the regenerated JSON"
-      ],
-      "priority": 19,
-      "passes": false,
-      "notes": "NOT STARTED — carried to Loop 11. android/app/schemas/ still does not exist despite build.gradle.kts setting room.schemaLocation, so no Room schema JSON has ever been exported and migration tests cannot run — a schema change can ship a crash on upgrade for every existing install. Deliberately NOT faked: Room schema JSON contains exact DDL and identity hashes generated by KSP at build time, and a hand-written file would be wrong in ways that are worse than an absent one (a bogus identity hash makes Room believe a migration already applied). It must be generated by a real build, which this environment cannot run because dl.google.com is blocked. With US-172/173 fixed, CI can now do it."
     },
     {
       "id": "US-188",
@@ -557,6 +515,856 @@
       "notes": "Two errors, both in Compose UI code from Loops 7-8 that had never been compiled. (1) SeddlyNavHost.kt imported 'androidx.compose.ui.graphics.vector.ImageVector' twice verbatim, at lines 27 and 34; Kotlin rejects the duplicate with \"Conflicting import: imported name 'ImageVector' is ambiguous\" (reported once per occurrence). Removed the later, out-of-order one and kept the alphabetically-placed import. (2) LedgerScreen.kt imported 'androidx.compose.foundation.lazy.item', which does not exist — 'item' is a member function of LazyListScope, available on the scope receiver inside a LazyColumn block, not a top-level declaration. This is an easy mistake because the sibling 'items' IS a real extension function; that import is genuinely needed and was preserved. Swept the whole Kotlin tree for both patterns: no other file has duplicate imports, and no other file imports the non-existent lazy.item. NOT COMPILED LOCALLY — dl.google.com is blocked by this environment's network policy so AGP cannot resolve; CI is the check. More Kotlin errors may remain beyond the tail of the log I could read."
     },
     {
+      "id": "US-199",
+      "title": "Stop signed-in users granting themselves a paid tier",
+      "category": "Backend - Security",
+      "description": "users_own_data FOR ALL lets any authenticated user UPDATE or INSERT their own subscription_tier. Proven against a real Postgres: a normal user set themselves to pro_plus.",
+      "acceptanceCriteria": [
+        "Clients can only SELECT their own users row; all writes go through service_role",
+        "A database test proves insert, update and delete of tier columns are rejected for authenticated and anon"
+      ],
+      "priority": 12.01,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-200",
+      "title": "Create a users row for every account",
+      "category": "Backend - Identity",
+      "description": "No trigger, client or function ever inserts public.users, so every insert with a foreign key to it fails and api-commitments always returns 403.",
+      "acceptanceCriteria": [
+        "A trigger on auth.users creates the row, anonymous users included",
+        "apple_user_id is nullable and users.id references auth.users ON DELETE CASCADE",
+        "A database test covers it"
+      ],
+      "priority": 12.02,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-201",
+      "title": "Verify purchases on the server for Apple and Google",
+      "category": "Backend - Entitlements",
+      "description": "No purchase can reach the server on either platform. Apple's webhook matches on a column nothing writes and Android has no server path at all.",
+      "acceptanceCriteria": [
+        "verify-purchase implements docs/BACKEND_CONTRACT.md for both platforms",
+        "A Google RTDN webhook with OIDC verification keeps Play subscriptions current",
+        "A purchase is bound to exactly one user and moves on a newer verified presentation",
+        "Tests cover both platforms with fixtures"
+      ],
+      "priority": 12.03,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-202",
+      "title": "Make the App Store webhook verify and apply real notifications",
+      "category": "Backend - Webhooks",
+      "description": "The pinned Apple Root CA G3 is corrupt (18 bytes differ), so every genuine notification is rejected. Chain checks omit Apple's marker OIDs, basicConstraints and validity. There is no dedupe or ordering, unknown types re-grant access, TEST returns 400 and sandbox purchases grant production tiers.",
+      "acceptanceCriteria": [
+        "The root matches Apple's published SHA-256, asserted by a test",
+        "Exactly three certificates, marker OIDs, CA flags and validity are checked",
+        "notificationUUID dedupe, signedDate ordering and an explicit state map",
+        "Unmatched events are stored for replay",
+        "Environment and bundle id are enforced"
+      ],
+      "priority": 12.04,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-203",
+      "title": "Gate AI functions on entitlement and quota",
+      "category": "Backend - Entitlements",
+      "description": "Any account, free included, can spend Anthropic budget: neither AI function checks tier, and expired or unpaid users keep access because only the tier column is read.",
+      "acceptanceCriteria": [
+        "has_entitlement(uid, tier) checks tier, status and expiry and is the only check used",
+        "extract needs pro, dispute summary needs pro_plus, others get 403 subscription_required",
+        "A daily quota per user is enforced"
+      ],
+      "priority": 12.05,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-204",
+      "title": "Move rate limiting from Deno KV to Postgres",
+      "category": "Backend - Reliability",
+      "description": "Three functions call Deno.openKv() at module load, which throws in stock Deno and would crash them at boot. The read-then-write logic also lets parallel requests past the limit.",
+      "acceptanceCriteria": [
+        "An atomic SQL limiter replaces every openKv call",
+        "A test proves concurrent calls cannot exceed the limit"
+      ],
+      "priority": 12.06,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-205",
+      "title": "Make sync writes and soft deletes pass row-level security",
+      "category": "Backend - Sync",
+      "description": "Pushes need user_id, soft deletes are always rejected by the UPDATE policy, and deleted rows are returned as live data.",
+      "acceptanceCriteria": [
+        "user_id defaults to auth.uid()",
+        "Setting deleted_at succeeds for the owner",
+        "workflow_id cannot reference another user's workflow",
+        "Database tests cover the full push, pull and delete cycle as two users"
+      ],
+      "priority": 12.07,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-206",
+      "title": "Report AI failures as failures and close the prompt-injection gap",
+      "category": "Backend - AI",
+      "description": "Unparseable or truncated model output returns 200 with no commitments. The sanitizer can be bypassed and also deletes real text. Dispute input size is unbounded.",
+      "acceptanceCriteria": [
+        "Structured output is used and validated; bad or truncated output returns 502",
+        "User text is escaped, not stripped, and instructions live in the system prompt",
+        "Field and total input sizes are capped",
+        "Unit tests cover each case"
+      ],
+      "priority": 12.08,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-207",
+      "title": "Make account deletion complete and honest",
+      "category": "Backend - Privacy",
+      "description": "delete-account logs seven possible failures and still returns deleted: true.",
+      "acceptanceCriteria": [
+        "Deletion is transactional and returns 500 when anything remains",
+        "Sign in with Apple tokens are revoked when present",
+        "A database test proves no rows remain"
+      ],
+      "priority": 12.09,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-208",
+      "title": "Enforce the retention the privacy policy promises",
+      "category": "Backend - Privacy",
+      "description": "The purge job is commented out, auth_events keeps IP addresses forever, and hard_delete_expired_records can be executed by anonymous callers.",
+      "acceptanceCriteria": [
+        "Scheduled purges cover soft-deleted rows, auth_events and processing_log",
+        "EXECUTE is revoked from public, anon and authenticated, and search_path is fixed",
+        "Clients cannot alter their own audit log"
+      ],
+      "priority": 12.1,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-209",
+      "title": "Make silent push work or fail loudly",
+      "category": "Backend - Push",
+      "description": "The APNs token uses the wrong base64 variant, the key format in SETUP cannot be parsed, no device token is ever registered and dead tokens are never pruned.",
+      "acceptanceCriteria": [
+        "base64url and PEM parsing are correct and tested",
+        "register_device_token exists; 410 responses prune tokens; sends are paginated"
+      ],
+      "priority": 12.11,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-210",
+      "title": "Fix the public commitments API",
+      "category": "Backend - API",
+      "description": "CORS headers are missing, total is always null, confidence 0 becomes 10, bad input returns 500, deletes are hard deletes and X-API-Key is advertised but always rejected.",
+      "acceptanceCriteria": [
+        "Input is validated with 400 responses and length caps",
+        "total and CORS are correct; deletes are soft; no unsupported auth is advertised",
+        "Handler tests cover it"
+      ],
+      "priority": 12.12,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-211",
+      "title": "Make the Supabase deploy pass and ship migrations",
+      "category": "Backend - Deploy",
+      "description": "Lint, type check and CLI config parsing each fail, so no function has ever been deployed. Migrations are never applied by CI and one cannot run in a transaction.",
+      "acceptanceCriteria": [
+        "deno lint, fmt, check and test all pass with a committed lockfile",
+        "config.toml parses and sets verify_jwt per function",
+        "CI runs database and function tests on pull requests",
+        "The deploy job applies migrations before functions"
+      ],
+      "priority": 12.13,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by 136 function tests, 154 SQL checks on Postgres 16 and 14 end-to-end tests through PostgREST, green in Backend CI. An adversarial review found 11 defects; all are fixed with regression tests. Not yet deployed or run against live Apple, Google, APNs or Anthropic services."
+    },
+    {
+      "id": "US-212",
+      "title": "Fix every known Swift compile error",
+      "category": "iOS - Build",
+      "description": "iOS 18-only macros on an iOS 17 target, out-of-scope variables, missing awaits, wrong API names, UIKit colors in watch code, symbols missing from extension targets and test cases that do not exist. The app has never compiled.",
+      "acceptanceCriteria": [
+        "Every compile finding in the Loop 11 audit is fixed",
+        "Every file is a member only of targets where all its symbols exist",
+        "Tests reference real enum cases"
+      ],
+      "priority": 12.14,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-213",
+      "title": "Make the data layer safe under Swift 6",
+      "category": "iOS - Concurrency",
+      "description": "ModelContext and model objects are passed from the main actor into other actors, which is both a build error and a data race.",
+      "acceptanceCriteria": [
+        "Services that touch SwiftData are @MainActor or @ModelActor",
+        "Only Sendable snapshots or identifiers cross actors",
+        "No unchecked escape hatches hide a real race"
+      ],
+      "priority": 12.15,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-214",
+      "title": "Bundle the asset catalog and privacy manifest",
+      "category": "iOS - Build",
+      "description": "project.yml uses a resources key XcodeGen ignores, so the app would ship with no icon, colors or PrivacyInfo.xcprivacy.",
+      "acceptanceCriteria": [
+        "Resources are listed under sources with plist, entitlements and storekit excluded",
+        "Info.plist holds the required orientation and launch keys",
+        "Watch target has an icon catalog"
+      ],
+      "priority": 12.16,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-215",
+      "title": "Remove three launch and capture crashes",
+      "category": "iOS - Crash",
+      "description": "Two schema versions share a checksum, background tasks register after launch finishes, and OCR can resume a continuation twice.",
+      "acceptanceCriteria": [
+        "One schema version until a real change exists",
+        "BGTask registration is synchronous at launch",
+        "OCR resumes exactly once"
+      ],
+      "priority": 12.17,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-216",
+      "title": "Give Pro subscribers a working identity and verified purchase",
+      "category": "iOS - Entitlements",
+      "description": "Pro users are charged for AI that always returns 401 because sign-in is only offered to Pro+.",
+      "acceptanceCriteria": [
+        "Purchase and restore create an anonymous session and call verify-purchase per the contract",
+        "appAccountToken is stable and stored in the Keychain",
+        "Refresh is single-flight and being offline never signs the user out"
+      ],
+      "priority": 12.18,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-217",
+      "title": "Make purchase and restore honest",
+      "category": "iOS - Entitlements",
+      "description": "Cancelled, pending and failed purchases all play a success haptic, prices are hardcoded, renewal terms are missing and Restore does not sync.",
+      "acceptanceCriteria": [
+        "A typed purchase result drives distinct messages",
+        "displayPrice, trial and renewal terms are shown with manage, terms and privacy links",
+        "Restore calls AppStore.sync and reports the outcome"
+      ],
+      "priority": 12.19,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-218",
+      "title": "Never lose a screenshot when AI or OCR fails",
+      "category": "iOS - Data loss",
+      "description": "Any AI failure marks the item completed, background finds are never consumed, cleanup wipes the review queue and only the first 100 screenshots are processed.",
+      "acceptanceCriteria": [
+        "Failures stay queued with a reason and a Retry action",
+        "Pending background items are drained in the foreground",
+        "Cleanup never deletes unreviewed items",
+        "The scan cursor moves only past processed screenshots"
+      ],
+      "priority": 12.2,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-219",
+      "title": "Implement real two-way sync",
+      "category": "iOS - Sync",
+      "description": "Nothing marks rows dirty, the payload is rejected, pull skips existing rows and duplicates new ones, and deletes stay local.",
+      "acceptanceCriteria": [
+        "The contract's push, pull, tombstone and conflict rules are implemented",
+        "Sync state and errors are visible in Settings",
+        "Unit tests cover insert, update, delete and conflict"
+      ],
+      "priority": 12.21,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-220",
+      "title": "Correct or remove certificate pinning",
+      "category": "iOS - Security",
+      "description": "Pins are SPKI hashes compared with a hash of the raw key, so every pinned request is cancelled.",
+      "acceptanceCriteria": [
+        "No request is cancelled by an impossible comparison",
+        "Any pin kept is verified and has a rotation plan; otherwise platform trust is used"
+      ],
+      "priority": 12.22,
+      "passes": true,
+      "notes": "Done. The pins could never match, so pinning was removed in favour of platform trust."
+    },
+    {
+      "id": "US-221",
+      "title": "Make reminders fire and stop correctly",
+      "category": "iOS - Reminders",
+      "description": "Reminders are off until the switch is toggled, and they keep firing after a promise is kept, edited or deleted.",
+      "acceptanceCriteria": [
+        "The default is on after permission is granted",
+        "One reconcile function runs on every create, edit, status change and delete"
+      ],
+      "priority": 12.23,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-222",
+      "title": "Treat overdue items consistently everywhere",
+      "category": "iOS - Core",
+      "description": "Items disappear from the widget, watch, Siri and iPad the moment they become overdue.",
+      "acceptanceCriteria": [
+        "One shared definition of open and overdue is used by every surface",
+        "A date-only deadline is overdue after the end of that day"
+      ],
+      "priority": 12.24,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-223",
+      "title": "Extract dates, amounts and names on device",
+      "category": "iOS - Core",
+      "description": "Rule-based items are named Unknown with no deadline or amount, so the free tier produces nothing useful.",
+      "acceptanceCriteria": [
+        "A pure on-device parser fills deadline, amount and counterparty",
+        "At least 20 fixture strings are tested on Linux as well as in Xcode",
+        "Items are tagged with their true source"
+      ],
+      "priority": 12.25,
+      "passes": true,
+      "notes": "Done. Parser fixtures run on Linux in CI and are shared with Android."
+    },
+    {
+      "id": "US-224",
+      "title": "Make the Watch app show real data",
+      "category": "iOS - Watch",
+      "description": "App Groups do not cross devices, so the watch is always empty, and fulfilling writes an invalid status.",
+      "acceptanceCriteria": [
+        "The phone sends snapshots over WatchConnectivity",
+        "Fulfil from the watch writes fulfilled and updates the phone"
+      ],
+      "priority": 12.26,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac and it works on a paired iPhone and Watch."
+    },
+    {
+      "id": "US-225",
+      "title": "Keep everything the user explicitly shares",
+      "category": "iOS - Share Extension",
+      "description": "Low-scoring shares are dropped while the extension says Added to Seddly, and only the first image is used.",
+      "acceptanceCriteria": [
+        "Every shared image is saved or an error is shown",
+        "Unclear items go to review"
+      ],
+      "priority": 12.27,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-226",
+      "title": "Make widget, Live Activity and web links open the item",
+      "category": "iOS - Navigation",
+      "description": "deepLinkCommitmentID is written and never read.",
+      "acceptanceCriteria": [
+        "Links open the item on iPhone and iPad",
+        "A missing item shows a clear message"
+      ],
+      "priority": 12.28,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-227",
+      "title": "Give iPad the full product",
+      "category": "iOS - iPad",
+      "description": "The iPad ledger never scans, reviews, syncs or shows upgrade and empty states.",
+      "acceptanceCriteria": [
+        "Foreground work lives in one coordinator used by both layouts",
+        "iPad has review, empty state, limits and working related links"
+      ],
+      "priority": 12.29,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-228",
+      "title": "Fix App Lock",
+      "category": "iOS - Security",
+      "description": "Unlocking can loop, sheets sit above the lock, the app switcher shows content and Use Passcode does nothing.",
+      "acceptanceCriteria": [
+        "The lock covers sheets and the app switcher",
+        "Passcode fallback works"
+      ],
+      "priority": 12.3,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac and App Lock covers sheets and the app switcher on a device."
+    },
+    {
+      "id": "US-229",
+      "title": "Ask before sending text to AI and say who receives it",
+      "category": "iOS - Privacy",
+      "description": "Five approvals silently turn on automatic sending, and copy says data is never shared while text goes to Anthropic through Supabase.",
+      "acceptanceCriteria": [
+        "Automatic analysis is an explicit choice, off by default",
+        "Copy names the processors and matches the code",
+        "Clipboard access never prompts on activation"
+      ],
+      "priority": 12.31,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-230",
+      "title": "Always allow sign out and account deletion",
+      "category": "iOS - Account",
+      "description": "Sign-in state sticks after a timeout, and a downgraded user cannot delete their server account.",
+      "acceptanceCriteria": [
+        "One observable auth state",
+        "Sign out and Delete Account are available to anyone with an account"
+      ],
+      "priority": 12.32,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-231",
+      "title": "Remove invented reviews, testimonials and referral rewards",
+      "category": "iOS - Trust",
+      "description": "The paywall shows 4.9 with 2,400+ reviews and a testimonial for an app that has never been released, and referrals promise a free month nothing grants.",
+      "acceptanceCriteria": [
+        "All are removed from iOS and Android",
+        "Paywall and onboarding claim only what the code does, per tier",
+        "A test guards against their return"
+      ],
+      "priority": 12.33,
+      "passes": true,
+      "notes": "Done on iOS and Android. Tests on both fail if invented praise or false privacy claims return."
+    },
+    {
+      "id": "US-232",
+      "title": "Fix manual entry, matching and history defects",
+      "category": "iOS - Core",
+      "description": "Attached screenshots and displayed deadlines are discarded, Ann matches Hannah, older free items vanish without explanation, and people with only future promises get an F.",
+      "acceptanceCriteria": [
+        "Each defect is fixed with a test where it is pure logic",
+        "Scores show Not enough data until something has resolved"
+      ],
+      "priority": 12.34,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-233",
+      "title": "Fix dead controls and missing states in the app",
+      "category": "iOS - UX",
+      "description": "Bulk actions, digest time, API token copy, calendar denial and the migration-error advice either do nothing or mislead.",
+      "acceptanceCriteria": [
+        "Every control works or is removed",
+        "Failures are shown with a next step"
+      ],
+      "priority": 12.35,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-234",
+      "title": "Meet accessibility and localization basics on iOS",
+      "category": "iOS - Accessibility",
+      "description": "Low contrast, fixed font sizes, missing labels, no Reduce Motion support and no string catalog.",
+      "acceptanceCriteria": [
+        "Semantic colors meet AA",
+        "Text scales, icons are labelled, motion respects the setting",
+        "A String Catalog exists and money parsing is locale aware"
+      ],
+      "priority": 12.36,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac and VoiceOver and the largest text size are checked. AA contrast and locale-aware money parsing are proven on Linux."
+    },
+    {
+      "id": "US-235",
+      "title": "Run iOS business logic tests without a Mac",
+      "category": "iOS - Test",
+      "description": "No iOS code can be verified unless the self-hosted Mac is online.",
+      "acceptanceCriteria": [
+        "Pure logic is Foundation only and builds as a Swift package on Linux",
+        "CI runs those tests on every push"
+      ],
+      "priority": 12.37,
+      "passes": true,
+      "notes": "Done. `swift test` runs the core on Linux in CI on every push."
+    },
+    {
+      "id": "US-236",
+      "title": "Give the iOS app one consistent visual system",
+      "category": "iOS - Polish",
+      "description": "The accent color is empty, banners stack over each other, Settings has duplicate sections and shared styles are unused.",
+      "acceptanceCriteria": [
+        "Brand color is set and used",
+        "One banner slot",
+        "Settings is organised with legal and support links"
+      ],
+      "priority": 12.38,
+      "passes": false,
+      "notes": "CODE COMPLETE, NOT PROVEN. Written, reviewed by a second agent and typechecked against stand-in Apple frameworks on Linux, but no Xcode has built it and it has never run. Set passes to true only after iOS CI is green on the self-hosted Mac."
+    },
+    {
+      "id": "US-237",
+      "title": "Get the Android app compiling, tested and shrunk",
+      "category": "Android - Build",
+      "description": "The app had never compiled, 11 of 79 tests fail and several tests check pasted copies instead of real code.",
+      "acceptanceCriteria": [
+        "Debug and R8 release builds pass",
+        "All unit tests pass and exercise production code",
+        "Lint passes"
+      ],
+      "priority": 12.39,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-238",
+      "title": "Target API 36 with a supported Billing Library",
+      "category": "Android - Release",
+      "description": "Play has required API 36 for new apps since August 2026 and Billing 7 is past its deadline, so an upload would be rejected.",
+      "acceptanceCriteria": [
+        "compileSdk and targetSdk are 36",
+        "Billing Library is 8 or later",
+        "CI uses the same toolchain"
+      ],
+      "priority": 12.4,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-239",
+      "title": "Capture screenshots by share, picker and scan",
+      "category": "Android - Capture",
+      "description": "No worker is ever enqueued, no permission is requested and shared images are silently dropped.",
+      "acceptanceCriteria": [
+        "Sharing an image or picking one opens a prefilled review",
+        "Pro automatic scanning runs with permission, partial access included",
+        "Failures are retried and never recorded as complete"
+      ],
+      "priority": 12.41,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-240",
+      "title": "Schedule and cancel deadline reminders",
+      "category": "Android - Reminders",
+      "description": "Reminders are only scheduled after a reboot and notification permission is never requested.",
+      "acceptanceCriteria": [
+        "Every create, edit, status change and delete reconciles reminders",
+        "Permission is requested in context",
+        "No exact-alarm permission is declared"
+      ],
+      "priority": 12.42,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-241",
+      "title": "Fix deadlines, overdue status, selection and amounts",
+      "category": "Android - Core",
+      "description": "Deadlines land a day early in the Americas, overdue is never set, multi-select does nothing and $50 is saved without an amount.",
+      "acceptanceCriteria": [
+        "Each is fixed with tests, time zones included",
+        "Confidence uses 0-10 everywhere"
+      ],
+      "priority": 12.43,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-242",
+      "title": "Make Delete All Data delete data",
+      "category": "Android - Privacy",
+      "description": "It clears preferences and leaves every commitment in place after confirming permanent deletion.",
+      "acceptanceCriteria": [
+        "Database, files, alarms, work and preferences are cleared",
+        "A failure is reported"
+      ],
+      "priority": 12.44,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-243",
+      "title": "Add sign-in, anonymous identity and token refresh",
+      "category": "Android - Identity",
+      "description": "There is no sign-in, refresh is a log line, and the anon key is sent as a user token.",
+      "acceptanceCriteria": [
+        "The contract's identity rules are implemented",
+        "Google sign-in is available for Pro+",
+        "Supabase config comes from build config"
+      ],
+      "priority": 12.45,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device. Google sign-in needs a real client id to test."
+    },
+    {
+      "id": "US-244",
+      "title": "Make subscriptions purchasable, restorable and verified",
+      "category": "Android - Billing",
+      "description": "Billing is never initialised and the paywall has no route.",
+      "acceptanceCriteria": [
+        "Paywall is reachable with live prices and renewal terms",
+        "Purchases are acknowledged, verified on the server and restored",
+        "Upgrades replace the old plan; the highest active tier wins",
+        "Free limit is enforced"
+      ],
+      "priority": 12.46,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device. No real Play purchase has been made."
+    },
+    {
+      "id": "US-245",
+      "title": "Fix the AI contract and add on-device extraction",
+      "category": "Android - AI",
+      "description": "Every AI field name is wrong, so results decode as blanks, and free users get nothing from a screenshot.",
+      "acceptanceCriteria": [
+        "Decoding follows the contract with fixture tests",
+        "Free tier extracts date, amount and name on device",
+        "AI text is reviewed or explicitly opted in before sending"
+      ],
+      "priority": 12.47,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-246",
+      "title": "Build the missing Android screens",
+      "category": "Android - UX",
+      "description": "Onboarding, audit log, entity profiles, dispute summary, export and sorting are absent or unreachable.",
+      "acceptanceCriteria": [
+        "Each is reachable and works",
+        "Detail supports full edit, status changes, share and calendar"
+      ],
+      "priority": 12.48,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-247",
+      "title": "Fix app lock, secure storage and network pinning",
+      "category": "Android - Security",
+      "description": "The lock switch does nothing, storage can crash at launch and pins expire on 2027-01-01.",
+      "acceptanceCriteria": [
+        "Lock works with passcode fallback",
+        "Storage recovers from key loss",
+        "Pins are verified with a rotation plan or removed"
+      ],
+      "priority": 12.49,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-248",
+      "title": "Add account deletion, legal links and an accurate Data Safety form",
+      "category": "Android - Account",
+      "description": "DATA_SAFETY.md describes a Delete Account option that does not exist and omits data that is collected.",
+      "acceptanceCriteria": [
+        "Deletion follows the contract",
+        "Privacy, terms and support links are in Settings",
+        "The form matches the code"
+      ],
+      "priority": 12.5,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-249",
+      "title": "Meet accessibility, localization and layout basics on Android",
+      "category": "Android - Accessibility",
+      "description": "All text is hardcoded, swipe actions have no TalkBack equivalent, the nav bar overlaps content and there is no splash or dark theme.",
+      "acceptanceCriteria": [
+        "Strings are resources",
+        "Custom actions and undo exist",
+        "Insets are correct and brand colors are used in light and dark"
+      ],
+      "priority": 12.51,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-250",
+      "title": "Create one real icon and logo for every platform",
+      "category": "Brand",
+      "description": "The iOS icon reads PLACEHOLDER, the watch has none, Android and the website use different marks and the social image is broken.",
+      "acceptanceCriteria": [
+        "One mark is used on iOS, watchOS, Android and web",
+        "Social image and touch icon render correctly"
+      ],
+      "priority": 12.52,
+      "passes": true,
+      "notes": "Done. One mark rendered for iOS, watchOS, Android and web by `npm run brand`; renders were viewed."
+    },
+    {
+      "id": "US-251",
+      "title": "Remove false claims and rewrite the legal pages",
+      "category": "Website - Trust",
+      "description": "A fabricated 5/5 rating is in structured data, privacy claims contradict the code, and the terms cover only Apple.",
+      "acceptanceCriteria": [
+        "No rating, sourced or removed statistics",
+        "Privacy, terms and pricing match the code on both platforms",
+        "No cookie banner for cookies that do not exist"
+      ],
+      "priority": 12.53,
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
+    },
+    {
+      "id": "US-252",
+      "title": "Make the website look like a finished product",
+      "category": "Website - Design",
+      "description": "There are no product visuals or logo, buttons fail contrast and the mobile menu is see-through.",
+      "acceptanceCriteria": [
+        "Accurate product mockups on key pages",
+        "AA contrast, solid mobile menu, visible focus",
+        "Reviewed at 390px and 1440px"
+      ],
+      "priority": 12.54,
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
+    },
+    {
+      "id": "US-253",
+      "title": "Fix app links and calls to action",
+      "category": "Website - Links",
+      "description": "Get notified leads nowhere, the share page uses the wrong URL scheme, and association files hold placeholders or are missing.",
+      "acceptanceCriteria": [
+        "Every call to action does what it says",
+        "Association files are generated from real ids or omitted",
+        "The share page makes no false promise"
+      ],
+      "priority": 12.55,
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
+    },
+    {
+      "id": "US-254",
+      "title": "Add security headers, a generated sitemap and current dependencies",
+      "category": "Website - Platform",
+      "description": "No CSP or HSTS, a hand-written sitemap that disagrees with canonicals, and 20 npm audit findings.",
+      "acceptanceCriteria": [
+        "_headers covers CSP, HSTS and content types",
+        "Sitemap is generated and matches canonicals",
+        "No high or critical audit findings"
+      ],
+      "priority": 12.56,
+      "passes": true,
+      "notes": "Done. Website CI is green; pages were viewed at 390px and 1440px in light and dark; axe is clean; npm audit has no findings. Not yet deployed. Legal text needs a lawyer's review."
+    },
+    {
+      "id": "US-255",
+      "title": "Harden CI and release workflows",
+      "category": "Operations - CI",
+      "description": "Actions float on tags while handling signing secrets, no permissions are set, releases run without tests and the iOS job demands an Xcode the Mac does not have.",
+      "acceptanceCriteria": [
+        "Actions are pinned to commits with Dependabot",
+        "Least-privilege permissions, concurrency and environments",
+        "The iOS job uses the newest installed Xcode on the self-hosted Mac and ignores fork pull requests"
+      ],
+      "priority": 12.57,
+      "passes": true,
+      "notes": "Done. Website, backend, Android, Swift core, SwiftLint and secret scan workflows are green on GitHub. The iOS build job waits for the self-hosted Mac, and the release workflows have never run because they need signing secrets."
+    },
+    {
+      "id": "US-256",
+      "title": "Document the project for operators and security reviewers",
+      "category": "Operations - Docs",
+      "description": "A public repo with no README, security policy or accurate setup guide; SETUP applies one of eight migrations.",
+      "acceptanceCriteria": [
+        "README, SECURITY.md, architecture and an accurate SETUP exist",
+        "A launch checklist lists every manual step and secret",
+        "Privacy manifest and docs match the code"
+      ],
+      "priority": 12.58,
+      "passes": true,
+      "notes": "Done. README, SECURITY, LICENSE, SETUP, ARCHITECTURE and LAUNCH_CHECKLIST."
+    },
+    {
+      "id": "US-182",
+      "title": "Implement Android remote-to-local sync merge",
+      "category": "Android — Sync",
+      "description": "As a Pro+ Android subscriber, I need cloud sync to actually pull remote changes. android/.../service/sync/SyncService.kt returns 0 from the remote merge path with the comment 'For now, return 0 as placeholder for remote data merge'. Push works but pull does not, so a user with both an iPhone and an Android device sees a one-way sync and silent data divergence.",
+      "acceptanceCriteria": [
+        "SyncService fetches remote commitments and entities changed since the last sync timestamp",
+        "Remote records are merged into Room using the same last-write-wins rule the iOS SyncService applies",
+        "Soft-deleted remote records are honoured rather than resurrected",
+        "The returned count reflects the number of records actually merged",
+        "Conflicts and failures are surfaced to the caller rather than swallowed",
+        "Unit tests cover insert, update, delete, and conflict cases"
+      ],
+      "priority": 14,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-183",
+      "title": "Wire the Android home-screen widget to real data",
+      "category": "Android — Widget",
+      "description": "As an Android user, I need the widget to show my actual commitments. android/.../ui/widget/SeddlyWidget.kt renders static content with the comment 'For now, showing static placeholder that will be wired to data', so the widget ships as a decorative tile while the iOS widget shows live data.",
+      "acceptanceCriteria": [
+        "The Glance widget reads upcoming commitments from Room",
+        "It renders the same next-due information the iOS widget shows",
+        "An explicit empty state is rendered when there are no upcoming commitments",
+        "The widget updates when underlying data changes rather than only on manual refresh",
+        "Widget data loading happens off the main thread"
+      ],
+      "priority": 15,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
+      "id": "US-187",
+      "title": "Export and commit Room schemas for migration testing",
+      "category": "Android — Database",
+      "description": "As an Android developer, I need Room schemas under version control. build.gradle.kts sets `room.schemaLocation` to $projectDir/schemas, but android/app/schemas/ does not exist, so no schema JSON has ever been exported. Without a committed schema history, Room migration tests cannot run and a schema change can ship a crash on upgrade for every existing install.",
+      "acceptanceCriteria": [
+        "android/app/schemas/ contains the exported JSON for the current database version",
+        "The schemas directory is committed and not gitignored",
+        "The Room schema location is registered as a test asset directory so migration tests can read it",
+        "A migration test asserts the current schema opens cleanly",
+        "SETUP.md documents that a schema bump requires committing the regenerated JSON"
+      ],
+      "priority": 19,
+      "passes": true,
+      "notes": "Done in Loop 11. Proven by the Android test suite (173 tests), lint and an R8 release build. A second reviewer fixed 17 more bugs with regression tests. Never run on a real device."
+    },
+    {
       "id": "LEAP-001",
       "title": "Entitlement-bound identity so every paid tier actually gets AI, and the server knows who paid",
       "category": "Monetization - Entitlements",
@@ -572,7 +1380,7 @@
       ],
       "priority": 13.05,
       "passes": false,
-      "notes": "Critic: every code claim in the draft was checked against the repo and holds; added the send-silent-push dependency and the exact openKv sites. The edge-runtime claim is stated as something to prove on deploy, since Seddly has no backend stack on the server yet (hub status not-deployed). Competitive rationale (URLs carried from the draft, not re-fetched in this review): Bloop and CaptainShot sell no-account privacy and run no cloud AI; SnapMind requires an account. Account-free plus server-verified entitlement keeps Seddly's privacy pitch while making paid AI real. Every revenue story below depends on this. Size: L. Success metric: share of Pro/Pro+ extraction calls returning 2xx (target >98%), and webhook user-match rate (target 100% of notifications matched to a users row)."
+      "notes": "Loop 11 built the anonymous identity, server verification, entitlement checks, Postgres limiter and retry behaviour (US-201 to US-204, US-216, US-218). Left: the StoreKit test-session tests and a live extraction call need Xcode and a deployed backend. Critic: every code claim in the draft was checked against the repo and holds; added the send-silent-push dependency and the exact openKv sites. The edge-runtime claim is stated as something to prove on deploy, since Seddly has no backend stack on the server yet (hub status not-deployed). Competitive rationale (URLs carried from the draft, not re-fetched in this review): Bloop and CaptainShot sell no-account privacy and run no cloud AI; SnapMind requires an account. Account-free plus server-verified entitlement keeps Seddly's privacy pitch while making paid AI real. Every revenue story below depends on this. Size: L. Success metric: share of Pro/Pro+ extraction calls returning 2xx (target >98%), and webhook user-match rate (target 100% of notifications matched to a users row)."
     },
     {
       "id": "LEAP-002",
@@ -610,7 +1418,7 @@
       ],
       "priority": 13.14,
       "passes": false,
-      "notes": "Critic: the draft said free users cannot backfill at all. That is false: BackfillView is presented from OnboardingView.swift:21 and LedgerView.swift:334 for every tier; the real gap is that no tier gets AI on backfill and the rule path extracts almost nothing. The fabricated social proof and the false referral promise were moved here from the replaced LEAP-017 and LEAP-006, because this is the funnel that lands on those screens. The draft's '~5x' RevenueCat figure is removed from the claim; re-read the cited report before quoting any multiple. Competitive rationale (draft's citations, not re-fetched): iOS 26 Visual Intelligence and Pixel Screenshots act on one screenshot at a time; a library-wide promise count is something neither shows. Size: M. Success metric: share of installs completing backfill, trial starts per backfill result view, and trial-to-paid from App Store Connect."
+      "notes": "Loop 11 built on-device extraction, reminders for detected dates, honest paywall copy and trials on all plans (US-217, US-221, US-223, US-231). Left: the blurred results screen that leads from backfill to the paywall, AI backfill for paid plans if still wanted, and an Xcode run. Critic: the draft said free users cannot backfill at all. That is false: BackfillView is presented from OnboardingView.swift:21 and LedgerView.swift:334 for every tier; the real gap is that no tier gets AI on backfill and the rule path extracts almost nothing. The fabricated social proof and the false referral promise were moved here from the replaced LEAP-017 and LEAP-006, because this is the funnel that lands on those screens. The draft's '~5x' RevenueCat figure is removed from the claim; re-read the cited report before quoting any multiple. Competitive rationale (draft's citations, not re-fetched): iOS 26 Visual Intelligence and Pixel Screenshots act on one screenshot at a time; a library-wide promise count is something neither shows. Size: M. Success metric: share of installs completing backfill, trial starts per backfill result view, and trial-to-paid from App Store Connect."
     },
     {
       "id": "LEAP-004",

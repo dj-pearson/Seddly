@@ -1,0 +1,174 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { EMAIL } from '../../config';
+---
+
+<BaseLayout
+  title="Your data in Seddly"
+  description="What stays on your phone, what is sent, who receives it and how long it is kept, for each Seddly plan. Written in plain language."
+>
+  <div class="wrap page-head">
+    <h1>Your data, plainly</h1>
+    <p class="lede">
+      Screenshots hold private conversations, often with people who never agreed to be in an app. So most of Seddly runs on
+      your phone, and this page lists every exception.
+    </p>
+  </div>
+
+  <div class="wrap">
+    <table class="plans">
+      <thead>
+        <tr><th scope="col">Plan</th><th scope="col">What leaves your phone</th><th scope="col">Who receives it</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">Free</th>
+          <td>None of your content. There is no account, and the app sends us nothing. On Android, see the note on Google below.</td>
+          <td>Nobody receives your content</td>
+        </tr>
+        <tr>
+          <th scope="row">Pro</th>
+          <td>Proof of your purchase, tied to a random ID. The text of a screenshot, if you send it for AI reading.</td>
+          <td>Seddly’s server, hosted by Supabase. The text goes on to Anthropic.</td>
+        </tr>
+        <tr>
+          <th scope="row">Pro+</th>
+          <td>
+            The same as Pro. If you sign in to sync: your ledger, including the text of each promise and your notes. If you
+            ask for a dispute summary: the promises it covers.
+          </td>
+          <td>Seddly’s server, hosted by Supabase. AI requests go on to Anthropic.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="wrap body">
+    <div class="prose">
+      <h2>Your pictures are never uploaded</h2>
+      <p>
+        The words are read on the phone by Apple Vision or Google ML Kit. No plan uploads the image. Seddly asks for access
+        to photos only to find screenshots, and you can share single images to it instead.
+      </p>
+
+      <p>
+        On Android, Google’s text recognition library reports technical data to Google, such as the phone model, an
+        installation ID, speed and errors, on every plan. It does not include the picture or the words. (<a
+          href="https://developers.google.com/ml-kit/android-data-disclosure">What Google collects</a>)
+      </p>
+
+      <h2>What AI reading sends</h2>
+      <p>
+        On a paid plan, Seddly can send the words from a screenshot to Claude, an AI model made by Anthropic. The text can
+        include names, phone numbers and anything else that was on the screen. You see it before it is sent, and you can
+        cancel. Automatic sending is off unless you turn it on.
+      </p>
+      <p>
+        We do not save the text on our server when it is being read. We log that a request was made, when, and how long the
+        text was. Anthropic says it deletes API text within 30 days, with exceptions for the law and for enforcing its
+        usage policy, and that it does not train its models on it by default. (<a
+          href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data"
+          >Anthropic on retention</a
+        >, <a href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">on training</a>)
+      </p>
+
+      <h2>Pro without an account</h2>
+      <p>
+        When you buy Pro, the app creates a random ID on our server so that it knows you paid. We do not ask for a name or an
+        email address. It is still an identifier: your purchase and your AI requests are recorded against it.
+      </p>
+
+      <h2>Sync is a real copy</h2>
+      <p>
+        Sync puts a copy of your ledger on our server so that your other devices can read it. It is encrypted on the way and
+        kept apart from other users’ data, but it is not end-to-end encrypted: we could technically read it. If that matters
+        for what you are tracking, do not turn on sync.
+      </p>
+
+      <h2>No tracking</h2>
+      <p>
+        We add no analytics or advertising tools to the apps, we do not sell data, and this website sets no cookies.
+      </p>
+
+      <h2>You are in control</h2>
+      <ul>
+        <li>Export your ledger as CSV or JSON on any plan.</li>
+        <li>See a log of what was sent from your phone, in Seddly’s settings.</li>
+        <li><a href="/delete-account/">Delete your account</a> and the server copy with it.</li>
+        <li>Never use AI or sync, even on a paid plan.</li>
+      </ul>
+      <p>
+        The full detail is in the <a href="/privacy/legal/">privacy policy</a>. Questions go to <a
+          href={`mailto:${EMAIL.privacy}`}>{EMAIL.privacy}</a
+        >.
+      </p>
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  .plans {
+    border-top: 1px solid var(--rule-strong);
+  }
+
+  .plans th:first-child {
+    width: 14%;
+  }
+
+  .plans td {
+    width: 43%;
+  }
+
+  .body {
+    padding-block: clamp(48px, 7vw, 88px) clamp(64px, 9vw, 112px);
+  }
+
+  .prose > h2:first-child {
+    margin-top: 0;
+  }
+
+  @media (max-width: 640px) {
+    .plans thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+
+    .plans,
+    .plans tbody,
+    .plans tr,
+    .plans th,
+    .plans td {
+      display: block;
+      width: 100% !important;
+    }
+
+    .plans tr {
+      padding-block: 18px;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .plans th,
+    .plans td {
+      padding: 2px 0;
+      border: 0;
+    }
+
+    .plans th {
+      font-size: 1.125rem;
+      font-weight: 600;
+    }
+
+    .plans td:last-child {
+      margin-top: 6px;
+      color: var(--muted);
+    }
+
+    .plans td:last-child::before {
+      content: 'Goes to: ';
+      font-weight: 600;
+    }
+  }
+</style>

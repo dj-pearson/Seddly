@@ -13,7 +13,9 @@ import java.util.UUID
 @Entity(
     tableName = "entities",
     indices = [
-        Index(value = ["name"], unique = true)
+        // Not unique: a deleted profile keeps its row until the deletion has synced,
+        // and two devices can each create the same name. Lookups go through EntityMatcher.
+        Index(value = ["name"])
     ]
 )
 data class EntityProfile(
@@ -29,39 +31,11 @@ data class EntityProfile(
     val updatedAt: Long = System.currentTimeMillis(),
 
     @ColumnInfo(name = "deleted_at")
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+
+    @ColumnInfo(name = "needs_sync", defaultValue = "1")
+    val needsSync: Boolean = true,
+
+    @ColumnInfo(name = "last_synced_at")
+    val lastSyncedAt: Long? = null
 )
-
-/**
- * Aggregated entity stats computed from commitments.
- */
-data class EntityWithStats(
-    val id: String,
-    val name: String,
-    val totalCommitments: Int,
-    val fulfilledCount: Int,
-    val overdueCount: Int,
-    val pendingCount: Int,
-    val disputedCount: Int,
-    val dismissedCount: Int
-) {
-    val fulfillmentRate: Double
-        get() = if (totalCommitments > 0) fulfilledCount.toDouble() / totalCommitments else 0.0
-
-    val accountabilityScore: Int
-        get() {
-            if (totalCommitments == 0) return 0
-            val base = (fulfilledCount.toDouble() / totalCommitments) * 100
-            val penalty = (overdueCount.toDouble() / totalCommitments) * 30
-            return (base - penalty).toInt().coerceIn(0, 100)
-        }
-
-    val accountabilityGrade: String
-        get() = when {
-            accountabilityScore >= 90 -> "A"
-            accountabilityScore >= 80 -> "B"
-            accountabilityScore >= 70 -> "C"
-            accountabilityScore >= 60 -> "D"
-            else -> "F"
-        }
-}

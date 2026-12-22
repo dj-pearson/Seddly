@@ -1,32 +1,22 @@
 import SwiftUI
 
+/// How sure the detection was. Nothing for items added by hand.
 struct ConfidenceBadgeView: View {
     let score: Int
-    @ScaledMetric(relativeTo: .caption2) private var badgeSize: CGFloat = 24
 
     var body: some View {
         if score > 0 {
-            Text("\(score)")
-                .font(.caption2)
-                .fontWeight(.bold)
-                .foregroundStyle(.white)
-                .frame(width: badgeSize, height: badgeSize)
-                .background(badgeColor)
-                .clipShape(Circle())
-                .accessibilityLabel("Confidence: \(confidenceLevel), \(score) out of 10")
+            TagView(label, color: SeddlyColors.muted, wash: SeddlyColors.mutedWash)
+                .accessibilityLabel("Detection: \(label), \(score) out of 10")
         }
     }
 
-    private var confidenceLevel: String {
+    private var label: String {
         switch score {
-        case 8...10: "High"
-        case 5...7: "Medium"
-        default: "Low"
+        case 8...: String(localized: "Clear match")
+        case 5...7: String(localized: "Likely match")
+        default: String(localized: "Unclear match")
         }
-    }
-
-    private var badgeColor: Color {
-        SeddlyColors.confidence(score)
     }
 }
 

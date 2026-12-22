@@ -1,108 +1,39 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import Post from '../../layouts/Post.astro';
 ---
 
-<BaseLayout title="The Accountability Gap: Why People Break Promises and How to Close It — Seddly Blog" description="Most broken promises aren't malicious — they're forgotten. Here's how to close the accountability gap.">
-  <script type="application/ld+json" set:html={JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "Article",
-    "headline": "The Accountability Gap: Why People Break Promises and How to Close It",
-    "description": "Most broken promises aren't malicious — they're forgotten. Here's how to close the accountability gap.",
-    "datePublished": "2026-03-23",
-    "dateModified": "2026-04-06",
-    "author": {
-      "@type": "Organization",
-      "name": "Seddly Team"
-    },
-    "publisher": {
-      "@type": "Organization",
-      "name": "Seddly",
-      "url": "https://seddly.com",
-      "logo": { "@type": "ImageObject", "url": "https://seddly.com/apple-touch-icon.png" }
-    },
-    "mainEntityOfPage": {
-      "@type": "WebPage",
-      "@id": "https://seddly.com/blog/accountability-gap"
-    },
-    "keywords": ["accountability gap", "broken promises", "promise tracking", "commitment tracking", "follow through"]
-  })} />
-  <script type="application/ld+json" set:html={JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [
-      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://seddly.com" },
-      { "@type": "ListItem", "position": 2, "name": "Blog", "item": "https://seddly.com/blog" },
-      { "@type": "ListItem", "position": 3, "name": "The Accountability Gap" }
-    ]
-  })} />
-  <article class="blog-post">
-    <header>
-      <span class="category">Product</span>
-      <h1>The Accountability Gap: Why People Break Promises and How to Close It</h1>
-      <time datetime="2026-03-23">March 23, 2026</time>
-    </header>
+<Post slug="accountability-gap">
+  <p>
+    The contractor said he would be back by the end of the week. The insurer said ten business days. A colleague said first
+    thing tomorrow. None of it happened, and most of them probably meant it when they said it.
+  </p>
 
-    <p>Your contractor said he'd come back to finish the job "by end of week." Your insurance company said they'd process the claim "within 10 business days." Your coworker said they'd send the document "first thing tomorrow."</p>
+  <h2>Usually nobody wrote it down</h2>
+  <p>
+    The person who promised to fix your AC on Friday may have promised three other people the same thing. A part did not
+    arrive, another job ran over, and your promise lived only in a text thread they have not opened since.
+  </p>
+  <p>
+    You did not write it down either. You took a screenshot, which feels like keeping a record, but a photo library does not
+    tap you on the shoulder on Friday.
+  </p>
 
-    <p>None of them followed through. And here's the uncomfortable truth: most of them genuinely intended to.</p>
+  <h2>Why an ordinary reminder falls short</h2>
+  <p>
+    You could set one: “Check on AC.” When it goes off, you still have to find the message, work out what was said and write
+    the follow-up. So you put it off, and by then a week has gone.
+  </p>
+  <p>A useful reminder brings the context with it: who said it, the exact words, and the date they chose.</p>
 
-    <h2>Broken Promises Are a Systems Problem</h2>
-
-    <p>The person who promises to fix your AC by Friday probably means it when they say it. But they also promised three other tenants the same thing. And the parts didn't arrive on time. And something else came up.</p>
-
-    <p>The promise didn't fail because of bad intent. It failed because nobody was tracking it. There's no system — on either side — that turns a verbal or written commitment into a tracked, deadline-enforced obligation.</p>
-
-    <p>This is the accountability gap: the space between a promise being made and a promise being kept, where nothing happens because nobody is watching.</p>
-
-    <h2>The Cost of the Gap</h2>
-
-    <p>The accountability gap has real costs:</p>
-
-    <ul>
-      <li><strong>Financial:</strong> Security deposits not returned. Invoices not paid on time. Warranty claims that "fall through the cracks." The FTC estimates consumers lose billions annually to unfulfilled commitments from businesses.</li>
-      <li><strong>Emotional:</strong> The stress of wondering whether someone will follow through. The frustration of chasing. The helplessness of having no leverage.</li>
-      <li><strong>Time:</strong> The hours spent scrolling through messages, composing follow-up emails, sitting on hold, explaining the situation to yet another customer service representative.</li>
-    </ul>
-
-    <h2>Why Reminders Don't Work</h2>
-
-    <p>You could set a reminder: "Check if landlord fixed AC on Friday." But that reminder doesn't carry the context. When it fires, you have to remember what was promised, go find the original message, figure out exactly what was said, and then compose a follow-up. That's 15 minutes of cognitive overhead per commitment.</p>
-
-    <p>Multiply that by every promise made to you in a month — from landlords, clients, service providers, sellers, insurance companies — and you're looking at hours of work just to hold people accountable.</p>
-
-    <h2>Closing the Gap</h2>
-
-    <p>The accountability gap closes when three things happen:</p>
-
-    <ol>
-      <li><strong>Capture:</strong> The promise is recorded the moment it's made, with zero effort from you.</li>
-      <li><strong>Track:</strong> The deadline is monitored automatically, with alerts when it approaches and escalation when it passes.</li>
-      <li><strong>Compile:</strong> When things go wrong, the evidence is already organized — a timeline of promises and failures, ready to send.</li>
-    </ol>
-
-    <p>That's what Seddly does. You already take screenshots of promises. Seddly turns those screenshots into a system that does the tracking, monitoring, and compiling that you'd otherwise have to do manually.</p>
-
-    <p>The gap doesn't close by trusting people more. It closes by making accountability frictionless.</p>
-
-    <div class="cta-box">
-      <p>Close the accountability gap.</p>
-      <a href="/#download" class="cta">Get Seddly</a>
-    </div>
-  </article>
-</BaseLayout>
-
-<style>
-  .blog-post { max-width: 700px; margin: 0 auto; padding: 6rem 2rem 4rem; }
-  header { margin-bottom: 2rem; }
-  .category { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-accent); }
-  h1 { font-size: 2rem; font-weight: 800; margin: 0.5rem 0; line-height: 1.2; }
-  time { font-size: 0.85rem; color: var(--color-text-muted); }
-  h2 { font-size: 1.4rem; margin-top: 2.5rem; margin-bottom: 1rem; text-align: left; }
-  p { color: var(--color-text-muted); font-size: 1rem; line-height: 1.8; margin-bottom: 1.2rem; }
-  ul, ol { color: var(--color-text-muted); padding-left: 1.5rem; margin-bottom: 1.5rem; }
-  li { margin-bottom: 0.7rem; line-height: 1.6; }
-  .cta-box { text-align: center; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; padding: 2rem; margin-top: 3rem; }
-  .cta-box p { color: var(--color-text); font-weight: 600; font-size: 1.1rem; }
-  .cta { display: inline-block; background: var(--color-accent); color: white; padding: 0.8rem 2rem; border-radius: 10px; font-weight: 700; }
-  .cta:hover { background: var(--color-accent-hover); color: white; }
-</style>
+  <h2>What helps</h2>
+  <ol>
+    <li><strong>Capture it when it is said.</strong> If it takes more than a few seconds, you will not do it.</li>
+    <li><strong>Give it a date.</strong> If they did not offer one, ask.</li>
+    <li><strong>Follow up the next day.</strong> Quote them. Stay polite. Most people will be glad of the nudge.</li>
+    <li><strong>Notice patterns.</strong> One slip is life. The fourth is information.</li>
+  </ol>
+  <p>
+    That list is the whole idea behind Seddly. You share the screenshot, and it keeps the words, the person and the date, and
+    brings them back when they matter. You can also do all of it with a notebook. The part that counts is doing it on the day.
+  </p>
+</Post>

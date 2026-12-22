@@ -2,301 +2,164 @@ import SwiftUI
 
 struct EntityProfileView: View {
     let entity: LocalEntity
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.authService) private var authService
-    @Environment(SubscriptionService.self) private var subscriptionService
-    @State private var disputeSummary: String?
-    @State private var isGeneratingSummary = false
-    @State private var showingSummary = false
-    @State private var summaryError: String?
+    @Environment(AppServices.self) private var services
+    @Environment(SubscriptionService.self) private var subscription
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var summary: DisputeSummary?
+    @State private var isWriting = false
+    @State private var isConfirming = false
+
+    private var timeline: [LocalCommitment] {
+        LedgerViewModel.shownHistory(entity.commitments, tier: subscription.currentTier)
+            .sorted { $0.createdAt > $1.createdAt }
+    }
 
     var body: some View {
         List {
             Section {
-                HStack {
-                    StatView(title: "Total", value: "\(entity.totalCommitments)")
-                    Divider()
-                    StatView(title: "Fulfilled", value: "\(entity.fulfilledCount)")
-                    Divider()
-                    StatView(title: "Overdue", value: "\(entity.overdueCount)")
-                    Divider()
-                    StatView(
-                        title: "Rate",
-                        value: entity.fulfillmentRate.formatted(.percent.precision(.fractionLength(0)))
-                    )
-                }
-                .padding(.vertical, 8)
-
-                // Accountability Score
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .stroke(Color.secondary.opacity(0.2), lineWidth: 6)
-                            .frame(width: 50, height: 50)
-                        Circle()
-                            .trim(from: 0, to: Double(entity.accountabilityScore) / 100.0)
-                            .stroke(scoreColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                            .frame(width: 50, height: 50)
-                            .rotationEffect(.degrees(-90))
-                        Text(entity.accountabilityGrade)
-                            .font(.title3.bold())
-                            .foregroundStyle(scoreColor)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accountability Score")
-                            .font(.subheadline.weight(.medium))
-                        Text("\(entity.accountabilityScore)/100")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    ShareLink(item: entity.shareableScoreCard) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.subheadline)
-                    }
-                }
-                .padding(.vertical, 4)
-
-                if let avgDays = averageFulfillmentDays {
-                    HStack {
-                        Image(systemName: "clock")
-                            .foregroundStyle(.secondary)
-                        Text("Average fulfillment: \(avgDays) days")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                scoreRow
+                stats
             }
-
-            if subscriptionService.currentTier >= .proPlus {
-                Section {
-                    Button {
-                        generateDisputeSummary()
-                    } label: {
-                        HStack {
-                            Label("Generate Dispute Summary", systemImage: "doc.text")
-                            Spacer()
-                            if isGeneratingSummary {
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .disabled(isGeneratingSummary || entity.commitments.isEmpty)
-
-                    NavigationLink {
-                        EscalationLetterView(entity: entity)
-                    } label: {
-                        Label("Draft Escalation Letter", systemImage: "envelope.badge.person.crop")
-                    }
-                    .disabled(entity.commitments.isEmpty)
-
-                    if let summaryError {
-                        HStack {
-                            Image(systemName: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
-                            Text("AI unavailable — using local summary. \(summaryError)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Retry") {
-                                generateDisputeSummary()
-                            }
-                            .font(.caption)
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-            }
-
+            documentSection
             Section("Timeline") {
-                ForEach(entity.commitments.sorted { $0.createdAt > $1.createdAt }) { commitment in
-                    NavigationLink(value: commitment) {
-                        HStack(spacing: 12) {
-                            // Timeline node
-                            VStack(spacing: 2) {
-                                Circle()
-                                    .fill(nodeColor(for: commitment))
-                                    .frame(width: 12, height: 12)
-                                Text(commitment.status.label)
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(nodeColor(for: commitment))
-                                    .lineLimit(1)
-                            }
-                            .frame(width: 40)
-                            .accessibilityLabel("Status: \(commitment.status.label)")
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(commitment.summary)
-                                    .font(.subheadline)
-                                    .lineLimit(2)
-
-                                HStack {
-                                    Text(commitment.createdAt, style: .date)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-
-                                    if let deadline = commitment.deadline {
-                                        Text("Due: \(deadline, style: .date)")
-                                            .font(.caption)
-                                            .foregroundStyle(commitment.isOverdue ? .red : .secondary)
-                                    }
-                                }
-
-                                Text(commitment.status.label)
-                                    .font(.caption2)
-                                    .fontWeight(.medium)
-                                    .foregroundStyle(nodeColor(for: commitment))
-                            }
-                        }
+                ForEach(timeline) { commitment in
+                    NavigationLink(value: LedgerRoute.commitment(commitment)) {
+                        CommitmentTimelineRow(commitment: commitment)
                     }
+                }
+            }
+            if entity.commitments.count > timeline.count {
+                Section {
+                    HiddenHistoryText(count: entity.commitments.count - timeline.count)
+                    NavigationLink("See plans") { SubscriptionView() }
                 }
             }
         }
         .navigationTitle(entity.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: LocalCommitment.self) { commitment in
-            CommitmentDetailView(commitment: commitment)
-        }
-        .sheet(isPresented: $showingSummary) {
-            if let disputeSummary {
-                DisputeSummaryView(
-                    entityName: entity.name,
-                    summary: disputeSummary
-                )
-            }
-        }
-    }
-
-    private var averageFulfillmentDays: Int? {
-        let fulfilled = entity.commitments.filter { $0.status == .fulfilled }
-        guard !fulfilled.isEmpty else { return nil }
-
-        let totalDays = fulfilled.reduce(0) { sum, commitment in
-            let days = Calendar.current.dateComponents(
-                [.day],
-                from: commitment.createdAt,
-                to: commitment.updatedAt
-            ).day ?? 0
-            return sum + days
-        }
-
-        return totalDays / fulfilled.count
-    }
-
-    private var scoreColor: Color {
-        switch entity.accountabilityScore {
-        case 80...100: .green
-        case 60..<80: .yellow
-        case 40..<60: .orange
-        default: .red
-        }
-    }
-
-    private func nodeColor(for commitment: LocalCommitment) -> Color {
-        switch commitment.status {
-        case .pending: .blue
-        case .fulfilled: .green
-        case .overdue: .red
-        case .disputed: .orange
-        case .dismissed: .gray
-        }
-    }
-
-    private func generateDisputeSummary() {
-        isGeneratingSummary = true
-        summaryError = nil
-
-        Task { @MainActor in
-            // Start a 15-second timeout
-            let timeoutTask = Task {
-                try? await Task.sleep(for: .seconds(15))
-                if isGeneratingSummary {
-                    isGeneratingSummary = false
-                    summaryError = "Request timed out. Please try again."
-                    disputeSummary = DisputeSummaryService.generateLocalSummary(
-                        entityName: entity.name,
-                        commitments: entity.commitments
-                    )
-                    showingSummary = true
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                ShareLink(item: entity.shareableScoreCard) {
+                    Label("Share this overview", systemImage: "square.and.arrow.up")
                 }
             }
-            defer { timeoutTask.cancel() }
+        }
+        .sheet(item: $summary) { DisputeSummaryView(summary: $0) }
+    }
 
-            guard let cfg = AppConfiguration.supabase else {
-                // No Supabase URL configured — use local fallback
-                disputeSummary = DisputeSummaryService.generateLocalSummary(
-                    entityName: entity.name,
-                    commitments: entity.commitments
-                )
-                isGeneratingSummary = false
-                showingSummary = true
-                return
+    // MARK: - Overview
+
+    private var stats: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SeddlySpacing.lg))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: SeddlySpacing.md))
+        return layout {
+            stat("Commitments", entity.totalCommitments.formatted())
+            stat("Fulfilled", entity.fulfilledCount.formatted(), color: SeddlyColors.fulfilled)
+            stat("Overdue", entity.overdueCount.formatted(), color: SeddlyColors.overdue)
+        }
+        .padding(.vertical, SeddlySpacing.xs)
+    }
+
+    private func stat(_ title: LocalizedStringKey, _ value: String, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: SeddlySpacing.xxs) {
+            Text(value)
+                .font(.title2.bold())
+                .monospacedDigit()
+                .foregroundStyle(color)
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(SeddlyColors.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var scoreRow: some View {
+        VStack(alignment: .leading, spacing: SeddlySpacing.xs) {
+            if let rate = entity.score.rate, let explanation = entity.scoreExplanation {
+                Text(rate, format: .percent.precision(.fractionLength(0)))
+                    .font(.largeTitle.bold())
+                    .monospacedDigit()
+                Text(explanation)
+                    .font(.subheadline)
+                    .foregroundStyle(SeddlyColors.muted)
+            } else {
+                Text("Not enough data")
+                    .font(.title2.bold())
+                Text("A score appears once a commitment has been fulfilled or missed.")
+                    .font(.subheadline)
+                    .foregroundStyle(SeddlyColors.muted)
             }
+        }
+        .padding(.vertical, SeddlySpacing.xs)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("person.score")
+    }
 
-            let endpointURL = cfg.url.appendingPathComponent("functions/v1/generate-dispute-summary")
-            let token = await authService.validAccessToken()
-            let service = DisputeSummaryService(endpointURL: endpointURL, authToken: token)
+    // MARK: - Documents
 
-            do {
-                // Try AI-powered summary via Edge Function
-                let summary = try await service.generateSummary(
-                    entityName: entity.name,
-                    commitments: entity.commitments,
-                    context: modelContext
-                )
-                disputeSummary = summary
-            } catch DisputeSummaryService.DisputeSummaryError.unauthorized {
-                // Token expired mid-request — refresh and retry once
-                if let newToken = await authService.handleUnauthorizedResponse() {
-                    let retryService = DisputeSummaryService(endpointURL: endpointURL, authToken: newToken)
-                    if let summary = try? await retryService.generateSummary(
-                        entityName: entity.name,
-                        commitments: entity.commitments,
-                        context: modelContext
-                    ) {
-                        disputeSummary = summary
-                    } else {
-                        summaryError = "Retry failed after token refresh."
-                        disputeSummary = DisputeSummaryService.generateLocalSummary(
-                            entityName: entity.name,
-                            commitments: entity.commitments
-                        )
+    @ViewBuilder
+    private var documentSection: some View {
+        if subscription.currentTier >= .proPlus {
+            Section("Documents") {
+                Button {
+                    isConfirming = true
+                } label: {
+                    LabeledContent {
+                        if isWriting { ProgressView() }
+                    } label: {
+                        Label("Dispute summary", systemImage: "doc.text")
                     }
-                } else {
-                    summaryError = "Session expired. Please sign in again."
-                    disputeSummary = DisputeSummaryService.generateLocalSummary(
-                        entityName: entity.name,
-                        commitments: entity.commitments
-                    )
                 }
-            } catch {
-                // Fallback to local generation
-                summaryError = error.localizedDescription
-                disputeSummary = DisputeSummaryService.generateLocalSummary(
-                    entityName: entity.name,
-                    commitments: entity.commitments
-                )
-            }
+                .disabled(isWriting || entity.commitments.isEmpty)
+                .confirmationDialog("Dispute summary", isPresented: $isConfirming, titleVisibility: .visible) {
+                    Button("Send and write with AI") { Task { await writeWithAI() } }
+                    Button("Make a timeline on this device") { summary = localSummary() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("With AI, the name, promises, dates, amounts and statuses go to Seddly's server, hosted by Supabase, and then to Anthropic. Notes and screenshots aren't sent.")
+                }
 
-            isGeneratingSummary = false
-            showingSummary = true
+                NavigationLink(value: LedgerRoute.letter(entity)) {
+                    Label("Escalation letter", systemImage: "envelope")
+                }
+                .disabled(entity.commitments.isEmpty)
+            }
+        } else {
+            Section {
+                NavigationLink {
+                    SubscriptionView()
+                } label: {
+                    Label("Dispute summaries and letters come with Pro+", systemImage: "doc.text")
+                }
+            }
+        }
+    }
+
+    private func localSummary(because problem: String? = nil) -> DisputeSummary {
+        DisputeSummary(
+            entityName: entity.name,
+            text: DisputeSummaryService.generateLocalSummary(entityName: entity.name, commitments: entity.commitments),
+            problem: problem
+        )
+    }
+
+    private func writeWithAI() async {
+        isWriting = true
+        defer { isWriting = false }
+        do {
+            summary = DisputeSummary(entityName: entity.name, text: try await services.disputeSummary(for: entity))
+        } catch {
+            summary = localSummary(because: error.localizedDescription)
         }
     }
 }
 
-private struct StatView: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.title2)
-                .fontWeight(.bold)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
+struct DisputeSummary: Identifiable {
+    let id = UUID()
+    let entityName: String
+    let text: String
+    /// Why this is the version made on the device, if AI was asked for.
+    var problem: String?
 }

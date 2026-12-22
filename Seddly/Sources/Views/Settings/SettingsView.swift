@@ -1,323 +1,380 @@
-import SwiftUI
-import SwiftData
 import AuthenticationServices
+import SwiftUI
 
 struct SettingsView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(SubscriptionService.self) private var subscriptionService
-    @Environment(BiometricService.self) private var biometricService
-    @Environment(\.authService) private var authService
-    private static let appGroupDefaults = UserDefaults(suiteName: AppConstants.appGroupIdentifier)
-    @AppStorage("offlineMode", store: appGroupDefaults) private var offlineMode = false
-    @AppStorage("autoAnalyze", store: appGroupDefaults) private var autoAnalyze = false
-    @AppStorage("approvedExtractionCount", store: appGroupDefaults) private var approvedExtractionCount = 0
-    @AppStorage("isSignedIn", store: appGroupDefaults) private var isSignedIn = false
-    @AppStorage("signedInEmail", store: appGroupDefaults) private var signedInEmail = ""
-    @State private var showDeleteConfirmation = false
-    @State private var isDeletingAccount = false
-    @State private var showDeleteError = false
-    @State private var deleteErrorMessage = ""
-    @AppStorage("notificationsEnabled", store: appGroupDefaults) private var notificationsEnabled = true
-    @State private var dailyDigestTime = DateComponents(hour: 20, minute: 0)
-    @State private var signInError: String?
+    @Environment(AppServices.self) private var services
+    @Environment(SubscriptionService.self) private var subscription
+    @Environment(\.openURL) private var openURL
+    @AppStorage(AppGroupDefaults.Key.notificationsEnabled, store: AppGroupDefaults.store)
+    private var notificationsEnabled = true
+    @State private var digestTime = DigestNotificationService.time
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Photo Access") {
-                    NavigationLink("What Seddly Can See") {
-                        PrivacyInfoView()
-                    }
-                    Button("Manage in Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
-                }
-
-                // US-150: App Lock
-                Section {
-                    appLockToggle
-                } header: {
-                    Text("Privacy")
-                } footer: {
-                    appLockFooter
-                }
-
-                if subscriptionService.currentTier >= .pro {
-                    Section("AI Processing") {
-                        Toggle("Offline Mode", isOn: $offlineMode)
-                        Text("All processing stays on your device. Commitment detection may be less accurate.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        if !offlineMode {
-                            Toggle("Auto-analyze screenshots", isOn: $autoAnalyze)
-                                .disabled(approvedExtractionCount < AppConstants.autoApproveAfterCount && !autoAnalyze)
-                            if autoAnalyze {
-                                Text("Screenshots are sent for AI analysis without review. Medium-confidence items are added directly to your ledger.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            } else if approvedExtractionCount >= AppConstants.autoApproveAfterCount {
-                                Text("You've approved \(approvedExtractionCount) extractions — auto-analyze is now available!")
-                                    .font(.caption)
-                                    .foregroundStyle(.accent)
-                            } else {
-                                Text("You've approved \(approvedExtractionCount) of \(AppConstants.autoApproveAfterCount) extractions needed to unlock auto-analyze.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                Section("Notifications") {
-                    Toggle("Deadline Alerts", isOn: $notificationsEnabled)
-                        .onChange(of: notificationsEnabled) { _, enabled in
-                            if !enabled {
-                                UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-                            }
-                        }
-                    if notificationsEnabled {
-                        DatePicker(
-                            "Daily Digest Time",
-                            selection: Binding(
-                                get: {
-                                    Calendar.current.date(from: dailyDigestTime) ?? Date.now
-                                },
-                                set: {
-                                    dailyDigestTime = Calendar.current.dateComponents([.hour, .minute], from: $0)
-                                    // Persist for background/foreground digest scheduling
-                                    let components = Calendar.current.dateComponents([.hour, .minute], from: $0)
-                                    (UserDefaults(suiteName: AppConstants.appGroupIdentifier) ?? .standard).set(
-                                        ["hour": components.hour ?? 20, "minute": components.minute ?? 0],
-                                        forKey: "dailyDigestTime"
-                                    )
-                                }
-                            ),
-                            displayedComponents: .hourAndMinute
-                        )
-                    }
-                    // US-152: Let users see and cancel individual scheduled
-                    // deadline reminders without dropping into iOS Settings.
-                    NavigationLink("Scheduled Reminders") {
-                        ReminderListView()
-                    }
-                }
-
-                Section("Subscription") {
-                    NavigationLink("Manage Subscription") {
+                Section("Plan") {
+                    NavigationLink {
                         SubscriptionView()
+                    } label: {
+                        LabeledContent("Subscription", value: subscription.currentTier.displayName)
                     }
-                    NavigationLink("Refer a Friend") {
-                        ReferralView()
-                    }
-
-                    if subscriptionService.currentTier == .proPlus {
-                        if isSignedIn {
-                            LabeledContent("Account", value: signedInEmail.isEmpty ? "Signed In" : signedInEmail)
-                        } else {
-                            SignInWithAppleButton(.signIn) { request in
-                                request.requestedScopes = [.email]
-                            } onCompletion: { result in
-                                handleAppleSignIn(result)
-                            }
-                            .signInWithAppleButtonStyle(.black)
-                            .frame(height: 44)
-
-                            if let signInError {
-                                Text(signInError)
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                            }
-                        }
-                    }
+                    .accessibilityIdentifier("settings.subscription")
+                    if subscription.currentTier >= .pro { PurchaseStatusRow() }
                 }
-
-                Section("Data") {
-                    NavigationLink("Export Data") {
-                        DataExportView()
-                    }
-                    NavigationLink("Merge Duplicate Entities") {
-                        EntityMergeView()
-                    }
-                    NavigationLink("Custom Workflows") {
-                        WorkflowManagementView()
-                    }
-                    NavigationLink("API Access") {
-                        APIAccessView()
-                    }
-                }
-
-                Section("Privacy") {
-                    NavigationLink("How Your Data Works") {
-                        PrivacyInfoView()
-                    }
-                    NavigationLink("Privacy Audit Report") {
-                        PrivacyAuditView()
-                    }
-                    Button("Delete All Data", role: .destructive) {
-                        showDeleteConfirmation = true
-                    }
-                }
-
-                Section("About") {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                    LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1")
-                }
+                AccountSection()
+                if subscription.currentTier >= .pro { AISection() }
+                remindersSection
+                AppLockSection()
+                dataSection
+                privacySection
+                supportSection
+                DeleteSection()
             }
             .navigationTitle("Settings")
-            .alert("Delete All Data?", isPresented: $showDeleteConfirmation) {
-                Button("Delete Everything", role: .destructive) {
+        }
+    }
+
+    private var remindersSection: some View {
+        Section("Reminders") {
+            Toggle("Deadline reminders", isOn: $notificationsEnabled)
+                .onChange(of: notificationsEnabled) { _, isOn in
                     Task {
-                        await deleteAllData()
+                        if isOn {
+                            await services.prepareReminders()
+                        } else {
+                            services.remindersSettingDidChange()
+                        }
                     }
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if isSignedIn {
-                    Text("This will permanently delete all local data AND your server-side account, commitments, and sync history. This cannot be undone.")
-                } else {
-                    Text("This will permanently delete all commitments, entities, and processing history. This cannot be undone.")
+            if notificationsEnabled {
+                DatePicker(
+                    "Daily summary",
+                    selection: Binding(
+                        read: { Calendar.current.date(from: digestTime) ?? .now },
+                        write: {
+                            digestTime = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                            DigestNotificationService.time = digestTime
+                            services.remindersSettingDidChange()
+                        }
+                    ),
+                    displayedComponents: .hourAndMinute
+                )
+            }
+            NavigationLink("Scheduled reminders") { ReminderListView() }
+        }
+    }
+
+    private var dataSection: some View {
+        Section("Your data") {
+            NavigationLink("Export") { DataExportView() }
+            NavigationLink("Merge duplicate names") { EntityMergeView() }
+            NavigationLink("Workflows") { WorkflowManagementView() }
+            NavigationLink("API access") { APIAccessView() }
+        }
+    }
+
+    private var privacySection: some View {
+        Section("Privacy") {
+            NavigationLink("How your data is used") { PrivacyInfoView() }
+            NavigationLink("What was sent") { PrivacyAuditView() }
+            Button("Photo access") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            .accessibilityHint("Opens the Settings app")
+            Link("Privacy policy", destination: AppConfiguration.privacyPolicyURL)
+        }
+    }
+
+    private var supportSection: some View {
+        Section("Help") {
+            Link("Get support", destination: AppConfiguration.supportURL)
+            Link("Email support@seddly.com", destination: AppConfiguration.supportEmailURL)
+            Link("Terms of service", destination: AppConfiguration.termsURL)
+            LabeledContent("Version", value: Self.version)
+        }
+    }
+
+    private static var version: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "–"
+        let build = info?["CFBundleVersion"] as? String ?? "–"
+        return "\(version) (\(build))"
+    }
+}
+
+// MARK: - Plan
+
+/// Shown only when the server doesn't know about the purchase yet.
+private struct PurchaseStatusRow: View {
+    @Environment(AccountService.self) private var account
+
+    var body: some View {
+        switch account.verification {
+        case .idle, .verified:
+            EmptyView()
+        case .verifying:
+            LabeledContent("Confirming your subscription") { ProgressView() }
+        case .failed(let failure):
+            FormMessage(text: failure.title, kind: .warning)
+            Text("AI analysis and sync start once your subscription is confirmed. \(failure.nextStep)")
+                .font(.footnote)
+                .foregroundStyle(SeddlyColors.muted)
+            Button("Try again") {
+                Task { _ = try? await account.presentCurrentPurchase() }
+            }
+        }
+    }
+}
+
+// MARK: - Account
+
+/// For everyone who has an account, also after Pro+ ended, and for everyone
+/// who may create one to sync.
+private struct AccountSection: View {
+    @Environment(AppServices.self) private var services
+    @Environment(AccountService.self) private var account
+    @Environment(SyncCoordinator.self) private var sync
+    @Environment(SubscriptionService.self) private var subscription
+    @State private var isSigningIn = false
+    @State private var problem: String?
+
+    private var canSync: Bool { subscription.isSyncEnabled }
+
+    var body: some View {
+        if canSync || account.identity != nil {
+            Section {
+                if account.isSignedInForSync {
+                    LabeledContent("Signed in", value: account.identity?.email ?? String(localized: "with Apple"))
+                    if canSync { syncStatus }
+                } else if account.identity != nil {
+                    LabeledContent("Account", value: String(localized: "Anonymous"))
                 }
-            }
-            .alert("Deletion Error", isPresented: $showDeleteError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(deleteErrorMessage)
-            }
-        }
-    }
-
-    // MARK: - App Lock (US-150)
-
-    @ViewBuilder
-    private var appLockToggle: some View {
-        let availability = biometricService.availability()
-        switch availability {
-        case .available(let kind):
-            @Bindable var vm = biometricService
-            Toggle("Require \(kind.displayName) to open Seddly", isOn: $vm.isAppLockEnabled)
-        case .notEnrolled:
-            HStack {
-                Text("App Lock")
-                Spacer()
-                Text("Enroll Face ID or Touch ID in Settings")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        case .unavailable:
-            HStack {
-                Text("App Lock")
-                Spacer()
-                Text("Unavailable on this device")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if canSync, !account.isSignedInForSync { signIn }
+                if account.identity != nil {
+                    Button("Sign out") { Task { await account.signOut() } }
+                        .accessibilityIdentifier("settings.signOut")
+                }
+            } header: {
+                Text("Account")
+            } footer: {
+                footer
             }
         }
     }
 
     @ViewBuilder
-    private var appLockFooter: some View {
-        if biometricService.isAppLockEnabled {
-            Text("Seddly will require authentication on launch and whenever it has been in the background for more than 30 seconds.")
-        } else {
-            Text("Lock the app so commitments, entity profiles, and data exports can only be viewed after you authenticate.")
+    private var footer: some View {
+        if canSync, !account.isSignedInForSync {
+            Text("Sign in to keep your ledger the same on all your devices. If you signed in with another account before, items synced with that account are removed from this device.")
+        } else if !account.isSignedInForSync {
+            Text("A random ID that confirms your subscription to Seddly's server. It isn't linked to your name or email.")
         }
     }
 
-    private func handleAppleSignIn(_ result: Result<ASAuthorization, Error>) {
-        switch result {
-        case .success(let authorization):
-            if let credential = authorization.credential as? ASAuthorizationAppleIDCredential {
-                signedInEmail = credential.email ?? ""
-                signInError = nil
+    @ViewBuilder
+    private var signIn: some View {
+        SignInWithAppleButton(.signIn) { request in
+            account.prepareAppleRequest(request)
+        } onCompletion: { result in
+            isSigningIn = true
+            Task {
+                problem = await account.finishAppleSignIn(result)
+                isSigningIn = false
+                await services.syncNow()
+            }
+        }
+        .frame(height: SeddlySize.target)
+        .disabled(isSigningIn)
+        if isSigningIn { ProgressView("Signing in…") }
+        if let problem { FormMessage(text: problem) }
+    }
 
-                Task {
-                    do {
-                        try await authService.signInWithApple(credential: credential)
-                        isSignedIn = true
-                    } catch {
-                        signInError = error.localizedDescription
+    @ViewBuilder
+    private var syncStatus: some View {
+        switch sync.state {
+        case .idle:
+            Text("Not synced yet")
+        case .syncing:
+            LabeledContent("Syncing…") { ProgressView() }
+        case .synced(let date):
+            LabeledContent("Last synced", value: date, format: .dateTime.month().day().hour().minute())
+        case .failed(let failure):
+            FormMessage(text: "\(failure.title). \(failure.nextStep)")
+        }
+        if sync.pendingCount > 0 { LabeledContent("Waiting to upload", value: sync.pendingCount, format: .number) }
+        if sync.rejectedCount > 0 {
+            FormMessage(
+                text: String(localized: "\(sync.rejectedCount) items couldn't be uploaded. They stay on this device. Edit them, or sync again."),
+                kind: .warning
+            )
+        }
+        Button("Sync now") { Task { await services.syncNow(isManual: true) } }
+            .disabled(sync.state == .syncing)
+    }
+}
+
+// MARK: - AI
+
+private struct AISection: View {
+    @AppStorage(AppGroupDefaults.Key.offlineMode, store: AppGroupDefaults.store) private var isOnDeviceOnly = false
+    @AppStorage(AppGroupDefaults.Key.autoAnalyze, store: AppGroupDefaults.store) private var sendsWithoutAsking = false
+    @State private var isAskingForConsent = false
+
+    var body: some View {
+        Section {
+            Toggle("Use on-device detection only", isOn: $isOnDeviceOnly)
+            if !isOnDeviceOnly {
+                Toggle("Send without asking", isOn: Binding(
+                    read: { sendsWithoutAsking },
+                    write: { if $0 { isAskingForConsent = true } else { sendsWithoutAsking = false } }
+                ))
+                .accessibilityIdentifier("settings.sendWithoutAsking")
+            }
+        } header: {
+            Text("AI analysis")
+        } footer: {
+            if isOnDeviceOnly {
+                Text("No text is sent for AI analysis. On-device detection may miss promises.")
+            } else if sendsWithoutAsking {
+                Text("Text from new screenshots goes to Seddly's server, hosted by Supabase, and to Anthropic without showing it to you first.")
+            } else {
+                Text("You see the text of each screenshot and decide before it is sent.")
+            }
+        }
+        .sheet(isPresented: $isAskingForConsent) {
+            ConsentView { sendsWithoutAsking = true }
+        }
+    }
+
+    private struct ConsentView: View {
+        let onAgree: () -> Void
+        @Environment(\.dismiss) private var dismiss
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    Section {
+                        Text("Seddly will send the text of every new screenshot that may contain a promise, without showing it to you first.")
+                    }
+                    Section { AIDisclosure() }
+                    Section {
+                        Button("Send without asking") {
+                            onAgree()
+                            dismiss()
+                        }
+                        .buttonStyle(.seddlyPrimary)
+                        .accessibilityIdentifier("consent.agree")
+                        Button("Keep asking me") { dismiss() }
+                            .buttonStyle(.seddlySecondary)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                }
+                .navigationTitle("Send without asking?")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+}
+
+// MARK: - App Lock
+
+private struct AppLockSection: View {
+    @Environment(AppLock.self) private var lock
+    @Environment(AppServices.self) private var services
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            Toggle("App Lock", isOn: Binding(
+                read: { lock.isEnabled },
+                write: { isOn in
+                    Task {
+                        problem = await lock.setEnabled(isOn)
+                        services.appLockSettingDidChange()
                     }
                 }
+            ))
+            .disabled(lock.isAuthenticating)
+            .accessibilityIdentifier("settings.appLock")
+            if let problem { FormMessage(text: problem) }
+        } header: {
+            Text("Security")
+        } footer: {
+            Text("Asks for Face ID, Touch ID or your passcode when Seddly opens and after 30 seconds away, and hides it in the app switcher. Widgets and notifications then show no names or promises.")
+        }
+    }
+}
+
+// MARK: - Deleting
+
+private struct DeleteSection: View {
+    @Environment(AppServices.self) private var services
+    @Environment(AccountService.self) private var account
+    @State private var isConfirming = false
+    @State private var isDeleting = false
+    @State private var outcome: Outcome?
+
+    private struct Outcome {
+        let title: LocalizedStringKey
+        let text: String
+    }
+
+    private var hasAccount: Bool { account.identity != nil }
+
+    var body: some View {
+        Section {
+            Button(role: .destructive) {
+                isConfirming = true
+            } label: {
+                LabeledContent {
+                    if isDeleting { ProgressView() }
+                } label: {
+                    Text(hasAccount ? "Delete account and all data" : "Delete all data")
+                        .foregroundStyle(SeddlyColors.overdue)
+                }
             }
-        case .failure(let error):
-            signInError = error.localizedDescription
+            .disabled(isDeleting)
+            .accessibilityIdentifier("settings.delete")
+        }
+        .alert(hasAccount ? "Delete your account and all data?" : "Delete all data?", isPresented: $isConfirming) {
+            Button("Delete everything", role: .destructive, action: delete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if hasAccount {
+                Text("This deletes everything on this device, your account and all synced data on our servers. It doesn't cancel your subscription; do that in the App Store. It can't be undone.")
+            } else {
+                Text("This deletes everything Seddly saved on this device. It can't be undone.")
+            }
+        }
+        .alert(outcome?.title ?? "", isPresented: Binding(read: { outcome != nil }, write: { if !$0 { outcome = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(outcome?.text ?? "")
         }
     }
 
-    private func deleteAllData() async {
-        // For Pro+ signed-in users, delete server-side data first
-        if isSignedIn {
-            isDeletingAccount = true
+    private func delete() {
+        isDeleting = true
+        Task {
+            defer { isDeleting = false }
             do {
-                try await deleteServerAccount()
+                let note = try await services.deleteEverything()
+                outcome = Outcome(
+                    title: "Everything is deleted", text: note ?? String(localized: "Seddly is empty now, as after a new install.")
+                )
+            } catch is CancellationError {
+                // The user closed the Apple dialog. Nothing was deleted.
             } catch {
-                isDeletingAccount = false
-                deleteErrorMessage = "Failed to delete server data: \(error.localizedDescription). Local data was not deleted."
-                showDeleteError = true
-                return
+                outcome = Outcome(
+                    title: "Not deleted", text: String(localized: "\(error.localizedDescription) Your data is still there.")
+                )
             }
-            isDeletingAccount = false
         }
-
-        // Delete local data
-        do {
-            try modelContext.delete(model: LocalCommitment.self)
-            try modelContext.delete(model: LocalEntity.self)
-            try modelContext.delete(model: ProcessingQueue.self)
-            try modelContext.delete(model: PrivacyAuditEntry.self)
-            try modelContext.delete(model: CustomWorkflow.self)
-            try modelContext.save()
-        } catch {
-            AppLogger.general.error("Local data deletion failed: \(error.localizedDescription)")
-        }
-
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        approvedExtractionCount = 0
-        autoAnalyze = false
-
-        // Sign out after deletion
-        if isSignedIn {
-            await authService.signOut()
-            isSignedIn = false
-            signedInEmail = ""
-        }
-    }
-
-    private func deleteServerAccount() async throws {
-        guard let token = await authService.validAccessToken() else {
-            throw URLError(.userAuthenticationRequired)
-        }
-
-        guard let cfg = AppConfiguration.supabase else {
-            throw URLError(.badURL)
-        }
-        let url = cfg.url.appendingPathComponent("functions/v1/delete-account")
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "DELETE"
-        request.timeoutInterval = 30
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
-            let body = String(data: data, encoding: .utf8) ?? ""
-            AppLogger.auth.error("Server account deletion failed: status \(statusCode), body: \(body)")
-            throw URLError(.cannotConnectToHost)
-        }
-
-        AppLogger.auth.info("Auth event: account_deleted — server data removed")
     }
 }
 
 #Preview {
-    SettingsView()
-        .modelContainer(for: [LocalCommitment.self, LocalEntity.self, ProcessingQueue.self], inMemory: true)
-        .environment(SubscriptionService())
+    SettingsView().previewServices()
 }

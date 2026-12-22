@@ -3,8 +3,6 @@ import SwiftData
 
 @Model
 final class PrivacyAuditEntry {
-    #Index<PrivacyAuditEntry>([\.timestamp])
-
     @Attribute(.unique) var id: UUID
     var timestamp: Date
     var eventTypeRaw: String
@@ -18,22 +16,22 @@ final class PrivacyAuditEntry {
         set { eventTypeRaw = newValue.rawValue }
     }
 
-    enum EventType: String, CaseIterable {
+    enum EventType: String, CaseIterable, Sendable {
         case aiExtraction = "ai_extraction"
         case disputeSummary = "dispute_summary"
         case cloudSync = "cloud_sync"
 
         var label: String {
             switch self {
-            case .aiExtraction: "AI Commitment Extraction"
-            case .disputeSummary: "Dispute Summary Generation"
-            case .cloudSync: "Cloud Sync (Pro+)"
+            case .aiExtraction: String(localized: "AI analysis")
+            case .disputeSummary: String(localized: "Dispute summary")
+            case .cloudSync: String(localized: "Sync")
             }
         }
 
         var icon: String {
             switch self {
-            case .aiExtraction: "brain"
+            case .aiExtraction: "text.bubble"
             case .disputeSummary: "doc.text"
             case .cloudSync: "icloud.and.arrow.up"
             }

@@ -20,14 +20,12 @@ data class PrivacyAuditEntry(
 
     val destination: String,
 
-    @ColumnInfo(name = "data_summary")
-    val dataSummary: String,
+    /** Commitments or profiles in the request. Zero for screenshot text. */
+    @ColumnInfo(name = "item_count", defaultValue = "0")
+    val itemCount: Int = 0,
 
     @ColumnInfo(name = "text_length_sent")
-    val textLengthSent: Int,
-
-    @ColumnInfo(name = "commitment_id")
-    val commitmentId: String? = null
+    val textLengthSent: Int
 )
 
 enum class AuditEventType(val value: String) {

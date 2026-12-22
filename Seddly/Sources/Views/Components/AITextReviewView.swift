@@ -1,110 +1,89 @@
 import SwiftUI
 
+/// Shows the text of one screenshot before it may be sent to the AI.
 struct AITextReviewView: View {
-    let extractedText: String
-    let onApprove: () -> Void
-    let onEdit: (String) -> Void
-    let onSkip: () -> Void
+    /// Called with the text to send, or nil to save it without AI.
+    let onFinish: (String?) -> Void
+    @State private var text: String
+    @Environment(\.dismiss) private var dismiss
 
-    @State private var editableText: String
-    @State private var isEditing = false
-
-    init(
-        extractedText: String,
-        onApprove: @escaping () -> Void,
-        onEdit: @escaping (String) -> Void,
-        onSkip: @escaping () -> Void
-    ) {
-        self.extractedText = extractedText
-        self.onApprove = onApprove
-        self.onEdit = onEdit
-        self.onSkip = onSkip
-        self._editableText = State(initialValue: extractedText)
+    init(text: String, onFinish: @escaping (String?) -> Void) {
+        self.onFinish = onFinish
+        _text = State(initialValue: text)
     }
+
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Review Before Analysis", systemImage: "eye")
-                        .font(.headline)
-
-                    Text("Seddly wants to analyze this text for commitments. Review what will be sent:")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            Form {
+                Section {
+                    TextEditor(text: $text)
+                        .font(.body)
+                        .frame(minHeight: 160)
+                        .accessibilityLabel("Text to send")
+                } header: {
+                    Text("Text from your screenshot")
+                } footer: {
+                    Text("Edit it, or remove anything you don't want to send.")
                 }
-                .padding(.horizontal)
 
-                GroupBox {
-                    if isEditing {
-                        TextEditor(text: $editableText)
-                            .frame(minHeight: 150)
-                            .font(.system(.body, design: .monospaced))
-                    } else {
-                        ScrollView {
-                            Text(editableText)
-                                .font(.system(.body, design: .monospaced))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(minHeight: 150, maxHeight: 300)
-                    }
+                Section {
+                    AIDisclosure()
                 }
-                .padding(.horizontal)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Only this text is sent — never the screenshot image.", systemImage: "lock.shield")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Label("No name, email, or device ID is attached.", systemImage: "person.slash")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Section {
+                    Button("Send and analyze") { onFinish(text) }
+                        .buttonStyle(.seddlyPrimary)
+                        .disabled(isEmpty)
+                        .accessibilityIdentifier("aiReview.send")
+                    Button("Don't send, use on-device detection") { onFinish(nil) }
+                        .buttonStyle(.seddlySecondary)
+                        .accessibilityIdentifier("aiReview.keep")
                 }
-                .padding(.horizontal)
-
-                Spacer()
-
-                VStack(spacing: 12) {
-                    Button {
-                        if editableText != extractedText {
-                            onEdit(editableText)
-                        } else {
-                            onApprove()
-                        }
-                    } label: {
-                        Text("Approve & Analyze")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-
-                    HStack(spacing: 16) {
-                        Button {
-                            isEditing.toggle()
-                        } label: {
-                            Label(isEditing ? "Done Editing" : "Edit Text", systemImage: "pencil")
-                        }
-
-                        Button(role: .cancel) {
-                            onSkip()
-                        } label: {
-                            Text("Skip")
-                        }
-                    }
-                    .font(.subheadline)
-                }
-                .padding()
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
             }
-            .navigationTitle("AI Text Review")
+            .navigationTitle("Before it is sent")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Later") { dismiss() }
+                }
+            }
         }
     }
 }
 
+/// What happens to text that is sent to the AI. The same wherever the user
+/// decides about it. Keep in line with docs/ARCHITECTURE.md and
+/// seddly.com/privacy.
+struct AIDisclosure: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: SeddlySpacing.lg) {
+            Label(
+                "The text goes to Seddly's server, which Supabase hosts, and from there to Anthropic, whose Claude model reads it.",
+                systemImage: "arrow.up.forward"
+            )
+            Label("The screenshot itself is never sent.", systemImage: "photo")
+            Label(
+                "The text can contain names, phone numbers or anything else that was on the screen.",
+                systemImage: "person.text.rectangle"
+            )
+            Label(
+                "Seddly's server doesn't store the text. Anthropic says it deletes it within 30 days, with exceptions for the law and its usage policy.",
+                systemImage: "clock"
+            )
+            Link("Privacy details", destination: AppConfiguration.privacyURL)
+                .foregroundStyle(SeddlyColors.accentText)
+                .frame(minHeight: SeddlySize.target)
+        }
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 #Preview {
-    AITextReviewView(
-        extractedText: "Hey, I'll have the AC fixed by next Friday. The repair should be free since it's under warranty.",
-        onApprove: {},
-        onEdit: { _ in },
-        onSkip: {}
-    )
+    AITextReviewView(text: "I'll have the AC fixed by next Friday. The repair is free, it's under warranty.") { _ in }
 }

@@ -1,0 +1,28 @@
+---
+const { effective } = Astro.props;
+---
+
+<div class="wrap body">
+  <p class="muted small">Effective {effective}</p>
+  <div class="prose">
+    <slot />
+  </div>
+</div>
+
+<style>
+  .body {
+    padding-bottom: clamp(64px, 9vw, 112px);
+  }
+
+  .small {
+    margin-bottom: 28px;
+  }
+
+  .prose :global(h2) {
+    font-size: 1.4375rem;
+  }
+
+  .prose :global(table) {
+    font-size: 0.9375rem;
+  }
+</style>

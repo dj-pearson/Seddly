@@ -1,13 +1,9 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
-/// US-166: The App Group identifier must be byte-identical across the main
-/// app, Share Extension, Widget, and Watch targets. A typo in any of the four
-/// `.entitlements` files would silently break inter-target data access (the
-/// shared ModelContainer, UserDefaults suite, background-task lastProcessedDate
-/// flag — all of it). Catching drift here is far cheaper than reproducing it
-/// on-device.
+/// A typo in one entitlements file would silently cut that target off from the
+/// shared store and settings.
 @Suite("App Group Consistency Tests")
 struct AppGroupConsistencyTests {
 
@@ -19,7 +15,8 @@ struct AppGroupConsistencyTests {
         "Seddly/Resources/Seddly.entitlements",
         "SeddlyShareExtension/SeddlyShareExtension.entitlements",
         "SeddlyWidget/SeddlyWidget.entitlements",
-        "SeddlyWatch/SeddlyWatch.entitlements"
+        "SeddlyWatch/SeddlyWatch.entitlements",
+        "SeddlyWatchComplication/SeddlyWatchComplication.entitlements",
     ]
 
     @Test("AppConstants.appGroupIdentifier matches the canonical value")

@@ -1,0 +1,40 @@
+{
+  "requests": {
+    "apple": {
+      "platform": "apple",
+      "signed_transaction": "<StoreKit 2 JWS>"
+    },
+    "google": {
+      "platform": "google",
+      "product_id": "com.pearsonmedia.seddly.proplus.monthly",
+      "purchase_token": "play-token-0123456789"
+    }
+  },
+  "responses": {
+    "active": {
+      "tier": "pro_plus",
+      "status": "active",
+      "expires_at": "2027-01-22T12:00:00.000Z"
+    },
+    "grace_period": {
+      "tier": "pro",
+      "status": "grace_period",
+      "expires_at": "2027-01-07T12:00:00.000Z"
+    },
+    "expired": {
+      "tier": "free",
+      "status": "expired",
+      "expires_at": "2026-11-22T12:00:00.000Z"
+    },
+    "revoked": {
+      "tier": "free",
+      "status": "revoked",
+      "expires_at": "2027-01-22T12:00:00.000Z"
+    },
+    "none": {
+      "tier": "free",
+      "status": "expired",
+      "expires_at": null
+    }
+  }
+}

@@ -1,6 +1,7 @@
-import SwiftUI
-import SwiftData
+import Foundation
+import Observation
 
+@MainActor
 @Observable
 final class LedgerViewModel {
     private static let sortOrderKey = "ledger_sortOrder"
@@ -29,9 +30,9 @@ final class LedgerViewModel {
             cachedSortKey = nil
         }
     }
-    var filterAmountMin: Double? { didSet { cachedSortKey = nil } }
-    var filterAmountMax: Double? { didSet { cachedSortKey = nil } }
-    /// US-149: Controls whether snoozed commitments are hidden (default),
+    var filterAmountMin: Decimal? { didSet { cachedSortKey = nil } }
+    var filterAmountMax: Decimal? { didSet { cachedSortKey = nil } }
+    /// Controls whether snoozed commitments are hidden (default),
     /// shown exclusively, or included alongside the rest of the ledger.
     var snoozeVisibility: SnoozeVisibility = .hideSnoozed {
         didSet { cachedSortKey = nil }
@@ -39,17 +40,23 @@ final class LedgerViewModel {
     var searchText = "" { didSet { cachedSortKey = nil } }
 
     enum SnoozeVisibility: String, CaseIterable, Hashable {
-        case hideSnoozed = "Hide snoozed"
-        case snoozedOnly = "Snoozed only"
-        case showAll     = "Show all"
+        case hideSnoozed, snoozedOnly, showAll
+
+        var label: String {
+            switch self {
+            case .hideSnoozed: String(localized: "Hide snoozed")
+            case .snoozedOnly: String(localized: "Snoozed only")
+            case .showAll: String(localized: "Show all")
+            }
+        }
     }
 
-    // MARK: - Filter/sort memoization (US-145)
+    // MARK: - Filter/sort memoization
     /// Caches the last filter+sort result so repeated renders with identical inputs
     /// skip the O(n) filter/sort/search pipeline. Invalidated whenever any filter,
     /// sort, search, pagination, or input-identity signal changes.
-    private var cachedSortKey: Int?
-    private var cachedSortResult: [LocalCommitment] = []
+    @ObservationIgnored private var cachedSortKey: Int?
+    @ObservationIgnored private var cachedSortResult: [LocalCommitment] = []
 
     init() {
         if let savedSort = UserDefaults.standard.string(forKey: Self.sortOrderKey),
@@ -69,10 +76,6 @@ final class LedgerViewModel {
     // MARK: - Pagination
 
     static let pageSize = 50
-    /// Upper ceiling passed to SwiftData's FetchDescriptor.fetchLimit so we never
-    /// materialize an unbounded number of commitments during Ledger rendering.
-    /// Users who exceed this can still reach older records via search.
-    static let fetchCeiling = 1500
     var displayedCount = 50
     var isLoadingMore = false
     var hasMoreItems = false
@@ -92,11 +95,23 @@ final class LedgerViewModel {
         cachedSortKey = nil
     }
 
-    var hasActiveFilters: Bool {
-        filterStatus != nil || filterEntityName != nil || filterHasDeadlineOnly || filterDateStart != nil || filterCategory != nil || filterAmountMin != nil || filterAmountMax != nil
+    var hasActiveFilters: Bool { activeFilterCount > 0 }
+
+    var isNarrowed: Bool { hasActiveFilters || !searchText.isEmpty }
+
+    func clearFilters() {
+        filterStatus = nil
+        filterEntityName = nil
+        filterHasDeadlineOnly = false
+        filterDateStart = nil
+        filterDateEnd = nil
+        filterCategory = nil
+        filterAmountMin = nil
+        filterAmountMax = nil
+        searchText = ""
     }
 
-    /// US-148: Count of filters currently applied (excluding freeform search).
+    /// Count of filters currently applied (excluding freeform search).
     var activeFilterCount: Int {
         var count = 0
         if filterStatus != nil { count += 1 }
@@ -108,11 +123,21 @@ final class LedgerViewModel {
         return count
     }
 
+    /// Raw values are stored in the user's settings; `label` is shown.
     enum SortOrder: String, CaseIterable {
         case deadline = "Deadline"
         case entity = "Entity"
         case dateAdded = "Date Added"
         case status = "Status"
+
+        var label: String {
+            switch self {
+            case .deadline: String(localized: "Deadline")
+            case .entity: String(localized: "Name")
+            case .dateAdded: String(localized: "Date added")
+            case .status: String(localized: "Status")
+            }
+        }
     }
 
     /// Builds a hash of inputs that affect sort/filter output. Used to short-circuit
@@ -120,9 +145,12 @@ final class LedgerViewModel {
     private func computeSortKey(for commitments: [LocalCommitment]) -> Int {
         var hasher = Hasher()
         hasher.combine(commitments.count)
-        // A lightweight identity signal: first + last id + max updatedAt.
-        if let first = commitments.first { hasher.combine(first.id); hasher.combine(first.updatedAt) }
-        if let last = commitments.last { hasher.combine(last.id); hasher.combine(last.updatedAt) }
+        for commitment in commitments {
+            hasher.combine(commitment.id)
+            hasher.combine(commitment.updatedAt)
+            hasher.combine(commitment.statusRaw)
+            hasher.combine(commitment.snoozedUntil)
+        }
         hasher.combine(sortOrder)
         hasher.combine(filterStatus)
         hasher.combine(filterEntityName)
@@ -144,7 +172,7 @@ final class LedgerViewModel {
 
         var filtered = commitments
 
-        // US-149: Snooze visibility (applied before other filters so the count
+        // Snooze visibility (applied before other filters so the count
         // reported by activeFilterCount stays meaningful).
         switch snoozeVisibility {
         case .hideSnoozed:
@@ -157,7 +185,7 @@ final class LedgerViewModel {
 
         // Status filter
         if let filterStatus {
-            filtered = filtered.filter { $0.status == filterStatus }
+            filtered = filtered.filter { ($0.isOverdue ? .overdue : $0.status) == filterStatus }
         }
 
         // Entity filter
@@ -176,34 +204,28 @@ final class LedgerViewModel {
         }
 
         // Amount filter
-        if let min = filterAmountMin {
-            filtered = filtered.filter {
-                guard let amount = $0.dollarAmount else { return false }
-                return NSDecimalNumber(decimal: amount).doubleValue >= min
-            }
+        if let minimum = filterAmountMin {
+            filtered = filtered.filter { ($0.dollarAmount ?? -1) >= minimum }
         }
-        if let max = filterAmountMax {
-            filtered = filtered.filter {
-                guard let amount = $0.dollarAmount else { return false }
-                return NSDecimalNumber(decimal: amount).doubleValue <= max
-            }
+        if let maximum = filterAmountMax {
+            filtered = filtered.filter { $0.dollarAmount.map { $0 <= maximum } ?? false }
         }
 
         // Date range filter
         if let start = filterDateStart {
+            let start = Calendar.current.startOfDay(for: start)
             filtered = filtered.filter { $0.createdAt >= start }
         }
         if let end = filterDateEnd {
-            filtered = filtered.filter { $0.createdAt <= end }
+            let end = DeadlineRules.overdueInstant(for: end)
+            filtered = filtered.filter { $0.createdAt < end }
         }
 
         // Search
         if !searchText.isEmpty {
-            let query = searchText.lowercased()
-            filtered = filtered.filter {
-                $0.summary.lowercased().contains(query) ||
-                $0.entityName.lowercased().contains(query) ||
-                $0.fullText.lowercased().contains(query)
+            filtered = filtered.filter { commitment in
+                [commitment.summary, commitment.entityName, commitment.fullText]
+                    .contains { $0.localizedStandardContains(searchText) }
             }
         }
 
@@ -214,7 +236,7 @@ final class LedgerViewModel {
                 ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture)
             }
         case .entity:
-            sorted = filtered.sorted { $0.entityName < $1.entityName }
+            sorted = filtered.sorted { $0.entityName.localizedStandardCompare($1.entityName) == .orderedAscending }
         case .dateAdded:
             sorted = filtered.sorted { $0.createdAt > $1.createdAt }
         case .status:
@@ -227,7 +249,9 @@ final class LedgerViewModel {
         }
 
         // Apply pagination
-        hasMoreItems = sorted.count > displayedCount
+        // This runs while the view is drawn, so only a real change may be published.
+        let hasMore = sorted.count > displayedCount
+        if hasMore != hasMoreItems { hasMoreItems = hasMore }
         let paged = Array(sorted.prefix(displayedCount))
 
         cachedSortKey = key
@@ -235,92 +259,45 @@ final class LedgerViewModel {
         return paged
     }
 
-    /// Applies history limits based on subscription tier.
-    /// Free: 30 days. Pro: 1 year. Pro+: unlimited.
-    func applyHistoryLimit(_ commitments: [LocalCommitment], tier: SubscriptionService.SubscriptionTier) -> [LocalCommitment] {
-        switch tier {
-        case .free:
-            let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: .now) ?? .distantPast
-            return commitments.filter { $0.createdAt >= cutoff }
-        case .pro:
-            let cutoff = Calendar.current.date(byAdding: .year, value: -1, to: .now) ?? .distantPast
-            return commitments.filter { $0.createdAt >= cutoff }
-        case .proPlus:
-            return commitments
-        }
+    /// What the plan shows. See `HistoryRules`.
+    static func shownHistory(_ commitments: [LocalCommitment], tier: SubscriptionTier) -> [LocalCommitment] {
+        commitments.filter { HistoryRules.isShown(status: $0.status, createdAt: $0.createdAt, tier: tier) }
     }
 
-    /// Legacy convenience for free tier
-    func applyFreeTierHistoryLimit(_ commitments: [LocalCommitment]) -> [LocalCommitment] {
-        applyHistoryLimit(commitments, tier: .free)
-    }
+    @ObservationIgnored private let store = CommitmentStore.shared
 
     func fulfill(_ commitment: LocalCommitment) {
-        commitment.status = .fulfilled
-        commitment.updatedAt = .now
-        // Record as successful detection if it was auto-detected
-        if commitment.source == .auto {
-            ClassifierFeedbackService.recordAutoDetection()
-        }
-        WatchSyncService.shared.sendCommitmentUpdate(
-            id: commitment.id, action: "updated",
-            entityName: commitment.entityName, summary: commitment.summary,
-            statusRaw: commitment.statusRaw
-        )
+        if commitment.source == .auto { ClassifierFeedbackService.recordAutoDetection() }
+        finish([commitment], as: .fulfilled)
     }
 
     func dismiss(_ commitment: LocalCommitment) {
-        commitment.status = .dismissed
-        commitment.updatedAt = .now
-        // Record as false positive if it was auto-detected
-        if commitment.source == .auto {
-            ClassifierFeedbackService.recordDismissal()
-        }
-        WatchSyncService.shared.sendCommitmentUpdate(
-            id: commitment.id, action: "updated",
-            entityName: commitment.entityName, summary: commitment.summary,
-            statusRaw: commitment.statusRaw
-        )
+        // Dismissing a detected item means that it was not a promise.
+        if commitment.source == .auto { ClassifierFeedbackService.recordDismissal() }
+        finish([commitment], as: .dismissed)
     }
 
-    // MARK: - Snooze (US-149)
+    /// Reopening needs a slot in the plan. See `CommitmentStore.setStatus`.
+    func setStatus(_ status: CommitmentStatus, for commitments: [LocalCommitment]) throws {
+        try store.setStatus(status, for: commitments)
+        cachedSortKey = nil
+    }
 
-    /// Snoozes a commitment by setting `snoozedUntil` to now + `days` days.
-    /// The original deadline is untouched.
+    private func finish(_ commitments: [LocalCommitment], as status: CommitmentStatus) {
+        store.finish(commitments, as: status)
+        cachedSortKey = nil
+    }
+
+    // MARK: - Snooze
+
+    /// Hides the commitment for some days. Its deadline stays.
     func snooze(_ commitment: LocalCommitment, days: Int) {
-        let target = Calendar.current.date(byAdding: .day, value: days, to: .now) ?? .now
-        snooze(commitment, until: target)
+        snooze(commitment, until: Calendar.current.date(byAdding: .day, value: days, to: .now) ?? .now)
     }
 
-    func snooze(_ commitment: LocalCommitment, until date: Date) {
-        commitment.snoozedUntil = date
-        commitment.updatedAt = .now
+    func snooze(_ commitment: LocalCommitment, until date: Date?) {
+        store.snooze(commitment, until: date)
         cachedSortKey = nil
-    }
-
-    /// Clears `snoozedUntil` so the commitment re-enters the active ledger.
-    func unsnooze(_ commitment: LocalCommitment) {
-        commitment.snoozedUntil = nil
-        commitment.updatedAt = .now
-        cachedSortKey = nil
-    }
-
-    /// Iterates the given commitments and clears any `snoozedUntil` that has
-    /// already passed. Intended to be called on foreground. Returns the IDs
-    /// of commitments that were woken so callers can re-schedule reminders.
-    @discardableResult
-    func wakeExpiredSnoozes(in commitments: [LocalCommitment]) -> [UUID] {
-        var woken: [UUID] = []
-        for commitment in commitments {
-            guard let until = commitment.snoozedUntil, until <= .now else { continue }
-            commitment.snoozedUntil = nil
-            commitment.updatedAt = .now
-            woken.append(commitment.id)
-        }
-        if !woken.isEmpty {
-            cachedSortKey = nil
-        }
-        return woken
     }
 
     // MARK: - Bulk Edit
@@ -349,33 +326,67 @@ final class LedgerViewModel {
         isSelecting = false
     }
 
-    func bulkUpdateStatus(_ status: CommitmentStatus, in commitments: [LocalCommitment]) {
-        for commitment in commitments where selectedCommitments.contains(commitment.id) {
-            commitment.status = status
-            commitment.updatedAt = .now
-            WatchSyncService.shared.sendCommitmentUpdate(
-                id: commitment.id, action: "updated",
-                entityName: commitment.entityName, summary: commitment.summary,
-                statusRaw: commitment.statusRaw
-            )
-        }
+    func selected(in commitments: [LocalCommitment]) -> [LocalCommitment] {
+        commitments.filter { selectedCommitments.contains($0.id) }
+    }
+
+    func finishSelected(in commitments: [LocalCommitment], as status: CommitmentStatus) {
+        finish(selected(in: commitments), as: status)
         clearSelection()
     }
 
     func bulkUpdateCategory(_ category: CommitmentCategory, in commitments: [LocalCommitment]) {
-        for commitment in commitments where selectedCommitments.contains(commitment.id) {
-            commitment.category = category
-            commitment.updatedAt = .now
-        }
+        store.update(selected(in: commitments)) { $0.category = category }
+        cachedSortKey = nil
         clearSelection()
     }
 
-    func bulkReassignEntity(_ entityName: String, entity: LocalEntity?, in commitments: [LocalCommitment]) {
-        for commitment in commitments where selectedCommitments.contains(commitment.id) {
-            commitment.entityName = entityName
-            commitment.entity = entity
-            commitment.updatedAt = .now
+    // MARK: - Undo
+
+    /// Puts items back the way they were before a change.
+    struct Undo {
+        fileprivate struct Before {
+            let commitment: LocalCommitment
+            let status: CommitmentStatus
+            let category: CommitmentCategory
+            let needsReview: Bool
+            let isHeldByPlan: Bool
         }
-        clearSelection()
+
+        let id = UUID()
+        let message: String
+        fileprivate let before: [Before]
     }
+
+    /// Set after a change, until it is undone or replaced by the next one.
+    private(set) var undo: Undo?
+
+    /// Runs `change` on `commitments` and offers to undo it.
+    func performUndoably(_ message: String, on commitments: [LocalCommitment], change: () throws -> Void) rethrows {
+        guard !commitments.isEmpty else { return }
+        let before = commitments.map {
+            Undo.Before(
+                commitment: $0, status: $0.status, category: $0.category,
+                needsReview: $0.needsAIProcessing, isHeldByPlan: $0.isHeldByPlan
+            )
+        }
+        try change()
+        undo = Undo(message: message, before: before)
+    }
+
+    func performUndo() {
+        guard let undo else { return }
+        for item in undo.before where item.commitment.modelContext != nil {
+            store.update(item.commitment) {
+                $0.status = item.status
+                $0.category = item.category
+                $0.needsAIProcessing = item.needsReview
+                $0.isHeldByPlan = item.isHeldByPlan
+            }
+        }
+        cachedSortKey = nil
+        self.undo = nil
+    }
+
+    func forgetUndo() { undo = nil }
 }

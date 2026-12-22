@@ -3,12 +3,13 @@ import SwiftData
 
 @Model
 final class LocalEntity {
-    #Unique<LocalEntity>([\.id])
-
     @Attribute(.unique) var id: UUID
     var name: String
     var createdAt: Date
     var updatedAt: Date
+    /// See `LocalCommitment.isDirty`.
+    var isDirty: Bool = true
+    var lastSyncedAt: Date?
 
     @Relationship(deleteRule: .nullify)
     var commitments: [LocalCommitment]
@@ -22,51 +23,39 @@ final class LocalEntity {
     }
 
     var overdueCount: Int {
-        commitments.filter { $0.status == .overdue || $0.isOverdue }.count
+        commitments.filter(\.isOverdue).count
     }
 
-    var fulfillmentRate: Double {
-        guard totalCommitments > 0 else { return 0 }
-        return Double(fulfilledCount) / Double(totalCommitments)
+    var score: AccountabilityScore {
+        AccountabilityScore(fulfilled: fulfilledCount, overdue: overdueCount)
     }
 
-    var accountabilityScore: Int {
-        guard totalCommitments > 0 else { return 0 }
-        let fulfilled = Double(fulfilledCount)
-        let overdue = Double(overdueCount)
-        let total = Double(totalCommitments)
-
-        // Score from 0-100: rewards fulfilled, penalizes overdue
-        let baseScore = (fulfilled / total) * 100
-        let penalty = (overdue / total) * 30
-        return max(0, min(100, Int(baseScore - penalty)))
+    /// Nil until at least one commitment was kept or missed.
+    var scoreExplanation: String? {
+        guard score.rate != nil else { return nil }
+        return String(localized: "\(score.fulfilled) of \(score.resolved) finished or missed commitments were fulfilled")
     }
 
-    var accountabilityGrade: String {
-        switch accountabilityScore {
-        case 90...100: "A"
-        case 80..<90: "B"
-        case 70..<80: "C"
-        case 60..<70: "D"
-        default: "F"
-        }
-    }
-
+    /// Says whose records these are, because the reader may take the numbers for
+    /// an independent rating.
     var shareableScoreCard: String {
-        "\(name) — Accountability Score: \(accountabilityScore)/100 (Grade: \(accountabilityGrade))\n"
-        + "Fulfilled \(fulfilledCount) of \(totalCommitments) tracked commitment\(totalCommitments == 1 ? "" : "s").\n"
-        + "\(overdueCount) overdue.\n"
-        + "— Tracked by Seddly (seddly.com)"
+        [
+            String(localized: "\(name): my records in Seddly"),
+            String(localized: "\(totalCommitments) commitments"),
+            scoreExplanation ?? String(localized: "None was fulfilled or missed yet"),
+            String(localized: "\(overdueCount) overdue"),
+        ].joined(separator: "\n")
     }
 
-    var pendingCommitments: [LocalCommitment] {
+    /// Open commitments, most urgent first. Includes overdue ones.
+    var openCommitments: [LocalCommitment] {
         commitments
-            .filter { $0.status == .pending }
+            .filter(\.isOpen)
             .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
     }
 
-    init(name: String) {
-        self.id = UUID()
+    init(name: String, id: UUID = UUID()) {
+        self.id = id
         self.name = name
         self.createdAt = .now
         self.updatedAt = .now

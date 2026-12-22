@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Shown by the launcher, which has no window background of ours. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="12dp">
+    android:background="@color/window_background"
+    android:padding="12dp"
+    tools:ignore="Overdraw">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:text="Loading..."
-        android:textColor="#999999"
+        android:text="@string/loading"
+        android:textColor="@color/widget_loading_text"
         android:textSize="12sp" />
 </FrameLayout>

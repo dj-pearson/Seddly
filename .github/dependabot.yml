@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+    groups:
+      website:
+        patterns: ['*']
+
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    groups:
+      # Kotlin, KSP and the Compose compiler must move together.
+      kotlin:
+        patterns: ['org.jetbrains.kotlin*', 'com.google.devtools.ksp*']
+      androidx:
+        patterns: ['androidx.*', 'com.google.*']
+        exclude-patterns: ['com.google.devtools.ksp*']

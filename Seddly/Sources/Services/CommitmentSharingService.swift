@@ -1,71 +1,66 @@
 import Foundation
 
-struct CommitmentSharingService {
-    /// Generates a formatted reminder message to send to the person who made the commitment.
+/// Texts the user sends to someone else.
+enum CommitmentSharingService {
     static func generateReminderMessage(for commitment: LocalCommitment) -> String {
-        var message = "Hi \(commitment.entityName),\n\n"
-        message += "This is a friendly reminder about a commitment:\n\n"
-        message += "\"" + commitment.summary + "\"\n"
+        let isNamed = commitment.entityName != OnDeviceParser.unknownCounterparty
+        var lines = [
+            isNamed ? String(localized: "Hi \(commitment.entityName),") : String(localized: "Hi,"),
+            "",
+            String(localized: "This is a reminder about something you said you would do:"),
+            "",
+            commitment.summary,
+        ]
 
         if let deadline = commitment.deadline {
-            let formatter = DateFormatter()
-            formatter.dateStyle = .long
-            let deadlineStr = formatter.string(from: deadline)
-
-            if deadline < .now {
-                let daysOverdue = Calendar.current.dateComponents([.day], from: deadline, to: .now).day ?? 0
-                message += "\nThis was due by \(deadlineStr) (\(daysOverdue) day\(daysOverdue == 1 ? "" : "s") ago)."
+            let date = deadline.formatted(date: .long, time: .omitted)
+            if commitment.isOverdue {
+                let days = -DeadlineRules.daysUntil(deadline)
+                let ago = String(localized: "\(days) days ago")
+                lines.append(String(localized: "Due by: \(date) (\(ago))"))
             } else {
-                message += "\nDue by: \(deadlineStr)"
+                lines.append(String(localized: "Due by: \(date)"))
             }
         }
-
-        if let amount = commitment.dollarAmount {
-            message += "\nAmount: $\(amount)"
-        }
-
-        message += "\n\n— Sent via Seddly (seddly.com)"
-        return message
+        if let amount = commitment.dollarAmount { lines.append(String(localized: "Amount: \(amount.asDollars)")) }
+        lines += ["", String(localized: "Sent with Seddly")]
+        return lines.joined(separator: "\n")
     }
 
-    /// Generates a read-only summary link format (for web sharing when backend supports it).
+    /// Opens the item on the user's own devices. The page shows no content,
+    /// because commitments are private.
     static func generateShareableLink(commitmentID: UUID) -> URL? {
-        URL(string: "https://seddly.com/c/\(commitmentID.uuidString.lowercased().prefix(8))")
+        URL(string: "https://seddly.com/c/\(commitmentID.uuidString.lowercased())")
     }
 
-    /// Generates a plain text summary suitable for dispute evidence.
     static func generateEvidenceSummary(for commitment: LocalCommitment) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .long
+        func long(_ date: Date) -> String { date.formatted(date: .long, time: .omitted) }
 
-        var summary = "COMMITMENT RECORD\n"
-        summary += String(repeating: "=", count: 30) + "\n"
-        summary += "From: \(commitment.entityName)\n"
-        summary += "Commitment: \(commitment.summary)\n"
-
-        if let deadline = commitment.deadline {
-            summary += "Deadline: \(formatter.string(from: deadline))\n"
+        let status = commitment.isOverdue ? CommitmentStatus.overdue : commitment.status
+        var lines = [
+            String(localized: "COMMITMENT RECORD"),
+            String(repeating: "=", count: 30),
+            String(localized: "From: \(commitment.entityName)"),
+            String(localized: "Commitment: \(commitment.summary)"),
+        ]
+        if let deadline = commitment.deadline { lines.append(String(localized: "Deadline: \(long(deadline))")) }
+        if let amount = commitment.dollarAmount { lines.append(String(localized: "Amount: \(amount.asDollars)")) }
+        lines.append(String(localized: "Status: \(status.label)"))
+        lines.append(String(localized: "Recorded: \(long(commitment.createdAt))"))
+        switch commitment.source {
+        case .auto:
+            let date = commitment.screenshotDate.map { " (\(long($0)))" } ?? ""
+            lines.append(String(localized: "Source: detected in a screenshot") + date)
+        case .shareSheet: lines.append(String(localized: "Source: image shared to Seddly"))
+        case .manual: lines.append(String(localized: "Source: entered by hand"))
         }
-        if let amount = commitment.dollarAmount {
-            summary += "Amount: $\(amount)\n"
-        }
-
-        summary += "Status: \(commitment.status.label)\n"
-        summary += "Recorded: \(formatter.string(from: commitment.createdAt))\n"
-
-        if commitment.source == .auto {
-            summary += "Source: Auto-detected from screenshot"
-            if let date = commitment.screenshotDate {
-                summary += " (\(formatter.string(from: date)))"
-            }
-            summary += "\n"
-        }
-
-        if let notes = commitment.notes, !notes.isEmpty {
-            summary += "\nNotes: \(notes)\n"
-        }
-
-        summary += "\n— Generated by Seddly (seddly.com)"
-        return summary
+        if let notes = commitment.notes, !notes.isEmpty { lines += ["", String(localized: "Notes: \(notes)")] }
+        lines += ["", String(localized: "Generated by Seddly (seddly.com)")]
+        return lines.joined(separator: "\n")
     }
+}
+
+extension Decimal {
+    /// Amounts are US dollars everywhere in Seddly.
+    var asDollars: String { formatted(.currency(code: "USD")) }
 }

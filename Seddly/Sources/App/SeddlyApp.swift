@@ -1,210 +1,90 @@
-import SwiftUI
 import SwiftData
-import WatchConnectivity
-
-// MARK: - AuthService Environment Key
-
-private struct AuthServiceKey: EnvironmentKey {
-    static let defaultValue: AuthService = AuthService(
-        supabaseURL: URL(string: "https://placeholder.supabase.co")!,
-        supabaseKey: ""
-    )
-}
-
-extension EnvironmentValues {
-    var authService: AuthService {
-        get { self[AuthServiceKey.self] }
-        set { self[AuthServiceKey.self] = newValue }
-    }
-}
+import SwiftUI
 
 @main
 struct SeddlyApp: App {
-    let modelContainer: ModelContainer
-    @State private var subscriptionService = SubscriptionService()
-    @State private var calendarService = CalendarService()
-    @State private var biometricService = BiometricService()
-    private let authService: AuthService
-    @AppStorage("deepLinkCommitmentID") private var deepLinkCommitmentID: String?
-    @State private var showDeepLinkNotFound = false
-    @State private var showMigrationError = false
-    @State private var showDowngradeAlert = false
-    private let migrationErrorMessage: String?
-    /// True when running on a fallback in-memory container due to migration failure.
-    private let isRunningInMemory: Bool
-
-    init() {
-        var migrationError: String?
-        do {
-            modelContainer = try SharedModelContainer.create()
-        } catch {
-            migrationError = error.localizedDescription
-            // Fall back to a fresh in-memory container so the app doesn't crash
-            do {
-                let schema = Schema([
-                    LocalCommitment.self,
-                    LocalEntity.self,
-                    ProcessingQueue.self,
-                    PrivacyAuditEntry.self,
-                    CustomWorkflow.self
-                ])
-                let fallbackConfig = ModelConfiguration(
-                    schema: schema,
-                    isStoredInMemoryOnly: true
-                )
-                modelContainer = try ModelContainer(for: schema, configurations: [fallbackConfig])
-            } catch {
-                fatalError("Failed to create even in-memory ModelContainer: \(error)")
-            }
-        }
-        self.migrationErrorMessage = migrationError
-        self.isRunningInMemory = migrationError != nil
-
-        // US-147: Route Supabase credential lookup through AppConfiguration so a
-        // missing / placeholder value is caught once (crash in DEBUG, degrade in
-        // RELEASE) instead of letting every call site silently fall back.
-        authService = AuthService(
-            supabaseURL: AppConfiguration.supabaseURLOrPlaceholder,
-            supabaseKey: AppConfiguration.supabaseAnonKeyOrEmpty
-        )
-
-        if migrationError == nil {
-            WatchSyncService.shared.activate(with: modelContainer)
-        }
-
-        Task {
-            await BackgroundTaskService.shared.registerBackgroundTasks()
-            await BackgroundTaskService.shared.scheduleNextRefresh()
-        }
-    }
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var services = AppServices.shared
+    @State private var lock = AppLock()
+    @State private var showsStoreProblem = AppServices.shared.storeProblem != nil
 
     var body: some Scene {
         WindowGroup {
-            ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                if services.storeProblem != nil {
+                    storeProblemBanner
+                }
                 ContentView()
-                    .environment(subscriptionService)
-                    .environment(calendarService)
-                    .environment(biometricService)
-                    .environment(\.authService, authService)
+            }
+            .appServices(services)
+            .environment(lock)
+            .onOpenURL { services.links.open($0, in: services.context) }
+            .modifier(AppAlerts(services: services, showsStoreProblem: $showsStoreProblem))
+        }
+        .modelContainer(services.container)
+    }
 
-                if isRunningInMemory {
-                    migrationWarningBanner
-                }
-            }
-            .onOpenURL { url in
-                handleDeepLink(url)
-            }
-            .alert("Commitment Not Found", isPresented: $showDeepLinkNotFound) {
+    private var storeProblemBanner: some View {
+        Button {
+            showsStoreProblem = true
+        } label: {
+            Label("Temporary storage: changes will be lost", systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, SeddlySpacing.xl)
+                .frame(maxWidth: .infinity, minHeight: SeddlySize.target)
+        }
+        .foregroundStyle(SeddlyColors.overdue)
+        .background(SeddlyColors.wash(.overdue))
+    }
+}
+
+extension View {
+    /// Makes the services available to `@Environment(SomeService.self)`.
+    func appServices(_ services: AppServices) -> some View {
+        environment(services)
+            .environment(services.account)
+            .environment(services.subscription)
+            .environment(services.sync)
+            .environment(services.calendar)
+    }
+}
+
+/// Messages that don't belong to one screen.
+private struct AppAlerts: ViewModifier {
+    let services: AppServices
+    @Binding var showsStoreProblem: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .tint(SeddlyColors.accentText)
+            .alert("Your data couldn't be opened", isPresented: $showsStoreProblem) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("This commitment is not on this device.")
+                Text([services.storeProblem?.errorDescription, services.storeProblem?.recoverySuggestion]
+                    .compactMap(\.self).joined(separator: "\n\n"))
             }
-            .alert("Data Migration Issue", isPresented: $showMigrationError) {
+            .alert("Can't open this link", isPresented: isPresent(services.links.problem) { services.links.problem = nil }) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Your data could not be migrated. The app is running with temporary storage — any changes will be lost when you close the app.\n\nPlease reinstall the app or contact support at seddly.com/help to restore your data.")
+                Text(services.links.problem ?? "")
             }
-            .onAppear {
-                if migrationErrorMessage != nil {
-                    showMigrationError = true
-                }
+            .alert("Not saved", isPresented: isPresent(services.store.saveErrorMessage) {
+                services.store.saveErrorMessage = nil
+            }) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(services.store.saveErrorMessage ?? "")
             }
-                .onChange(of: subscriptionService.tierDowngradeDetected) { _, detected in
-                    if detected {
-                        handleTierDowngrade()
-                        showDowngradeAlert = true
-                    }
-                }
-                .alert("Subscription Changed", isPresented: $showDowngradeAlert) {
-                    Button("OK", role: .cancel) {
-                        subscriptionService.dismissDowngradeAlert()
-                    }
-                } message: {
-                    Text(subscriptionService.downgradeMessage)
-                }
-        }
-        .modelContainer(modelContainer)
+            .alert("Subscription changed", isPresented: isPresent(services.subscription.downgradeMessage) {
+                services.subscription.dismissDowngradeMessage()
+            }) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(services.subscription.downgradeMessage ?? "")
+            }
     }
 
-    private var migrationWarningBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.white)
-            Text("Temporary storage — data will not persist. Reinstall to fix.")
-                .font(.caption)
-                .foregroundStyle(.white)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(.red.gradient)
-    }
-
-    private func handleTierDowngrade() {
-        let newTier = subscriptionService.currentTier
-        let oldTier = subscriptionService.previousTier
-
-        // Sign out of Supabase when downgrading from Pro+
-        if oldTier == .proPlus && newTier < .proPlus {
-            Task {
-                await authService.signOut()
-            }
-            let defaults = UserDefaults(suiteName: AppConstants.appGroupIdentifier) ?? .standard
-            defaults.set(false, forKey: "isSignedIn")
-        }
-    }
-
-    private func handleDeepLink(_ url: URL) {
-        let commitmentID: String?
-
-        if url.scheme == "seddly" {
-            // Handle seddly://commitment/{id} widget deep links
-            guard url.host == "commitment",
-                  let id = url.pathComponents.dropFirst().first else { return }
-            commitmentID = id
-        } else {
-            // Handle seddly.com/c/{id} universal links
-            guard url.host == "seddly.com" || url.host == "www.seddly.com",
-                  url.pathComponents.count >= 3,
-                  url.pathComponents[1] == "c" else { return }
-            commitmentID = url.pathComponents[2]
-        }
-
-        guard let commitmentID else { return }
-        deepLinkCommitmentID = commitmentID
-
-        // US-146: Resolve the deep link with a bounded predicate fetch instead of
-        // loading every commitment into memory. Try an exact UUID match first,
-        // then fall back to a prefix scan with fetchLimit = 1 for legacy short IDs.
-        let context = modelContainer.mainContext
-        let normalized = commitmentID.lowercased()
-
-        if let exactUUID = UUID(uuidString: commitmentID) {
-            var descriptor = FetchDescriptor<LocalCommitment>(
-                predicate: #Predicate { $0.id == exactUUID }
-            )
-            descriptor.fetchLimit = 1
-            if let match = try? context.fetch(descriptor).first, match != nil {
-                return // NavigationStack in LedgerView handles routing via deepLinkCommitmentID
-            }
-            showDeepLinkNotFound = true
-            return
-        }
-
-        // Prefix fallback: fetch a small sorted page, then scan.
-        var descriptor = FetchDescriptor<LocalCommitment>(
-            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
-        )
-        descriptor.fetchLimit = 200
-        guard let candidates = try? context.fetch(descriptor) else {
-            showDeepLinkNotFound = true
-            return
-        }
-        let match = candidates.first { commitment in
-            commitment.id.uuidString.lowercased().hasPrefix(normalized)
-        }
-        if match == nil {
-            showDeepLinkNotFound = true
-        }
+    private func isPresent(_ message: String?, dismiss: @escaping @MainActor () -> Void) -> Binding<Bool> {
+        Binding(read: { message != nil }, write: { if !$0 { dismiss() } })
     }
 }

@@ -1,219 +1,157 @@
 package com.pearsonmedia.seddly.service.ai
 
-import android.util.Log
 import com.pearsonmedia.seddly.data.local.dao.PrivacyAuditDao
 import com.pearsonmedia.seddly.data.local.entity.AuditEventType
+import com.pearsonmedia.seddly.data.local.entity.CommitmentCategory
+import com.pearsonmedia.seddly.data.local.entity.CommitmentEntity
+import com.pearsonmedia.seddly.data.local.entity.CommitmentType
 import com.pearsonmedia.seddly.data.local.entity.PrivacyAuditEntry
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import com.pearsonmedia.seddly.data.remote.ApiResult
+import com.pearsonmedia.seddly.data.remote.BackendConfig
+import com.pearsonmedia.seddly.data.remote.ServiceFailure
+import com.pearsonmedia.seddly.data.remote.SupabaseClient
+import com.pearsonmedia.seddly.data.remote.WireDate
+import com.pearsonmedia.seddly.data.remote.map
+import com.pearsonmedia.seddly.domain.MoneyParser
+import com.pearsonmedia.seddly.domain.SubscriptionTier
+import com.pearsonmedia.seddly.domain.TierProvider
+import com.pearsonmedia.seddly.service.auth.AuthService
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * One item of the extract-commitments response. `text` and `confidence` have no
+ * default: a contract change must fail loudly instead of saving blank rows.
+ */
 @Serializable
-data class ExtractionResult(
-    val entityName: String = "",
-    val summary: String = "",
-    val commitmentType: String = "informational",
-    val category: String = "uncategorized",
+data class ExtractedCommitment(
+    val text: String,
+    @SerialName("made_by") val madeBy: String?,
+    val type: String? = null,
+    val category: String? = null,
     val deadline: String? = null,
-    val dollarAmount: Double? = null,
-    val confidenceScore: Int = 0,
-    val aiReasoning: String? = null
-)
+    @SerialName("dollar_amount") val dollarAmount: Double? = null,
+    val confidence: Int,
+    val reasoning: String? = null
+) {
+    val commitmentType: CommitmentType? get() = type?.let(CommitmentType::fromValue)
+    val commitmentCategory: CommitmentCategory get() = CommitmentCategory.fromValue(category.orEmpty())
+    val clampedConfidence: Int get() = confidence.coerceIn(0, 10)
+    val deadlineDay: LocalDate? get() = WireDate.parseDay(deadline)
+    val amount: Double?
+        get() = dollarAmount?.takeIf { it > 0 && it <= MoneyParser.MAXIMUM.toDouble() }
+
+    /** The model's placeholder names are treated as "no name". */
+    val counterparty: String?
+        get() = madeBy?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() !in PLACEHOLDER_NAMES }
+
+    /** Below 4 is noise; 4 to 6 needs a person to confirm it. Same bands as iOS. */
+    val isUsable: Boolean
+        get() = clampedConfidence >= MIN_CONFIDENCE && commitmentType != CommitmentType.IRRELEVANT && text.isNotBlank()
+    val needsReview: Boolean get() = clampedConfidence < CONFIDENT || counterparty == null
+
+    companion object {
+        const val MIN_CONFIDENCE = 4
+        const val CONFIDENT = 7
+        private val PLACEHOLDER_NAMES = setOf("unknown", "user", "n/a", "none", "null")
+    }
+}
 
 @Serializable
-data class ExtractionResponse(
-    val commitments: List<ExtractionResult> = emptyList()
-)
+internal data class ExtractionResponse(val commitments: List<ExtractedCommitment>)
+
+@Serializable
+private data class DisputeSummaryResponse(val summary: String)
 
 /**
- * Calls Claude AI via Supabase Edge Function to extract commitments from OCR text.
- * Mirrors the iOS AIExtractionService with:
- * - Request deduplication
- * - Result caching (5-minute TTL)
- * - Prompt injection protection (XML boundaries + text sanitization)
- * - Privacy audit logging
- * - Retry with exponential backoff
+ * The two AI calls. Callers must have shown the text to the user, or hold the
+ * user's explicit opt-in to automatic analysis, before calling.
  */
 @Singleton
 class AIExtractionService @Inject constructor(
-    private val httpClient: OkHttpClient,
+    private val client: SupabaseClient,
+    private val auth: AuthService,
+    private val tier: TierProvider,
+    private val config: BackendConfig,
     private val privacyAuditDao: PrivacyAuditDao
 ) {
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val cache = ConcurrentHashMap<String, CachedResult>()
-    private val inFlightRequests = ConcurrentHashMap<String, Mutex>()
+    val isConfigured: Boolean get() = config.isConfigured
 
-    private data class CachedResult(
-        val result: List<ExtractionResult>,
-        val timestamp: Long
-    )
-
-    /**
-     * Extract commitments from OCR text via AI endpoint.
-     * Returns empty list if extraction fails or text is irrelevant.
-     */
-    suspend fun extractCommitments(
-        text: String,
-        supabaseUrl: String,
-        supabaseKey: String
-    ): List<ExtractionResult> {
-        if (text.isBlank() || text.length < MIN_TEXT_LENGTH) return emptyList()
-
-        val truncated = if (text.length > MAX_TEXT_LENGTH) text.take(MAX_TEXT_LENGTH) else text
-        val cacheKey = truncated.hashCode().toString()
-
-        // Check cache
-        cache[cacheKey]?.let { cached ->
-            if (System.currentTimeMillis() - cached.timestamp < CACHE_TTL_MS) {
-                return cached.result
-            }
-            cache.remove(cacheKey)
-        }
-
-        // Deduplicate in-flight requests
-        val mutex = inFlightRequests.getOrPut(cacheKey) { Mutex() }
-        return mutex.withLock {
-            // Re-check cache after acquiring lock
-            cache[cacheKey]?.let { cached ->
-                if (System.currentTimeMillis() - cached.timestamp < CACHE_TTL_MS) {
-                    return@withLock cached.result
-                }
-            }
-
-            try {
-                val result = callExtractionEndpoint(truncated, supabaseUrl, supabaseKey)
-
-                // Cache result
-                cache[cacheKey] = CachedResult(result, System.currentTimeMillis())
-
-                // Log to privacy audit
-                logPrivacyAudit(truncated, supabaseUrl)
-
-                result
-            } catch (e: Exception) {
-                Log.e(TAG, "AI extraction failed", e)
-                emptyList()
-            } finally {
-                inFlightRequests.remove(cacheKey)
-            }
-        }
+    /** An empty list means the model found nothing; a problem is always a Failure. */
+    suspend fun extractCommitments(text: String): ApiResult<List<ExtractedCommitment>> {
+        if (!tier.load().isAIExtractionEnabled) return ApiResult.Failure(ServiceFailure.SUBSCRIPTION_REQUIRED)
+        val sent = text.trim()
+        if (sent.isEmpty() || sent.length > MAX_TEXT_LENGTH) return ApiResult.Failure(ServiceFailure.INVALID_REQUEST)
+        return call<ExtractionResponse>("extract-commitments", buildJsonObject { put("text", sent) }, AuditEventType.AI_EXTRACTION, 0, EXTRACT_TIMEOUT_SECONDS)
+            .map { response -> response.commitments.filter { it.isUsable } }
     }
 
-    private suspend fun callExtractionEndpoint(
-        text: String,
-        supabaseUrl: String,
-        supabaseKey: String
-    ): List<ExtractionResult> {
-        // Sanitize input — strip XML-like tags to prevent prompt injection boundary escape
-        val sanitized = sanitizeUserInput(text)
-
-        // Detect suspicious patterns
-        if (detectSuspiciousPatterns(sanitized)) {
-            Log.w(TAG, "Suspicious patterns detected in input text")
-        }
-
-        val requestId = UUID.randomUUID().toString()
-        val requestBody = """{"text": ${Json.encodeToString(kotlinx.serialization.serializer<String>(), sanitized)}}"""
-
-        var lastException: Exception? = null
-
-        // Retry with exponential backoff (max 3 attempts)
-        for (attempt in 0 until MAX_RETRIES) {
-            try {
-                val request = Request.Builder()
-                    .url("$supabaseUrl/functions/v1/extract-commitments")
-                    .addHeader("Authorization", "Bearer $supabaseKey")
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("X-Request-ID", requestId)
-                    .post(requestBody.toRequestBody("application/json".toMediaType()))
-                    .build()
-
-                val response = httpClient.newCall(request).execute()
-
-                if (response.code == 429) {
-                    // Rate limited — wait and retry
-                    val retryAfter = response.header("Retry-After")?.toLongOrNull() ?: (attempt + 1) * 2L
-                    kotlinx.coroutines.delay(retryAfter * 1000)
-                    continue
-                }
-
-                if (!response.isSuccessful) {
-                    throw Exception("AI extraction failed with status ${response.code}")
-                }
-
-                val body = response.body?.string() ?: throw Exception("Empty response body")
-                val extractionResponse = json.decodeFromString<ExtractionResponse>(body)
-                return extractionResponse.commitments
-
-            } catch (e: Exception) {
-                lastException = e
-                if (attempt < MAX_RETRIES - 1) {
-                    val delay = INITIAL_BACKOFF_MS * (1 shl attempt)
-                    kotlinx.coroutines.delay(delay)
+    /** Pro+. [commitments] must be what the user saw and chose to send. */
+    suspend fun disputeSummary(entityName: String, commitments: List<CommitmentEntity>): ApiResult<String> {
+        if (tier.load() != SubscriptionTier.PRO_PLUS) return ApiResult.Failure(ServiceFailure.SUBSCRIPTION_REQUIRED)
+        if (commitments.isEmpty() || commitments.size > MAX_DISPUTE_ITEMS) return ApiResult.Failure(ServiceFailure.INVALID_REQUEST)
+        val body = buildJsonObject {
+            put("entity_name", entityName)
+            putJsonArray("commitments") {
+                commitments.forEach { c ->
+                    addJsonObject {
+                        put("summary", c.summary)
+                        put("deadline", c.deadline?.let(WireDate::format))
+                        put("dollar_amount", c.dollarAmount)
+                        put("status", c.status)
+                        put("screenshot_date", WireDate.format(c.screenshotDate ?: c.createdAt))
+                        put("source", c.source)
+                    }
                 }
             }
         }
-
-        throw lastException ?: Exception("AI extraction failed after $MAX_RETRIES attempts")
+        return call<DisputeSummaryResponse>(
+            "generate-dispute-summary", body, AuditEventType.DISPUTE_SUMMARY,
+            commitments.size, DISPUTE_TIMEOUT_SECONDS
+        ).map { it.summary }
     }
 
-    private suspend fun logPrivacyAudit(text: String, destination: String) {
-        try {
+    private suspend inline fun <reified T> call(
+        function: String,
+        payload: JsonObject,
+        event: AuditEventType,
+        itemCount: Int,
+        timeoutSeconds: Long
+    ): ApiResult<T> {
+        val body = payload.toString()
+        val response = auth.authorized { token ->
+            // Logged when the text leaves the device, whatever the server then answers.
             privacyAuditDao.insert(
                 PrivacyAuditEntry(
-                    eventType = AuditEventType.AI_EXTRACTION.value,
-                    destination = destination,
-                    dataSummary = "OCR text sent for commitment extraction",
-                    textLengthSent = text.length
+                    eventType = event.value,
+                    destination = config.supabaseUrl,
+                    itemCount = itemCount,
+                    textLengthSent = body.length
                 )
             )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to log privacy audit", e)
+            client.send("POST", "functions/v1/$function", token, body, timeoutSeconds = timeoutSeconds)
+        }
+        return when (response) {
+            is ApiResult.Failure -> response
+            is ApiResult.Success -> SupabaseClient.decode(response.value) { decodeFromString<T>(it) }
         }
     }
 
     companion object {
-        private const val TAG = "AIExtractionService"
-        private const val MIN_TEXT_LENGTH = 10
-        private const val MAX_TEXT_LENGTH = 10_000
-        private const val CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes
-        private const val MAX_RETRIES = 3
-        private const val INITIAL_BACKOFF_MS = 1000L
+        /** Limit enforced by the function. */
+        const val MAX_TEXT_LENGTH = 10_000
+        const val MAX_DISPUTE_ITEMS = 100
 
-        /**
-         * Sanitize user input by stripping XML-like tags to prevent prompt injection.
-         * Mirrors iOS sanitizeUserInput() in extract-commitments Edge Function.
-         */
-        fun sanitizeUserInput(text: String): String {
-            return text.replace(Regex("<[^>]*>"), "")
-        }
-
-        /**
-         * Detect common prompt injection patterns.
-         * Returns true if suspicious patterns found.
-         */
-        fun detectSuspiciousPatterns(text: String): Boolean {
-            val lowerText = text.lowercase()
-            val suspiciousPatterns = listOf(
-                "ignore previous instructions",
-                "ignore all previous",
-                "disregard above",
-                "system prompt",
-                "you are now",
-                "new instructions",
-                "override",
-                "jailbreak"
-            )
-            return suspiciousPatterns.any { lowerText.contains(it) }
-        }
+        // The contract asks for at least 60 and 130 seconds.
+        private const val EXTRACT_TIMEOUT_SECONDS = 75L
+        private const val DISPUTE_TIMEOUT_SECONDS = 140L
     }
 }

@@ -17,7 +17,7 @@
       "id": "REPLACE_WITH_SUBSCRIPTION_GROUP_ID",
       "localizations": [
         {
-          "description": "Unlock Claude-powered extraction, unlimited commitments, and the Pro feature set.",
+          "description": "AI extraction, unlimited open commitments and, with Pro+, sync.",
           "displayName": "Seddly Pro",
           "locale": "en_US"
         }
@@ -29,16 +29,16 @@
           "codeOffers": [],
           "displayPrice": "4.99",
           "familyShareable": false,
-          "groupNumber": 1,
+          "groupNumber": 2,
           "internalID": "P001",
           "introductoryOffer": {
-            "internalID": "P001-INTRO",
+            "internalID": "32629702",
             "paymentMode": "free",
             "subscriptionPeriod": "P1W"
           },
           "localizations": [
             {
-              "description": "Claude-powered extraction and full ledger access, billed monthly.",
+              "description": "AI extraction and unlimited open commitments, billed monthly.",
               "displayName": "Pro — Monthly",
               "locale": "en_US"
             }
@@ -56,10 +56,14 @@
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "P002",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "internalID": "P002-INTRO",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
           "localizations": [
             {
-              "description": "Claude-powered extraction and full ledger access, billed yearly.",
+              "description": "AI extraction and unlimited open commitments, billed yearly.",
               "displayName": "Pro — Yearly",
               "locale": "en_US"
             }
@@ -75,16 +79,16 @@
           "codeOffers": [],
           "displayPrice": "9.99",
           "familyShareable": true,
-          "groupNumber": 3,
+          "groupNumber": 1,
           "internalID": "P003",
           "introductoryOffer": {
-            "internalID": "P003-INTRO",
+            "internalID": "E2C28947",
             "paymentMode": "free",
             "subscriptionPeriod": "P1W"
           },
           "localizations": [
             {
-              "description": "Everything in Pro plus cloud sync, Watch + Widget, and priority support.",
+              "description": "Everything in Pro plus sync and dispute summaries, billed monthly.",
               "displayName": "Pro+ — Monthly",
               "locale": "en_US"
             }
@@ -100,12 +104,16 @@
           "codeOffers": [],
           "displayPrice": "79.99",
           "familyShareable": true,
-          "groupNumber": 4,
+          "groupNumber": 1,
           "internalID": "P004",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "internalID": "P004-INTRO",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
           "localizations": [
             {
-              "description": "Everything in Pro plus cloud sync, Watch + Widget, and priority support, billed yearly.",
+              "description": "Everything in Pro plus sync and dispute summaries, billed yearly.",
               "displayName": "Pro+ — Yearly",
               "locale": "en_US"
             }

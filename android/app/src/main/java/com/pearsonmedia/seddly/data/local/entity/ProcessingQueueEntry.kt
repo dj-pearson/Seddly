@@ -35,6 +35,17 @@ data class ProcessingQueueEntry(
     @ColumnInfo(name = "processing_status")
     val processingStatus: String = ProcessingStatus.PENDING.value,
 
+    /** When the screenshot was taken; relative dates in its text count from here. */
+    @ColumnInfo(name = "screenshot_date")
+    val screenshotDate: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "attempt_count", defaultValue = "0")
+    val attemptCount: Int = 0,
+
+    /** [com.pearsonmedia.seddly.data.remote.ServiceFailure] name of the last failure. */
+    @ColumnInfo(name = "last_error")
+    val lastError: String? = null,
+
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis()
 )
@@ -44,7 +55,12 @@ enum class ProcessingStatus(val value: String) {
     PROCESSING("processing"),
     AWAITING_REVIEW("awaiting_review"),
     COMPLETED("completed"),
-    SKIPPED("skipped");
+
+    /** Read successfully, but nothing in it looks like a commitment. */
+    SKIPPED("skipped"),
+
+    /** Gave up retrying by itself. Stays in the review queue with a retry button. */
+    FAILED("failed");
 
     companion object {
         fun fromValue(value: String): ProcessingStatus =

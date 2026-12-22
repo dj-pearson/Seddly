@@ -1,0 +1,56 @@
+[
+  {
+    "status": 401,
+    "body": {
+      "error": "unauthorized"
+    }
+  },
+  {
+    "status": 403,
+    "body": {
+      "error": "subscription_required"
+    }
+  },
+  {
+    "status": 400,
+    "body": {
+      "error": "invalid_request",
+      "fields": {
+        "text": "must be a non-empty string"
+      }
+    }
+  },
+  {
+    "status": 404,
+    "body": {
+      "error": "not_found"
+    }
+  },
+  {
+    "status": 405,
+    "body": {
+      "error": "method_not_allowed"
+    }
+  },
+  {
+    "status": 429,
+    "headers": {
+      "Retry-After": "42"
+    },
+    "body": {
+      "error": "rate_limited"
+    }
+  },
+  {
+    "status": 502,
+    "body": {
+      "error": "ai_unavailable"
+    }
+  },
+  {
+    "status": 500,
+    "body": {
+      "error": "internal"
+    }
+  }
+]

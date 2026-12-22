@@ -1,5 +1,5 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
 @Suite("LocalCommitment Tests")
@@ -16,7 +16,8 @@ struct LocalCommitmentTests {
         #expect(commitment.source == .manual)
         #expect(commitment.confidenceScore == 0)
         #expect(commitment.needsAIProcessing == false)
-        #expect(commitment.syncStatus == .local)
+        #expect(commitment.isDirty)
+        #expect(commitment.lastSyncedAt == nil)
         #expect(commitment.deadline == nil)
         #expect(commitment.dollarAmount == nil)
     }

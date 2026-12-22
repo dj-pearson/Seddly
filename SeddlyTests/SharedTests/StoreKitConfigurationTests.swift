@@ -5,14 +5,8 @@ import Testing
 /// Marker used only to locate the test bundle that carries Seddly.storekit.
 private final class TestBundleMarker {}
 
-/// US-185: `Seddly.storekit` and `AppConstants.SubscriptionProductID` are two
-/// independent lists of the same four product identifiers. Nothing connected
-/// them, so renaming a product in one place and not the other would surface as
-/// a purchase silently failing at runtime rather than as a build or test
-/// failure — the existing coverage only asserted that the constants contained
-/// the substrings "pro" and "proplus", which stays true through any rename.
-///
-/// These tests fail the build instead.
+/// `Seddly.storekit` and `AppConstants.SubscriptionProductID` list the same four
+/// products. A rename in only one of them would make purchases fail at runtime.
 @Suite("StoreKit configuration")
 struct StoreKitConfigurationTests {
 
@@ -68,26 +62,21 @@ struct StoreKitConfigurationTests {
         }
     }
 
-    /// SubscriptionService distinguishes tiers with `productID.contains("proplus")`,
-    /// checked before the `"pro"` branch. That ordering is load-bearing: every
-    /// Pro+ identifier must contain "proplus", and no Pro identifier may.
-    @Test("Tier detection substrings are unambiguous")
-    func tierDetectionIsUnambiguous() {
-        let proPlus = [
-            AppConstants.SubscriptionProductID.proPlusMonthly,
-            AppConstants.SubscriptionProductID.proPlusYearly,
-        ]
-        let pro = [
-            AppConstants.SubscriptionProductID.proMonthly,
-            AppConstants.SubscriptionProductID.proYearly,
-        ]
+    @Test("Every product maps to its tier")
+    func tiers() {
+        #expect(EntitlementRules.tier(forProductID: AppConstants.SubscriptionProductID.proMonthly) == .pro)
+        #expect(EntitlementRules.tier(forProductID: AppConstants.SubscriptionProductID.proYearly) == .pro)
+        #expect(EntitlementRules.tier(forProductID: AppConstants.SubscriptionProductID.proPlusMonthly) == .proPlus)
+        #expect(EntitlementRules.tier(forProductID: AppConstants.SubscriptionProductID.proPlusYearly) == .proPlus)
+    }
 
-        for id in proPlus {
-            #expect(id.contains("proplus"), "\(id) must contain \"proplus\" for tier detection")
-        }
-        for id in pro {
-            #expect(!id.contains("proplus"), "\(id) must not contain \"proplus\" — it would resolve as Pro+")
-            #expect(id.contains("pro"), "\(id) must contain \"pro\" for tier detection")
+    @Test("Every plan starts with a free week")
+    func freeTrial() throws {
+        let groups = try loadConfiguration()["subscriptionGroups"] as? [[String: Any]] ?? []
+        for plan in groups.flatMap({ $0["subscriptions"] as? [[String: Any]] ?? [] }) {
+            let offer = plan["introductoryOffer"] as? [String: Any]
+            #expect(offer?["paymentMode"] as? String == "free")
+            #expect(offer?["subscriptionPeriod"] as? String == "P1W")
         }
     }
 
@@ -100,8 +89,7 @@ struct StoreKitConfigurationTests {
             let value = settings[key] as? String ?? ""
             #expect(
                 !value.isEmpty,
-                "\(key) is blank. Set the real value from App Store Connect, or leave the "
-                    + "REPLACE_WITH_ placeholder so it is obvious it still needs filling in."
+                "\(key) is blank. Set the value from App Store Connect or keep the REPLACE_WITH_ placeholder."
             )
         }
     }

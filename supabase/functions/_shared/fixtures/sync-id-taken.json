@@ -1,0 +1,9 @@
+{
+  "status": 409,
+  "body": {
+    "code": "PT409",
+    "details": "7f1c2a9e-3b54-4d1a-9c55-0a6f3c1d2e4b",
+    "hint": "This id belongs to another account. Give the row a new id.",
+    "message": "id_taken"
+  }
+}

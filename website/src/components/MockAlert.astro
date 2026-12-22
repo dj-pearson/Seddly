@@ -1,0 +1,53 @@
+---
+import Mark from './Mark.astro';
+---
+
+<div
+  class="stack"
+  role="img"
+  aria-label="Illustration of two notifications from Seddly. Deadline tomorrow: Maple Court Rentals promised to fix the heating by tomorrow. Commitment overdue: Maple Court Rentals has not fixed the heating."
+>
+  <div class="mock alert">
+    <span class="icon"><Mark size={22} /></span>
+    <div>
+      <strong>Deadline tomorrow</strong>
+      <p>Maple Court Rentals promised: fix the heating.</p>
+    </div>
+  </div>
+  <div class="mock alert">
+    <span class="icon"><Mark size={22} /></span>
+    <div>
+      <strong>Commitment overdue</strong>
+      <p>Maple Court Rentals: fix the heating.</p>
+    </div>
+  </div>
+</div>
+
+<style>
+  .stack {
+    display: grid;
+    gap: 12px;
+    max-width: 330px;
+  }
+
+  .alert {
+    display: flex;
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    background: #3f4fd6;
+    color: #fff;
+  }
+
+  p {
+    color: var(--muted);
+  }
+</style>

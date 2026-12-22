@@ -1,421 +1,234 @@
-import WidgetKit
-import SwiftUI
-import SwiftData
 import AppIntents
+import SwiftData
+import SwiftUI
+import WidgetKit
 
-// MARK: - Widget Entry
+// MARK: - Entry
 
 struct SeddlyWidgetEntry: TimelineEntry {
     let date: Date
-    let overdueCount: Int
-    let pendingCount: Int
-    let nextDeadline: Date?
-    let nextDeadlineEntity: String?
-    let topCommitments: [WidgetCommitment]
+    /// False when the store could not be read, so the widget doesn't claim that
+    /// nothing is open.
+    var isAvailable = true
+    var overdueCount = 0
+    var openCount = 0
+    /// App Lock is on: only the numbers are shown.
+    var isLocked = false
+    var topCommitments: [WidgetCommitment] = []
 }
 
 struct WidgetCommitment: Identifiable {
-    let id: String
+    let id: UUID
     let entityName: String
     let summary: String
     let deadline: Date?
     let isOverdue: Bool
+
+    var url: URL? { DeepLink.url(forCommitment: id) }
 }
 
-// MARK: - Interactive Widget Intents (iOS 17+)
-
-struct FulfillCommitmentIntent: AppIntent {
-    static var title: LocalizedStringResource = "Mark Fulfilled"
-    static var description = IntentDescription("Mark a commitment as fulfilled")
-
-    @Parameter(title: "Commitment ID")
-    var commitmentID: String
-
-    init() {}
-
-    init(commitmentID: String) {
-        self.commitmentID = commitmentID
-    }
-
-    func perform() async throws -> some IntentResult {
-        guard let container = try? SharedModelContainer.create() else {
-            return .result()
-        }
-        let context = ModelContext(container)
-        guard let uuid = UUID(uuidString: commitmentID) else { return .result() }
-
-        let descriptor = FetchDescriptor<LocalCommitment>(
-            predicate: #Predicate { $0.id == uuid }
-        )
-
-        if let commitment = try? context.fetch(descriptor).first {
-            commitment.statusRaw = "fulfilled"
-            commitment.updatedAt = .now
-            try? context.save()
-        }
-
-        WidgetCenter.shared.reloadAllTimelines()
-        return .result()
-    }
-}
-
-struct DismissCommitmentIntent: AppIntent {
-    static var title: LocalizedStringResource = "Dismiss Commitment"
-    static var description = IntentDescription("Dismiss a commitment")
-
-    @Parameter(title: "Commitment ID")
-    var commitmentID: String
-
-    init() {}
-
-    init(commitmentID: String) {
-        self.commitmentID = commitmentID
-    }
-
-    func perform() async throws -> some IntentResult {
-        guard let container = try? SharedModelContainer.create() else {
-            return .result()
-        }
-        let context = ModelContext(container)
-        guard let uuid = UUID(uuidString: commitmentID) else { return .result() }
-
-        let descriptor = FetchDescriptor<LocalCommitment>(
-            predicate: #Predicate { $0.id == uuid }
-        )
-
-        if let commitment = try? context.fetch(descriptor).first {
-            commitment.statusRaw = "dismissed"
-            commitment.updatedAt = .now
-            try? context.save()
-        }
-
-        WidgetCenter.shared.reloadAllTimelines()
-        return .result()
-    }
-}
-
-// MARK: - Timeline Provider
+// MARK: - Timeline
 
 struct SeddlyWidgetProvider: TimelineProvider {
-    func placeholder(in context: Context) -> SeddlyWidgetEntry {
-        SeddlyWidgetEntry(date: .now, overdueCount: 2, pendingCount: 5, nextDeadline: nil, nextDeadlineEntity: nil, topCommitments: [])
-    }
+    func placeholder(in context: Context) -> SeddlyWidgetEntry { .example }
 
     func getSnapshot(in context: Context, completion: @escaping (SeddlyWidgetEntry) -> Void) {
-        completion(loadEntry())
+        completion(context.isPreview ? .example : entries(at: [.now])[0])
     }
 
+    /// The app reloads widgets on every change. In between, the content only
+    /// changes when a day ends and something becomes overdue.
     func getTimeline(in context: Context, completion: @escaping (Timeline<SeddlyWidgetEntry>) -> Void) {
-        let entry = loadEntry()
-        // Refresh every 30 minutes
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: .now) ?? .now
-        let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
-        completion(timeline)
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let days = (1...3).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+        completion(Timeline(entries: entries(at: [.now] + days), policy: .atEnd))
     }
 
-    private func loadEntry() -> SeddlyWidgetEntry {
-        guard let container = try? SharedModelContainer.create() else {
-            return SeddlyWidgetEntry(date: .now, overdueCount: 0, pendingCount: 0, nextDeadline: nil, nextDeadlineEntity: nil, topCommitments: [])
+    /// One entry per date, never empty.
+    private func entries(at dates: [Date]) -> [SeddlyWidgetEntry] {
+        guard let container = try? SharedModelContainer.shared.get() else {
+            return dates.map { SeddlyWidgetEntry(date: $0, isAvailable: false) }
         }
-
+        // The models stop working when their context goes away.
         let context = ModelContext(container)
-
-        let allDescriptor = FetchDescriptor<LocalCommitment>(
-            predicate: #Predicate { $0.statusRaw == "pending" }
-        )
-
-        let commitments = (try? context.fetch(allDescriptor)) ?? []
-
-        let overdueCount = commitments.filter { commitment in
-            guard let deadline = commitment.deadline else { return false }
-            return deadline < .now
-        }.count
-
-        let upcoming = commitments
-            .filter { $0.deadline != nil && $0.deadline! > .now }
-            .sorted { $0.deadline! < $1.deadline! }
-            .first
-
-        // Build top commitments for deep linking (overdue first, then by deadline)
-        let sortedCommitments = commitments.sorted { a, b in
-            let aOverdue = a.deadline.map { $0 < .now } ?? false
-            let bOverdue = b.deadline.map { $0 < .now } ?? false
-            if aOverdue != bOverdue { return aOverdue }
-            guard let aDeadline = a.deadline, let bDeadline = b.deadline else {
-                return a.deadline != nil
+        defer { withExtendedLifetime(context) {} }
+        let open = CommitmentStore.openCommitments(in: context).filter { !$0.isSnoozed }
+        let isLocked = AppGroupDefaults.isAppLockOn
+        return dates.map { date in
+            let isOverdue = { (commitment: LocalCommitment) in
+                DeadlineRules.isOverdue(status: commitment.status, deadline: commitment.deadline, now: date)
             }
-            return aDeadline < bDeadline
-        }
-
-        let topCommitments = sortedCommitments.prefix(5).map { commitment in
-            WidgetCommitment(
-                id: commitment.id.uuidString,
-                entityName: commitment.entityName,
-                summary: commitment.summary,
-                deadline: commitment.deadline,
-                isOverdue: commitment.deadline.map { $0 < .now } ?? false
+            return SeddlyWidgetEntry(
+                date: date,
+                overdueCount: open.filter(isOverdue).count,
+                openCount: open.count,
+                isLocked: isLocked,
+                topCommitments: isLocked ? [] : open.prefix(5).map {
+                    WidgetCommitment(
+                        id: $0.id, entityName: $0.entityName, summary: $0.summary,
+                        deadline: $0.deadline, isOverdue: isOverdue($0)
+                    )
+                }
             )
         }
+    }
+}
 
-        return SeddlyWidgetEntry(
-            date: .now,
-            overdueCount: overdueCount,
-            pendingCount: commitments.count,
-            nextDeadline: upcoming?.deadline,
-            nextDeadlineEntity: upcoming?.entityName,
-            topCommitments: topCommitments
+extension SeddlyWidgetEntry {
+    /// Sample content for the widget gallery and previews.
+    static let example = SeddlyWidgetEntry(date: .now, overdueCount: 1, openCount: 3, topCommitments: [
+        sample(String(localized: "Landlord"), String(localized: "Fix the kitchen tap"), days: -2),
+        sample(String(localized: "Cable Co"), String(localized: "Refund $45 for the outage"), days: 1),
+        sample(String(localized: "Acme Corp"), String(localized: "Pay the March invoice"), days: 4),
+    ])
+
+    private static func sample(_ name: String, _ summary: String, days: Int) -> WidgetCommitment {
+        WidgetCommitment(
+            id: UUID(), entityName: name, summary: summary,
+            deadline: Calendar.current.date(byAdding: .day, value: days, to: .now), isOverdue: days < 0
         )
     }
 }
 
-// MARK: - Widget Views
+// MARK: - Views
 
 struct SeddlyWidgetEntryView: View {
-    var entry: SeddlyWidgetEntry
-    @Environment(\.widgetFamily) var family
+    let entry: SeddlyWidgetEntry
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        switch family {
-        case .systemSmall:
-            smallWidget
-        case .systemMedium:
-            mediumWidget
-        case .systemLarge:
-            largeWidget
-        default:
-            smallWidget
+        if entry.isAvailable {
+            switch family {
+            case .systemMedium: medium
+            case .systemLarge: large
+            default: small
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: "exclamationmark.triangle")
+                Text("Open Seddly to load your commitments")
+                    .font(.footnote)
+            }
+            .foregroundStyle(SeddlyColors.muted)
         }
     }
 
-    // MARK: Small Widget
-
-    private var smallWidget: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(.accent)
-                Text("Seddly")
-                    .font(.caption)
-                    .fontWeight(.bold)
-            }
-
-            Spacer()
-
-            if entry.overdueCount > 0 {
-                Text("\(entry.overdueCount)")
-                    .font(.system(size: 44, weight: .bold))
-                    .foregroundStyle(.red)
-                Text("overdue")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("\(entry.pendingCount)")
-                    .font(.system(size: 44, weight: .bold))
-                Text("pending")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private var small: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            name
+            Spacer(minLength: 0)
+            count
+            if let next = entry.topCommitments.first {
+                Text(next.entityName)
+                    .font(.footnote)
+                    .foregroundStyle(SeddlyColors.muted)
+                    .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .widgetURL(smallWidgetURL)
+        .widgetURL(entry.topCommitments.first?.url)
     }
 
-    /// Small widget links to the first overdue commitment, or first pending commitment
-    private var smallWidgetURL: URL? {
-        guard let first = entry.topCommitments.first else { return nil }
-        return URL(string: "seddly://commitment/\(first.id)")
-    }
-
-    // MARK: Medium Widget
-
-    private var mediumWidget: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Image(systemName: "checkmark.shield.fill")
-                        .foregroundStyle(.accent)
-                    Text("Seddly")
-                        .font(.caption)
-                        .fontWeight(.bold)
-                }
-
-                Spacer()
-
-                HStack(spacing: 16) {
-                    VStack {
-                        Text("\(entry.overdueCount)")
-                            .font(.title)
-                            .fontWeight(.bold)
-                            .foregroundStyle(entry.overdueCount > 0 ? .red : .primary)
-                        Text("Overdue")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    VStack {
-                        Text("\(entry.pendingCount)")
-                            .font(.title)
-                            .fontWeight(.bold)
-                        Text("Pending")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+    private var medium: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                name
+                Spacer(minLength: 0)
+                count
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if entry.topCommitments.isEmpty { nothingOpen }
+                ForEach(entry.topCommitments.prefix(2)) { commitment in
+                    CommitmentLink(url: commitment.url) { WidgetRow(commitment: commitment) }
                 }
             }
-
-            Spacer()
-
-            if !entry.topCommitments.isEmpty {
-                VStack(alignment: .trailing, spacing: 6) {
-                    ForEach(entry.topCommitments.prefix(3)) { commitment in
-                        Link(destination: URL(string: "seddly://commitment/\(commitment.id)")!) {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(commitment.isOverdue ? .red : .orange)
-                                    .frame(width: 6, height: 6)
-                                Text(commitment.entityName)
-                                    .font(.caption2)
-                                    .fontWeight(.medium)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-            } else if let deadline = entry.nextDeadline, let entity = entry.nextDeadlineEntity {
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("Next deadline")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    Text(entity)
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-
-                    Text(deadline, style: .date)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding()
     }
 
-    // MARK: Large Widget — Commitment Timeline with Interactive Buttons
-
-    private var largeWidget: some View {
+    private var large: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Header
-            HStack {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(.accent)
-                Text("Seddly")
-                    .font(.headline)
-                    .fontWeight(.bold)
-
+            HStack(alignment: .firstTextBaseline) {
+                name
                 Spacer()
-
-                HStack(spacing: 12) {
-                    VStack(spacing: 0) {
-                        Text("\(entry.overdueCount)")
-                            .font(.title3.bold())
-                            .foregroundStyle(entry.overdueCount > 0 ? .red : .primary)
-                        Text("Overdue")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                count
+            }
+            if entry.topCommitments.isEmpty { nothingOpen }
+            ForEach(entry.topCommitments.prefix(4)) { commitment in
+                Divider()
+                HStack(spacing: 8) {
+                    CommitmentLink(url: commitment.url) { WidgetRow(commitment: commitment) }
+                    Button(intent: FulfillCommitmentIntent(commitmentID: commitment.id.uuidString)) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.title2)
+                            .foregroundStyle(SeddlyColors.fulfilled)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    VStack(spacing: 0) {
-                        Text("\(entry.pendingCount)")
-                            .font(.title3.bold())
-                        Text("Pending")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mark as fulfilled: \(commitment.summary)")
                 }
             }
-            .padding(.bottom, 4)
-
-            Divider()
-
-            if entry.topCommitments.isEmpty {
-                Spacer()
-                HStack {
-                    Spacer()
-                    VStack(spacing: 8) {
-                        Image(systemName: "doc.text.magnifyingglass")
-                            .font(.title)
-                            .foregroundStyle(.secondary)
-                        Text("No pending commitments")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                Spacer()
-            } else {
-                // Commitment timeline list with interactive buttons
-                ForEach(entry.topCommitments.prefix(5)) { commitment in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(commitment.isOverdue ? .red : .orange)
-                                .frame(width: 8, height: 8)
-
-                            Text(commitment.entityName)
-                                .font(.caption)
-                                .fontWeight(.semibold)
-                                .lineLimit(1)
-
-                            Spacer()
-
-                            if let deadline = commitment.deadline {
-                                Text(deadline, style: .relative)
-                                    .font(.caption2)
-                                    .foregroundStyle(commitment.isOverdue ? .red : .secondary)
-                            }
-                        }
-
-                        HStack {
-                            Link(destination: URL(string: "seddly://commitment/\(commitment.id)")!) {
-                                Text(commitment.summary)
-                                    .font(.caption)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-
-                            Spacer()
-
-                            // Interactive buttons (iOS 17+)
-                            HStack(spacing: 8) {
-                                Button(intent: FulfillCommitmentIntent(commitmentID: commitment.id)) {
-                                    Image(systemName: "checkmark.circle")
-                                        .font(.caption)
-                                        .foregroundStyle(.green)
-                                }
-                                .buttonStyle(.plain)
-
-                                Button(intent: DismissCommitmentIntent(commitmentID: commitment.id)) {
-                                    Image(systemName: "xmark.circle")
-                                        .font(.caption)
-                                        .foregroundStyle(.gray)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-
-                    if commitment.id != entry.topCommitments.prefix(5).last?.id {
-                        Divider()
-                    }
-                }
-            }
-
             Spacer(minLength: 0)
         }
-        .padding()
+    }
+
+    private var name: some View {
+        Text(verbatim: "Seddly")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(SeddlyColors.accentText)
+    }
+
+    private var count: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(entry.overdueCount > 0 ? entry.overdueCount : entry.openCount, format: .number)
+                .font(.title.bold())
+            Text(entry.overdueCount > 0 ? "overdue" : "open")
+                .font(.footnote)
+        }
+        .foregroundStyle(entry.overdueCount > 0 ? SeddlyColors.overdue : .primary)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var nothingOpen: some View {
+        Text(entry.isLocked && entry.openCount > 0 ? "Open Seddly to see them" : "No open commitments")
+            .font(.footnote)
+            .foregroundStyle(SeddlyColors.muted)
+    }
+}
+
+private struct WidgetRow: View {
+    let commitment: WidgetCommitment
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(commitment.summary)
+                .font(.footnote.weight(.medium))
+                .lineLimit(1)
+            HStack(spacing: 4) {
+                if commitment.isOverdue { Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel("Overdue") }
+                Text(commitment.entityName)
+                if let deadline = commitment.deadline {
+                    Text(deadline, format: .dateTime.month(.abbreviated).day())
+                }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .foregroundStyle(commitment.isOverdue ? SeddlyColors.overdue : SeddlyColors.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A link, or just its label if there is no address.
+private struct CommitmentLink<Label: View>: View {
+    let url: URL?
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        if let url { Link(destination: url) { label } } else { label }
     }
 }
 
@@ -430,13 +243,11 @@ struct SeddlyWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Commitments")
-        .description("See overdue and pending commitments at a glance.")
+        .description("See open and overdue commitments at a glance.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
-// US-151: Register both the classic timeline widget and the Live Activity
-// presentation under a single bundle so the extension hosts both.
 @main
 struct SeddlyWidgetBundle: WidgetBundle {
     var body: some Widget {
@@ -447,31 +258,6 @@ struct SeddlyWidgetBundle: WidgetBundle {
 
 // MARK: - Previews
 
-#Preview(as: .systemSmall) {
-    SeddlyWidget()
-} timeline: {
-    SeddlyWidgetEntry(date: .now, overdueCount: 3, pendingCount: 8, nextDeadline: nil, nextDeadlineEntity: nil, topCommitments: [
-        WidgetCommitment(id: "abc-123", entityName: "Landlord", summary: "Fix plumbing", deadline: Calendar.current.date(byAdding: .day, value: -2, to: .now), isOverdue: true)
-    ])
-}
-
-#Preview(as: .systemMedium) {
-    SeddlyWidget()
-} timeline: {
-    SeddlyWidgetEntry(date: .now, overdueCount: 1, pendingCount: 5, nextDeadline: Calendar.current.date(byAdding: .day, value: 2, to: .now), nextDeadlineEntity: "Acme Property Mgmt", topCommitments: [
-        WidgetCommitment(id: "abc-123", entityName: "Landlord", summary: "Fix plumbing", deadline: Calendar.current.date(byAdding: .day, value: -2, to: .now), isOverdue: true),
-        WidgetCommitment(id: "def-456", entityName: "Acme Corp", summary: "Invoice payment", deadline: Calendar.current.date(byAdding: .day, value: 3, to: .now), isOverdue: false),
-    ])
-}
-
-#Preview(as: .systemLarge) {
-    SeddlyWidget()
-} timeline: {
-    SeddlyWidgetEntry(date: .now, overdueCount: 2, pendingCount: 7, nextDeadline: Calendar.current.date(byAdding: .day, value: 1, to: .now), nextDeadlineEntity: "Cable Co", topCommitments: [
-        WidgetCommitment(id: "1", entityName: "Landlord", summary: "Fix plumbing by end of week", deadline: Calendar.current.date(byAdding: .day, value: -2, to: .now), isOverdue: true),
-        WidgetCommitment(id: "2", entityName: "Cable Co", summary: "Refund $45 for outage", deadline: Calendar.current.date(byAdding: .day, value: -1, to: .now), isOverdue: true),
-        WidgetCommitment(id: "3", entityName: "Acme Corp", summary: "Send invoice payment", deadline: Calendar.current.date(byAdding: .day, value: 3, to: .now), isOverdue: false),
-        WidgetCommitment(id: "4", entityName: "Dr. Smith", summary: "Follow-up appointment", deadline: Calendar.current.date(byAdding: .day, value: 5, to: .now), isOverdue: false),
-        WidgetCommitment(id: "5", entityName: "Insurance", summary: "Submit claim documents", deadline: Calendar.current.date(byAdding: .day, value: 7, to: .now), isOverdue: false),
-    ])
-}
+#Preview(as: .systemSmall) { SeddlyWidget() } timeline: { SeddlyWidgetEntry.example }
+#Preview(as: .systemMedium) { SeddlyWidget() } timeline: { SeddlyWidgetEntry.example }
+#Preview(as: .systemLarge) { SeddlyWidget() } timeline: { SeddlyWidgetEntry.example }

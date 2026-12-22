@@ -1,413 +1,245 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-
-const faqSchema = {
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  "mainEntity": [
-    {
-      "@type": "Question",
-      "name": "Can Seddly see my personal photos?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "No. Seddly only accesses the Screenshots smart album on your iPhone. Personal photos, videos, and camera roll are never touched."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Are my screenshots uploaded anywhere?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "No. Screenshot images never leave your device. Only extracted text (after you approve it) is sent for AI analysis. No images, metadata, or personal identifiers are transmitted."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Do I need an account to use Seddly?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Not for Free or Pro. Only Pro+ requires an account (Apple Sign-In) for cross-device sync. Free and Pro work entirely on-device with no sign-up."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "What happens if I delete the app?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "All local data is deleted. If you're on Pro+ with cloud sync, your data can be restored when you reinstall. Otherwise, deletion is permanent."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Is Seddly a legal tool?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Seddly is a personal accountability tracker, not legal software. Dispute timelines are informational and may support your case, but they are not legal advice or certified evidence."
-      }
-    }
-  ]
-};
+import Closing from '../components/Closing.astro';
+import LaunchCta from '../components/LaunchCta.astro';
+import MockAlert from '../components/MockAlert.astro';
+import MockMessage from '../components/MockMessage.astro';
+import MockPdf from '../components/MockPdf.astro';
+import MockProfile from '../components/MockProfile.astro';
+import MockRecord from '../components/MockRecord.astro';
+import PhoneLedger from '../components/PhoneLedger.astro';
+import PriceTable from '../components/PriceTable.astro';
 ---
 
 <BaseLayout
-  title="Seddly — Screenshot Promise Tracker & Accountability App"
-  description="Turn screenshots of texts, emails, and DMs into tracked commitments. Seddly extracts promises, tracks deadlines, and builds dispute timelines — all on your phone. iPhone and Android. Free to start."
-  keywords="promise tracker app, screenshot evidence app, landlord promise tracker, freelance invoice tracker, broken promises app, deadline reminder app, text message accountability"
-  schema={faqSchema}
+  title="Seddly: a ledger for the promises people make you"
+  description="Screenshot a promise. Seddly reads it on your phone, notes who said what and by when, and reminds you before the deadline and after it. In development for iPhone and Android."
 >
   <section class="hero">
-    <div class="hero-inner">
-      <h1>Every promise.<br />Every deadline.<br />Every receipt.</h1>
-      <p class="hero-sub">
-        People make promises over text, email, and DMs every day.
-        Seddly makes sure they keep them.
-      </p>
-      <a href="#download" class="cta">Get Seddly</a>
+    <div class="wrap grid">
+      <div class="copy">
+        <h1>Hold people to their word.</h1>
+        <p class="lede">
+          Screenshot the promise. Seddly reads it on your phone, notes who said what and by when, and reminds you before
+          the deadline and again when it passes.
+        </p>
+        <LaunchCta>
+          <a class="button quiet" href="/how-it-works/">See how it works</a>
+        </LaunchCta>
+      </div>
+      <div class="visual">
+        <div class="device">
+          <PhoneLedger />
+          <div class="source"><MockMessage /></div>
+        </div>
+        <p class="mock-note">Illustration. The names and amounts are made up.</p>
+      </div>
     </div>
   </section>
 
-  <section class="how-it-works" id="how">
-    <div class="section-inner">
-      <h2>How it works</h2>
+  <section class="section">
+    <div class="wrap">
+      <h2 class="narrow">A screenshot goes in. A record comes out.</h2>
       <div class="steps">
-        <div class="step">
-          <div class="step-icon">1</div>
-          <h3>Screenshot</h3>
-          <p>Take a screenshot of any promise — a text, email, DM, or document. You already do this.</p>
+        <div>
+          <MockMessage marked />
+          <h3>You share the screenshot</h3>
+          <p class="muted">Text, email, chat or DM. Your phone reads the words itself, so the picture is not uploaded.</p>
         </div>
-        <div class="step">
-          <div class="step-icon">2</div>
-          <h3>AI Extracts</h3>
-          <p>Seddly detects who promised what, by when, and for how much. No typing required.</p>
+        <div>
+          <MockRecord />
+          <h3>Seddly files the promise</h3>
+          <p class="muted">Who, what, when and how much. Anything it is unsure of waits for you to confirm.</p>
         </div>
-        <div class="step">
-          <div class="step-icon">3</div>
-          <h3>You Get Reminded</h3>
-          <p>When deadlines approach or pass, Seddly alerts you. When things go wrong, it builds your case.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="features">
-    <div class="section-inner">
-      <h2>Built for accountability</h2>
-      <div class="feature-grid">
-        <div class="feature-card">
-          <h3>Live Ledger</h3>
-          <p>A chronological list of every active commitment — who promised, what they promised, and when it's due.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Entity Profiles</h3>
-          <p>See every commitment from the same person or company. Track their fulfillment rate over time.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Dispute Timelines</h3>
-          <p>Generate professional, evidence-backed timelines you can forward to a lawyer, landlord, or escalation team.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Privacy First</h3>
-          <p>Screenshots never leave your device. All text extraction happens on-phone. No account required.</p>
+        <div>
+          <MockAlert />
+          <h3>You hear about the deadline</h3>
+          <p class="muted">Once the day before, and once more if the day passes and nothing has happened.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="pricing" id="pricing">
-    <div class="section-inner">
-      <h2>Simple pricing</h2>
-      <div class="pricing-grid">
-        <div class="price-card">
-          <h3>Free</h3>
-          <div class="price">$0</div>
-          <ul>
-            <li>Manual screenshot import</li>
-            <li>5 active commitments</li>
-            <li>On-device processing</li>
-            <li>Basic deadline alerts</li>
-          </ul>
-        </div>
-        <div class="price-card featured">
-          <div class="badge">Most Popular</div>
-          <h3>Pro</h3>
-          <div class="price">$4.99<span>/mo</span></div>
-          <ul>
-            <li>Auto-scan screenshots</li>
-            <li>Unlimited commitments</li>
-            <li>AI-powered extraction</li>
-            <li>Full notification suite</li>
-            <li>Search &amp; filter</li>
-            <li>Entity profiles</li>
-          </ul>
-        </div>
-        <div class="price-card">
-          <h3>Pro+</h3>
-          <div class="price">$9.99<span>/mo</span></div>
-          <ul>
-            <li>Everything in Pro</li>
-            <li>AI dispute summaries</li>
-            <li>PDF export</li>
-            <li>iCloud sync</li>
-            <li>Unlimited history</li>
-          </ul>
-        </div>
+  <section class="section">
+    <div class="wrap split">
+      <div>
+        <h2>See who actually follows through.</h2>
+        <p class="lede">
+          Every promise from the same person or company collects in one profile. After a few of them, you no longer have
+          to argue about what usually happens.
+        </p>
+      </div>
+      <MockProfile />
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap split flip">
+      <div>
+        <h2>If it turns into a dispute, you already have the dates.</h2>
+        <p class="lede">
+          Pro+ turns a profile into a dated summary you can save as a PDF and send. It reports what was promised and what
+          happened. It is not legal advice, and it does not certify a screenshot.
+        </p>
+      </div>
+      <MockPdf />
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap split top">
+      <div>
+        <h2>What leaves your phone, exactly.</h2>
+        <p class="lede">On the free plan, none of your content. On a paid plan, text can. Pictures never do.</p>
+        <p><a href="/privacy/">Read how your data is handled</a></p>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th scope="col">Data</th><th scope="col">Free</th><th scope="col">Pro</th><th scope="col">Pro+</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Screenshot images</th><td>Stay</td><td>Stay</td><td>Stay</td></tr>
+            <tr><th scope="row">Text for AI reading</th><td>Stays</td><td>Sent if you allow it</td><td>Sent if you allow it</td></tr>
+            <tr><th scope="row">Your ledger</th><td>Stays</td><td>Stays</td><td>Synced if you sign in</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>
 
-  <section class="faq">
-    <div class="section-inner">
-      <h2>FAQ</h2>
-      <div class="faq-list">
-        <details>
-          <summary>Can Seddly see my personal photos?</summary>
-          <p>No. Seddly only accesses the Screenshots smart album on your iPhone. Personal photos, videos, and camera roll are never touched.</p>
-        </details>
-        <details>
-          <summary>Are my screenshots uploaded anywhere?</summary>
-          <p>No. Screenshot images never leave your device. Only extracted text (after you approve it) is sent for AI analysis. No images, metadata, or personal identifiers are transmitted.</p>
-        </details>
-        <details>
-          <summary>Do I need an account?</summary>
-          <p>Not for Free or Pro. Only Pro+ requires an account (Apple Sign-In) for cross-device sync. Free and Pro work entirely on-device with no sign-up.</p>
-        </details>
-        <details>
-          <summary>What happens if I delete the app?</summary>
-          <p>All local data is deleted. If you're on Pro+ with cloud sync, your data can be restored when you reinstall. Otherwise, deletion is permanent.</p>
-        </details>
-        <details>
-          <summary>Is this a legal tool?</summary>
-          <p>Seddly is a personal accountability tracker, not legal software. Dispute timelines are informational and may support your case, but they are not legal advice or certified evidence.</p>
-        </details>
-      </div>
+  <section class="section" id="pricing">
+    <div class="wrap">
+      <h2 class="narrow">Free to use. Paid when you need more.</h2>
+      <PriceTable />
+      <p class="after"><a href="/pricing/">Compare the plans in full</a></p>
     </div>
   </section>
 
-  <section class="cta-section" id="download">
-    <div class="section-inner">
-      <h2>Hold everyone to their word</h2>
-      <p>Get Seddly on iPhone or Android and start tracking the promises that matter.</p>
-      <a href="/download" class="cta">Get Seddly</a>
-    </div>
-  </section>
+  <Closing />
 </BaseLayout>
 
 <style>
   .hero {
-    padding: 8rem 2rem 6rem;
-    text-align: center;
+    overflow: hidden;
+    padding-block: clamp(48px, 7vw, 88px) clamp(56px, 8vw, 104px);
   }
 
-  .hero-inner {
-    max-width: var(--max-width);
-    margin: 0 auto;
+  .grid {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    align-items: center;
+    gap: 56px;
+  }
+
+  .copy .lede {
+    max-width: 31rem;
+    margin: 24px 0 32px;
   }
 
   h1 {
-    font-size: clamp(2.5rem, 6vw, 4.5rem);
-    font-weight: 800;
-    line-height: 1.1;
-    letter-spacing: -0.03em;
-    margin-bottom: 1.5rem;
+    font-size: clamp(2.875rem, 7.2vw, 5.25rem);
   }
 
-  .hero-sub {
-    font-size: 1.2rem;
-    color: var(--color-text-muted);
-    max-width: 500px;
-    margin: 0 auto 2.5rem;
+  .visual {
+    display: grid;
+    justify-items: center;
   }
 
-  .cta {
-    display: inline-block;
-    background: var(--color-accent);
-    color: white;
-    padding: 0.9rem 2.5rem;
-    border-radius: 12px;
-    font-weight: 700;
-    font-size: 1.05rem;
-    transition: background 0.2s;
+  .device {
+    position: relative;
+    display: grid;
+    justify-items: end;
+    width: 100%;
   }
 
-  .cta:hover {
-    background: var(--color-accent-hover);
-    color: white;
+  /* The message the first ledger row came from. */
+  .source {
+    position: absolute;
+    right: 320px;
+    bottom: 44px;
+    width: 262px;
   }
 
-  .section-inner {
-    max-width: var(--max-width);
-    margin: 0 auto;
-    padding: 4rem 2rem;
+  @media (max-width: 1160px) {
+    .device {
+      justify-items: center;
+    }
+
+    .source {
+      display: none;
+    }
   }
 
-  h2 {
-    font-size: 2rem;
-    font-weight: 700;
-    margin-bottom: 2.5rem;
-    text-align: center;
-    letter-spacing: -0.02em;
+  .narrow {
+    max-width: 20ch;
+    margin-bottom: 48px;
   }
 
   .steps {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 2rem;
+    grid-template-rows: auto auto auto;
+    column-gap: 48px;
   }
 
-  .step {
-    text-align: center;
-    padding: 2rem;
-  }
-
-  .step-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    background: var(--color-accent);
-    color: white;
-    font-weight: 800;
-    font-size: 1.2rem;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 0 auto 1rem;
-  }
-
-  .step h3 {
-    margin-bottom: 0.5rem;
-    font-size: 1.1rem;
-  }
-
-  .step p {
-    color: var(--color-text-muted);
-    font-size: 0.95rem;
-  }
-
-  .feature-grid {
+  .steps > div {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1.5rem;
-  }
-
-  .feature-card {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: 12px;
-    padding: 2rem;
-  }
-
-  .feature-card h3 {
-    margin-bottom: 0.5rem;
-    font-size: 1.1rem;
-  }
-
-  .feature-card p {
-    color: var(--color-text-muted);
-    font-size: 0.9rem;
-  }
-
-  .pricing-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1.5rem;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
     align-items: start;
   }
 
-  .price-card {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: 12px;
-    padding: 2rem;
-    position: relative;
+  .steps h3 {
+    margin: 26px 0 6px;
   }
 
-  .price-card.featured {
-    border-color: var(--color-accent);
-    transform: scale(1.03);
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: clamp(40px, 7vw, 96px);
   }
 
-  .badge {
-    position: absolute;
-    top: -12px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: var(--color-accent);
-    color: white;
-    font-size: 0.75rem;
-    font-weight: 700;
-    padding: 0.25rem 1rem;
-    border-radius: 20px;
+  .split.top {
+    align-items: start;
   }
 
-  .price-card h3 {
-    font-size: 1.2rem;
-    margin-bottom: 0.5rem;
+  .split .lede {
+    margin-top: 20px;
   }
 
-  .price {
-    font-size: 2.5rem;
-    font-weight: 800;
-    margin-bottom: 1.5rem;
+  .split p + p {
+    margin-top: 16px;
   }
 
-  .price span {
-    font-size: 1rem;
-    font-weight: 400;
-    color: var(--color-text-muted);
+  .flip > :first-child {
+    order: 2;
   }
 
-  .price-card ul {
-    list-style: none;
+  .after {
+    margin-top: 24px;
   }
 
-  .price-card li {
-    padding: 0.4rem 0;
-    font-size: 0.9rem;
-    color: var(--color-text-muted);
-    border-bottom: 1px solid var(--color-border);
-  }
+  @media (max-width: 900px) {
+    .grid,
+    .split {
+      grid-template-columns: 1fr;
+    }
 
-  .price-card li:last-child {
-    border-bottom: none;
-  }
+    .flip > :first-child {
+      order: 0;
+    }
 
-  .faq-list {
-    max-width: 700px;
-    margin: 0 auto;
-  }
+    .steps {
+      grid-template-columns: 1fr;
+      grid-template-rows: none;
+      row-gap: 56px;
+    }
 
-  details {
-    border-bottom: 1px solid var(--color-border);
-    padding: 1.2rem 0;
-  }
-
-  summary {
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 1rem;
-  }
-
-  details p {
-    margin-top: 0.8rem;
-    color: var(--color-text-muted);
-    font-size: 0.9rem;
-  }
-
-  .cta-section {
-    text-align: center;
-    padding: 4rem 2rem;
-  }
-
-  .cta-section p {
-    color: var(--color-text-muted);
-    margin-bottom: 2rem;
-    font-size: 1.1rem;
-  }
-
-  @media (max-width: 768px) {
-    .steps { grid-template-columns: 1fr; }
-    .feature-grid { grid-template-columns: 1fr; }
-    .pricing-grid { grid-template-columns: 1fr; }
-    .price-card.featured { transform: none; }
+    .steps > div {
+      grid-template-rows: none;
+      grid-row: auto;
+    }
   }
 </style>

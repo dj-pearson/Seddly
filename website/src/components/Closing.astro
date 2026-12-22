@@ -1,0 +1,19 @@
+---
+import LaunchCta from './LaunchCta.astro';
+
+const { title = 'Keep the receipt on every promise.' } = Astro.props;
+---
+
+<section class="section closing">
+  <div class="wrap">
+    <h2>{title}</h2>
+    <LaunchCta />
+  </div>
+</section>
+
+<style>
+  .closing h2 {
+    max-width: 18ch;
+    margin-bottom: 28px;
+  }
+</style>

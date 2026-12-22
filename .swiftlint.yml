@@ -1,14 +1,9 @@
 # SwiftLint configuration for Seddly.
 #
-# US-179: there was no configuration file at all, so `swiftlint lint --strict`
-# ran the full default rule set and promoted every default warning to an error
-# across ~14,700 lines of Swift. The invocation also linted only
-# Seddly/Sources/, silently excluding the Share Extension, Widget, Watch,
-# complication, and test targets.
-#
-# Thresholds below are set from the actual shape of this codebase, not copied
-# from a template. Where a default would fire on existing, deliberate code, the
-# rule is tuned or disabled with the reason stated — not silenced wholesale.
+# CI runs `swiftlint lint --strict` from the repository root, so every warning
+# is an error. Thresholds are set from the actual shape of this codebase. Where
+# a default would fire on deliberate code, the rule is tuned or disabled with
+# the reason stated.
 
 included:
   - Seddly/Sources
@@ -71,10 +66,7 @@ line_length:
   ignores_function_declarations: true
   ignores_interpolated_strings: true
 
-# LedgerView is 1046 lines and CommitmentDetailView 707. Both were already
-# decomposed once in Loop 8 (US-153) and remain large because SwiftUI view
-# hierarchies are verbose. The error threshold is set above the current worst
-# case so the gate is meaningful without failing on the existing tree.
+# LedgerView is the longest file. The error threshold sits above it.
 file_length:
   warning: 800
   error: 1200

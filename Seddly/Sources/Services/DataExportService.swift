@@ -1,17 +1,24 @@
 import Foundation
 import SwiftData
 
-struct DataExportService {
+enum DataExportService {
     enum ExportFormat {
         case csv
         case json
     }
 
-    static func exportAll(commitments: [LocalCommitment], format: ExportFormat) -> String {
-        switch format {
-        case .csv: return exportCSV(commitments)
-        case .json: return exportJSON(commitments)
+    /// Writes a file to share. iOS removes temporary files later.
+    static func write(_ commitments: [LocalCommitment], as format: ExportFormat, date: Date = .now) throws -> URL {
+        let day = date.formatted(.iso8601.year().month().day())
+        let (name, text) = switch format {
+        // Without the mark at the start, Excel reads the file with the wrong
+        // character set.
+        case .csv: ("Seddly-\(day).csv", "\u{FEFF}" + exportCSV(commitments))
+        case .json: ("Seddly-\(day).json", try exportJSON(commitments))
         }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection])
+        return url
     }
 
     static func exportCSV(_ commitments: [LocalCommitment]) -> String {
@@ -39,7 +46,7 @@ struct DataExportService {
         return csv
     }
 
-    static func exportJSON(_ commitments: [LocalCommitment]) -> String {
+    static func exportJSON(_ commitments: [LocalCommitment]) throws -> String {
         struct ExportCommitment: Encodable {
             let id: String
             let entityName: String
@@ -81,14 +88,17 @@ struct DataExportService {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
-        guard let data = try? encoder.encode(items),
-              let string = String(data: data, encoding: .utf8) else {
-            return "[]"
+        guard let text = String(bytes: try encoder.encode(items), encoding: .utf8) else {
+            throw CocoaError(.fileWriteInapplicableStringEncoding)
         }
-        return string
+        return text
     }
 
     private static func escapeCSV(_ value: String) -> String {
+        // Spreadsheets run a cell that starts with one of these as a formula, and
+        // this text comes from other people's messages.
+        let startsFormula = value.first.map { "=+-@\t\r".contains($0) } ?? false
+        let value = startsFormula ? "'" + value : value
         let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
         if escaped.contains(",") || escaped.contains("\n") || escaped.contains("\"") {
             return "\"\(escaped)\""
