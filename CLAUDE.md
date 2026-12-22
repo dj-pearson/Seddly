@@ -46,7 +46,7 @@ xcodebuild test -project Seddly.xcodeproj -scheme Seddly \
 ## Conventions
 - Use Swift Testing (`@Test`, `#expect`) for unit tests, not XCTest
 - All enums stored in SwiftData use raw String values with computed property wrappers
-- Actor isolation: code is implicitly `@MainActor` (Xcode 16.3 default). Use `nonisolated` or `@concurrent` for background work.
+- Actor isolation: Swift 6.1 (Xcode 16.3) has no default isolation, so code is `nonisolated` unless marked. Annotate UI, view models and SwiftData services `@MainActor`; `@concurrent` does not exist before Swift 6.2. Only `Sendable` values cross actors.
 - Services that do I/O are `actor` types; pure logic services are `struct`
 - Privacy-first: screenshots never leave device. Only filtered OCR text sent to AI.
 - Free tier = fully on-device, no account required
