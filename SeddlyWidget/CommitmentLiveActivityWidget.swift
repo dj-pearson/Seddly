@@ -2,9 +2,8 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-/// US-151: Renders the Live Activity on the Lock Screen and Dynamic Island
-/// for the next-due pending commitment. The app starts the activity via
-/// LiveActivityService; this file only defines the presentation.
+/// The commitment due next, on the Lock Screen and in the Dynamic Island.
+/// LiveActivityService in the app starts, updates and ends it.
 struct CommitmentLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CommitmentActivityAttributes.self) { context in
@@ -26,7 +25,7 @@ struct CommitmentLiveActivityWidget: Widget {
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
                             .multilineTextAlignment(.trailing)
-                            .foregroundStyle(isOverdue(context) ? .red : .orange)
+                            .foregroundStyle(isOverdue(context) ? Color.red : Color.orange)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -37,17 +36,21 @@ struct CommitmentLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "clock.badge.exclamationmark")
-                    .foregroundStyle(isOverdue(context) ? .red : .orange)
+                    .foregroundStyle(isOverdue(context) ? Color.red : Color.orange)
             } compactTrailing: {
                 Text(context.state.deadline, style: .timer)
                     .monospacedDigit()
                     .frame(maxWidth: 52)
             } minimal: {
                 Image(systemName: "clock.badge.exclamationmark")
-                    .foregroundStyle(isOverdue(context) ? .red : .orange)
+                    .foregroundStyle(isOverdue(context) ? Color.red : Color.orange)
             }
-            .widgetURL(URL(string: "seddly://commitment/\(context.attributes.commitmentID)"))
+            .widgetURL(url(context))
         }
+    }
+
+    private func url(_ context: ActivityViewContext<CommitmentActivityAttributes>) -> URL? {
+        UUID(uuidString: context.attributes.commitmentID).flatMap { DeepLink.url(forCommitment: $0) }
     }
 
     private func isOverdue(
@@ -64,7 +67,7 @@ struct CommitmentLiveActivityWidget: Widget {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.shield.fill")
                 .font(.title2)
-                .foregroundStyle(.accent)
+                .foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 2) {
                 Text(context.attributes.entityName)
                     .font(.subheadline.weight(.semibold))
@@ -82,11 +85,12 @@ struct CommitmentLiveActivityWidget: Widget {
                 Text(context.state.deadline, style: .timer)
                     .monospacedDigit()
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(overdue ? .red : .orange)
+                    .foregroundStyle(overdue ? Color.red : Color.orange)
                     .multilineTextAlignment(.trailing)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .widgetURL(url(context))
     }
 }
