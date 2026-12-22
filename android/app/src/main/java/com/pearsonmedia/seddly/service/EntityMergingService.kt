@@ -2,9 +2,9 @@ package com.pearsonmedia.seddly.service
 
 import androidx.room.withTransaction
 import com.pearsonmedia.seddly.data.local.SeddlyDatabase
-import com.pearsonmedia.seddly.data.local.entity.EntityProfile
 import com.pearsonmedia.seddly.data.repository.CommitmentRepository
 import com.pearsonmedia.seddly.domain.EntityMatcher
+import com.pearsonmedia.seddly.domain.PersonSummary
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,15 +16,13 @@ class EntityMergingService @Inject constructor(
 ) {
     private val entityDao = database.entityDao()
 
-    /** Pairs worth asking about. Nothing merges without the user's say. */
-    suspend fun findDuplicates(): List<Pair<EntityProfile, EntityProfile>> {
-        val entities = entityDao.getAll()
-        return entities.flatMapIndexed { index, first ->
-            entities.drop(index + 1)
-                .filter { EntityMatcher.similarity(first.name, it.name) >= EntityMatcher.SUGGESTION_THRESHOLD }
-                .map { first to it }
-        }
-    }
+    /** Pairs worth asking about, the clearest first. Nothing merges without the user's say. */
+    fun duplicates(people: List<PersonSummary>): List<Pair<PersonSummary, PersonSummary>> =
+        people.flatMapIndexed { index, first -> people.drop(index + 1).map { first to it } }
+            .map { it to EntityMatcher.similarity(it.first.name, it.second.name) }
+            .filter { (_, similarity) -> similarity >= EntityMatcher.SUGGESTION_THRESHOLD }
+            .sortedByDescending { (_, similarity) -> similarity }
+            .map { (pair, _) -> pair }
 
     /** Moves the secondary's commitments to the primary and deletes the secondary. */
     suspend fun merge(primaryId: String, secondaryId: String): Boolean {

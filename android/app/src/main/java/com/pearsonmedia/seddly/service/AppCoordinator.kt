@@ -18,6 +18,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,14 +48,11 @@ class AppCoordinator @Inject constructor(
             billing.load()
             launch {
                 combine(billing.currentTier, auth.session) { tier, session ->
-                    tier.isSyncEnabled && session?.isAnonymous == false
-                }.distinctUntilChanged().collect { enabled ->
-                    if (enabled) {
-                        syncScheduler.startPeriodic()
-                        syncScheduler.requestSync()
-                    } else {
-                        syncScheduler.stop()
-                    }
+                    (session?.isAnonymous == false) to tier.isSyncEnabled
+                }.distinctUntilChanged().collect { (isSignedIn, isSyncEnabled) ->
+                    if (!isSignedIn) return@collect syncScheduler.stop()
+                    if (isSyncEnabled) syncScheduler.startPeriodic() else syncScheduler.stopPeriodic()
+                    syncScheduler.requestSync()
                 }
             }
             launch {
@@ -71,7 +69,8 @@ class AppCoordinator @Inject constructor(
             }
         }
         scope.launch {
-            commitmentDao.observeOpenForWidget().distinctUntilChanged().collect { SeddlyWidget().updateAll(context) }
+            combine(commitmentDao.observeOpenForWidget(), settings.snapshot.map { it.appLockEnabled }, ::Pair)
+                .distinctUntilChanged().collect { SeddlyWidget().updateAll(context) }
         }
     }
 

@@ -3,10 +3,12 @@ package com.pearsonmedia.seddly.ui
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.pearsonmedia.seddly.data.local.entity.CommitmentCategory
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.data.remote.ApiResult
 import com.pearsonmedia.seddly.data.remote.ServiceFailure
 import com.pearsonmedia.seddly.domain.DeadlineRules
+import com.pearsonmedia.seddly.domain.Snooze
 import com.pearsonmedia.seddly.domain.SubscriptionTier
 import com.pearsonmedia.seddly.service.ai.AIExtractionService
 import com.pearsonmedia.seddly.service.capture.CaptureStore
@@ -23,10 +25,14 @@ import com.pearsonmedia.seddly.ui.components.CommitmentFormState
 import com.pearsonmedia.seddly.ui.screens.capture.AiState
 import com.pearsonmedia.seddly.ui.screens.capture.CaptureReviewViewModel
 import com.pearsonmedia.seddly.ui.screens.detail.CommitmentDetailViewModel
-import com.pearsonmedia.seddly.ui.screens.ledger.LedgerStats
+import com.pearsonmedia.seddly.ui.screens.detail.EditCommitmentViewModel
+import com.pearsonmedia.seddly.ui.screens.dispute.DisputeSummaryViewModel
+import com.pearsonmedia.seddly.ui.screens.dispute.SummaryStep
+import com.pearsonmedia.seddly.ui.screens.ledger.LedgerFilter
 import com.pearsonmedia.seddly.ui.screens.ledger.LedgerViewModel
 import com.pearsonmedia.seddly.ui.screens.ledger.SortOption
 import com.pearsonmedia.seddly.ui.screens.manual.ManualEntryViewModel
+import com.pearsonmedia.seddly.ui.screens.people.PersonViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -41,7 +47,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.LocalDate
-import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class ViewModelTest {
@@ -54,7 +59,7 @@ class ViewModelTest {
     @get:Rule
     val storage = TestStorage()
 
-    private fun ledger() = LedgerViewModel(storage.repository, storage.database.processingQueueDao())
+    private fun ledger() = LedgerViewModel(storage.repository, storage.changes, storage.database.processingQueueDao(), storage.tier)
 
     @Test
     fun `selection reaches the screen at once and acts only on visible rows`() = runTimed {
@@ -67,7 +72,7 @@ class ViewModelTest {
 
         viewModel.onSearchQueryChanged("zed")
         assertEquals(setOf("b"), viewModel.uiState.first { it.searchQuery == "zed" }.selectedIds)
-        viewModel.bulkUpdateStatus(CommitmentStatus.FULFILLED)
+        viewModel.finishSelected(CommitmentStatus.FULFILLED)
         storage.repository.observeById("b").first { it?.status == "fulfilled" }
         assertEquals("pending", storage.repository.getById("a")?.status)
         assertFalse(viewModel.uiState.first { !it.isSelectionMode }.isSelectionMode)
@@ -95,24 +100,48 @@ class ViewModelTest {
         )
         viewModel.onSortChanged(SortOption.ENTITY)
         assertEquals(listOf("none", "late", "missed"), viewModel.uiState.first { it.sort == SortOption.ENTITY }.commitments.map { it.id })
-        viewModel.onStatusFilterChanged(CommitmentStatus.OVERDUE)
-        val filtered = viewModel.uiState.first { it.selectedStatus != null }
+        viewModel.onFilterChanged(LedgerFilter.OVERDUE)
+        val filtered = viewModel.uiState.first { it.filter == LedgerFilter.OVERDUE }
         assertEquals(listOf("missed"), filtered.commitments.map { it.id })
         assertEquals(1, filtered.overdueCount)
         assertEquals(3, filtered.totalCount)
     }
 
     @Test
-    fun `streak and week use the user's own days`() {
-        val zone = ZoneId.of("Pacific/Auckland")
-        val today = LocalDate.of(2026, 3, 10)
-        fun done(daysAgo: Long, hour: Int) = commitment(status = "fulfilled")
-            .copy(fulfilledAt = today.minusDays(daysAgo).atTime(hour, 30).atZone(zone).toInstant().toEpochMilli())
-        val now = today.atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
-        val stats = LedgerStats.from(listOf(done(1, 23), done(2, 0), done(2, 12), done(4, 9), done(30, 9)), now, zone)
-        assertEquals(2, stats.streakDays)
-        assertEquals(listOf(0, 0, 1, 0, 2, 1, 0), stats.weekly)
-        assertEquals(4, stats.fulfilledThisWeek)
+    fun `finishing, snoozing and deleting can all be undone`() = runTimed {
+        storage.repository.create(commitment(id = "a", deadline = day(-1)))
+        val row = checkNotNull(storage.repository.getById("a"))
+        suspend fun undoLast() = assertEquals(true, storage.messages.messages.first().undo?.invoke())
+
+        storage.changes.finish(listOf(row), CommitmentStatus.FULFILLED)
+        assertEquals("fulfilled", storage.repository.getById("a")?.status)
+        undoLast()
+        assertEquals("overdue", storage.repository.getById("a")?.status)
+        assertNull(storage.repository.getById("a")?.fulfilledAt)
+
+        storage.changes.snooze(row, Snooze.days(3))
+        assertEquals(true, storage.repository.getById("a")?.isSnoozed())
+        undoLast()
+        assertEquals(false, storage.repository.getById("a")?.isSnoozed())
+
+        storage.changes.delete("a")
+        assertNull(storage.repository.getById("a"))
+        undoLast()
+        assertEquals("overdue", storage.repository.getById("a")?.status)
+    }
+
+    @Test
+    fun `snoozed rows leave the ledger but not the search`() = runTimed {
+        storage.repository.create(commitment(id = "a", entityName = "Acme"))
+        storage.repository.create(commitment(id = "b", entityName = "Zed"))
+        storage.repository.snooze("a", Snooze.days(1))
+        val viewModel = ledger()
+        assertEquals(listOf("b"), viewModel.uiState.first { !it.isLoading }.commitments.map { it.id })
+        viewModel.onFilterChanged(LedgerFilter.SNOOZED)
+        assertEquals(listOf("a"), viewModel.uiState.first { it.filter == LedgerFilter.SNOOZED }.commitments.map { it.id })
+        viewModel.onFilterChanged(LedgerFilter.ALL)
+        viewModel.onSearchQueryChanged("acme")
+        assertEquals(listOf("a"), viewModel.uiState.first { it.searchQuery == "acme" }.commitments.map { it.id })
     }
 
     @Test
@@ -144,20 +173,79 @@ class ViewModelTest {
         assertEquals(5, storage.repository.observeAll().first().size)
     }
 
+    private val detailId = SavedStateHandle(mapOf(CommitmentDetailViewModel.ARG_ID to "a"))
+
+    private fun detail() = CommitmentDetailViewModel(
+        storage.repository, storage.changes, storage.database.entityDao(), CoroutineScope(Dispatchers.Default), detailId
+    )
+
     @Test
-    fun `detail edits are saved and a deleted row shows as gone`() = runTimed {
+    fun `detail changes status, respects the free limit and shows a deleted row as gone`() = runTimed {
         storage.repository.create(commitment(id = "a", deadline = day(-2)))
-        val viewModel = CommitmentDetailViewModel(
-            storage.repository, CoroutineScope(Dispatchers.Default), SavedStateHandle(mapOf("commitmentId" to "a"))
-        )
-        assertEquals("overdue", viewModel.uiState.first { !it.isLoading }.commitment?.status)
-        viewModel.updateDeadline(day(2))
-        viewModel.uiState.first { it.commitment?.status == "pending" }
-        viewModel.updateSummary("   ")
-        viewModel.updateSummary(" New text ")
-        viewModel.uiState.first { it.commitment?.summary == "New text" }
+        val viewModel = detail()
+        val loaded = viewModel.uiState.first { !it.isLoading }
+        assertEquals("overdue", loaded.commitment?.status)
+        assertEquals(storage.database.entityDao().getAll().single().id, loaded.personId)
+        viewModel.setStatus(CommitmentStatus.FULFILLED)
+        viewModel.uiState.first { it.commitment?.status == "fulfilled" }
+        repeat(5) { storage.repository.create(commitment()) }
+        viewModel.setStatus(CommitmentStatus.PENDING)
+        assertEquals("fulfilled", viewModel.uiState.first { it.limitReached }.commitment?.status)
         viewModel.delete()
         viewModel.uiState.first { !it.isLoading && it.commitment == null }
+    }
+
+    @Test
+    fun `editing changes every field, keeps the rest and asks before losing changes`() = runTimed {
+        storage.repository.create(commitment(id = "a", deadline = day(-2)).copy(source = "auto", fullText = "original"))
+        val viewModel = EditCommitmentViewModel(storage.repository, detailId)
+        val form = checkNotNull(viewModel.form.first { it != null })
+        assertFalse(viewModel.hasChanges)
+        viewModel.onFormChange(form.copy(summary = "  "))
+        assertTrue(viewModel.hasChanges)
+        viewModel.save()
+        assertTrue(viewModel.uiState.value.showMissing)
+
+        viewModel.onFormChange(CommitmentFormState("Zed", " New text ", CommitmentCategory.HOUSING, day(2), "12.50", "note"))
+        viewModel.save()
+        assertTrue(viewModel.uiState.first { it.isDone }.isDeadlineNew)
+        val saved = checkNotNull(storage.repository.getById("a"))
+        assertEquals(listOf("Zed", "New text", "housing", "note", "pending", "auto", "original"), saved.run { listOf(entityName, summary, category, notes, status, source, fullText) })
+        assertEquals(12.5, saved.dollarAmount)
+        assertEquals(day(2), saved.deadline)
+    }
+
+    private fun dispute(personId: String) = DisputeSummaryViewModel(
+        storage.database.entityDao(), storage.repository, storage.tier,
+        AIExtractionService(backend.client, backend.auth, storage.tier, backend.config, storage.database.privacyAuditDao()),
+        SavedStateHandle(mapOf(PersonViewModel.ARG_ID to personId))
+    )
+
+    @Test
+    fun `a dispute summary sends only what is ticked and falls back to a timeline`() = runTimed {
+        storage.tier.currentTier.value = SubscriptionTier.PRO_PLUS
+        backend.signIn()
+        storage.repository.create(commitment(id = "a", summary = "Fix the heater", deadline = day(-2)))
+        storage.repository.create(commitment(id = "b", summary = "Private matter"))
+        val route = "POST /functions/v1/generate-dispute-summary"
+        backend.reply(route, """{"error":"ai_unavailable"}""", 503)
+        val viewModel = dispute(storage.database.entityDao().getAll().single().id)
+        viewModel.uiState.first { !it.isLoading }
+        viewModel.toggle("b")
+        viewModel.uiState.first { it.chosen.size == 1 }
+        assertTrue(backend.requests.isEmpty())
+        viewModel.write()
+        val timeline = viewModel.uiState.first { it.step is SummaryStep.Timeline }.step as SummaryStep.Timeline
+        assertEquals(ServiceFailure.SERVICE_UNAVAILABLE, timeline.failure)
+        assertEquals(listOf("a"), timeline.items.map { it.id })
+        assertFalse("Private" in backend.sent(route).single().body.readUtf8())
+
+        val answer = Json.parseToJsonElement(fixture("generate-dispute-summary.json")).jsonObject["response"].toString()
+        backend.reply(route, answer)
+        viewModel.write()
+        val written = viewModel.uiState.first { it.step is SummaryStep.Written }.step as SummaryStep.Written
+        assertTrue(written.text.startsWith("Timeline of commitments"))
+        assertEquals(listOf(1, 1), storage.database.privacyAuditDao().observeAll().first().map { it.itemCount })
     }
 
     private fun capture(text: ApiResult<String>, uri: Uri = image()): CaptureReviewViewModel = CaptureReviewViewModel(

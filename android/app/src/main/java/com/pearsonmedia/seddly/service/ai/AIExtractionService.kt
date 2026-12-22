@@ -90,7 +90,7 @@ class AIExtractionService @Inject constructor(
         if (!tier.load().isAIExtractionEnabled) return ApiResult.Failure(ServiceFailure.SUBSCRIPTION_REQUIRED)
         val sent = text.trim()
         if (sent.isEmpty() || sent.length > MAX_TEXT_LENGTH) return ApiResult.Failure(ServiceFailure.INVALID_REQUEST)
-        return call<ExtractionResponse>("extract-commitments", buildJsonObject { put("text", sent) }, AuditEventType.AI_EXTRACTION, "Screenshot text sent to find commitments", EXTRACT_TIMEOUT_SECONDS)
+        return call<ExtractionResponse>("extract-commitments", buildJsonObject { put("text", sent) }, AuditEventType.AI_EXTRACTION, 0, EXTRACT_TIMEOUT_SECONDS)
             .map { response -> response.commitments.filter { it.isUsable } }
     }
 
@@ -115,7 +115,7 @@ class AIExtractionService @Inject constructor(
         }
         return call<DisputeSummaryResponse>(
             "generate-dispute-summary", body, AuditEventType.DISPUTE_SUMMARY,
-            "${commitments.size} commitments sent for a dispute summary", DISPUTE_TIMEOUT_SECONDS
+            commitments.size, DISPUTE_TIMEOUT_SECONDS
         ).map { it.summary }
     }
 
@@ -123,7 +123,7 @@ class AIExtractionService @Inject constructor(
         function: String,
         payload: JsonObject,
         event: AuditEventType,
-        auditNote: String,
+        itemCount: Int,
         timeoutSeconds: Long
     ): ApiResult<T> {
         val body = payload.toString()
@@ -133,7 +133,7 @@ class AIExtractionService @Inject constructor(
                 PrivacyAuditEntry(
                     eventType = event.value,
                     destination = config.supabaseUrl,
-                    dataSummary = auditNote,
+                    itemCount = itemCount,
                     textLengthSent = body.length
                 )
             )

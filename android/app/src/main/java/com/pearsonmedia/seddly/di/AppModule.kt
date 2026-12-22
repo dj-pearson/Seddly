@@ -11,8 +11,10 @@ import com.pearsonmedia.seddly.data.remote.BackendConfig
 import com.pearsonmedia.seddly.data.repository.ReminderScheduler
 import com.pearsonmedia.seddly.data.repository.SyncRequester
 import com.pearsonmedia.seddly.domain.TierProvider
+import com.pearsonmedia.seddly.service.auth.KeystoreKey
 import com.pearsonmedia.seddly.service.auth.SecureStorageService
 import com.pearsonmedia.seddly.service.auth.SecureStore
+import com.pearsonmedia.seddly.service.auth.StorageKey
 import com.pearsonmedia.seddly.service.billing.BillingGateway
 import com.pearsonmedia.seddly.service.billing.BillingService
 import com.pearsonmedia.seddly.service.billing.PlayBillingGateway
@@ -90,6 +92,7 @@ object AppModule {
 @InstallIn(SingletonComponent::class)
 interface BindingModule {
     @Binds fun tierProvider(service: BillingService): TierProvider
+    @Binds fun storageKey(key: KeystoreKey): StorageKey
     @Binds fun secureStore(service: SecureStorageService): SecureStore
     @Binds fun billingGateway(gateway: PlayBillingGateway): BillingGateway
     @Binds fun verificationRetry(scheduler: VerificationScheduler): VerificationRetry
