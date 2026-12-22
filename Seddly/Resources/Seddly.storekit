@@ -31,7 +31,11 @@
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "P001",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "internalID": "32629702",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
           "localizations": [
             {
               "description": "AI extraction and unlimited open commitments, billed monthly.",
@@ -77,7 +81,11 @@
           "familyShareable": true,
           "groupNumber": 1,
           "internalID": "P003",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "internalID": "E2C28947",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
           "localizations": [
             {
               "description": "Everything in Pro plus sync and dispute summaries, billed monthly.",

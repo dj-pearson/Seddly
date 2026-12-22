@@ -58,7 +58,7 @@ struct SubscriptionServiceTests {
         #expect(service.planLoad == .loaded)
         #expect(service.plans.count == 4)
         #expect(service.plan(.pro, .yearly)?.freeTrial != nil)
-        #expect(service.plan(.pro, .monthly)?.freeTrial == nil)
+        #expect(service.plan(.pro, .monthly)?.freeTrial != nil)
 
         let plan = try #require(service.plan(.pro, .yearly))
         #expect(await service.purchase(plan) == .purchased(.pro))

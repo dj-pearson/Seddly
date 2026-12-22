@@ -216,9 +216,9 @@ If you change an App ID's capabilities, its profile becomes invalid. Create it a
    | Product ID | Length | US price | Introductory offer |
    |---|---|---|---|
    | `com.pearsonmedia.Seddly.pro.monthly` | 1 month | $4.99 | 1 week free |
-   | `com.pearsonmedia.Seddly.pro.yearly` | 1 year | $39.99 | None |
+   | `com.pearsonmedia.Seddly.pro.yearly` | 1 year | $39.99 | 1 week free |
    | `com.pearsonmedia.Seddly.proplus.monthly` | 1 month | $9.99 | 1 week free |
-   | `com.pearsonmedia.Seddly.proplus.yearly` | 1 year | $79.99 | None |
+   | `com.pearsonmedia.Seddly.proplus.yearly` | 1 year | $79.99 | 1 week free |
 
 3. **App Information > App Store Server Notifications:** set both the production and the sandbox address to
    `https://<project-ref>.supabase.co/functions/v1/subscription-webhook`, version 2. Send a test notification.

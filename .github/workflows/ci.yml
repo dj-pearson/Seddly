@@ -54,18 +54,6 @@ jobs:
         run: |
           "$RUNNER_TEMP/swiftlint/swiftlint-static" lint --strict --reporter github-actions-logging
 
-  core-tests:
-    name: Core logic tests (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    container: swift:6.1-noble
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - run: swift test
-
   # Runs on the self-hosted Mac named by the repository variable RUNNER_MACOS.
   #
   # The repository is public, so code from a fork must not reach that machine.

@@ -70,17 +70,13 @@ struct StoreKitConfigurationTests {
         #expect(EntitlementRules.tier(forProductID: AppConstants.SubscriptionProductID.proPlusYearly) == .proPlus)
     }
 
-    @Test("Yearly plans start with a free week, monthly plans don't")
+    @Test("Every plan starts with a free week")
     func freeTrial() throws {
         let groups = try loadConfiguration()["subscriptionGroups"] as? [[String: Any]] ?? []
         for plan in groups.flatMap({ $0["subscriptions"] as? [[String: Any]] ?? [] }) {
             let offer = plan["introductoryOffer"] as? [String: Any]
-            if plan["recurringSubscriptionPeriod"] as? String == "P1Y" {
-                #expect(offer?["paymentMode"] as? String == "free")
-                #expect(offer?["subscriptionPeriod"] as? String == "P1W")
-            } else {
-                #expect(offer == nil)
-            }
+            #expect(offer?["paymentMode"] as? String == "free")
+            #expect(offer?["subscriptionPeriod"] as? String == "P1W")
         }
     }
 
