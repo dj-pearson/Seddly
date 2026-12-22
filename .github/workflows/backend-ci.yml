@@ -1,6 +1,12 @@
 name: Backend CI
 
 on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/backend-ci.yml'
+      - '.github/workflows/deploy-supabase.yml'
   pull_request:
     paths:
       - 'supabase/**'
