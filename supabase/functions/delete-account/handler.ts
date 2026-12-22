@@ -26,7 +26,10 @@ export const createHandler = (deps: Deps) =>
     else if (user.providers.includes("apple")) appleRevoked = false;
 
     // Raises, and rolls back, unless every row and the auth user are gone.
-    await rpc(supabase, "delete_account", { p_user_id: user.id });
+    const result = await rpc<{ auth_audit_log_erased: boolean }>(supabase, "delete_account", { p_user_id: user.id });
+    if (result.auth_audit_log_erased !== true) {
+      ctx.log("error", "auth_audit_log_not_erased", { detail: "grant DELETE on auth.audit_log_entries; see SETUP.md" });
+    }
 
     ctx.log("info", "account_deleted", { userId: user.id, appleRevoked });
     return json({

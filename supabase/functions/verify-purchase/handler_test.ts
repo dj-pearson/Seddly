@@ -201,3 +201,10 @@ Deno.test("the purchase proof never reaches the logs", async () => {
   assertEquals((await call(body)).logs.includes(body.signed_transaction.slice(0, 40)), false);
   assertEquals((await call(contract.requests.google)).logs.includes("play-token"), false);
 });
+
+Deno.test("google: a restore is accepted whatever account id the purchase carries", async () => {
+  for (const externalAccountIdentifiers of [undefined, { obfuscatedExternalAccountId: crypto.randomUUID() }]) {
+    const { status, recorded, logs } = await call(contract.requests.google, { play: { externalAccountIdentifiers } });
+    assertEquals([status, recorded.length, logs.includes("purchase_for_other_account_id")], [200, 1, true]);
+  }
+});

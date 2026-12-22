@@ -24,6 +24,12 @@ export function createHandler(deps: Deps, trust: AppleTrust = {}) {
         const token = requireText(body.purchase_token, "purchase_token", 4096);
         const play = await fetchPlayPurchase(deps, token);
         purchase = play?.purchase;
+        // Holding the token is the proof, as holding the JWS is for Apple. The
+        // account id cannot be: after a reinstall it names the old anonymous
+        // user, and a resubscription in the Play Store has none.
+        if (play && play.accountId !== user.id) {
+          ctx.log("info", "purchase_for_other_account_id", { userId: user.id, present: play.accountId !== undefined });
+        }
         acknowledge = play?.acknowledge;
       } else {
         throw invalid({ platform: "must be apple or google" });

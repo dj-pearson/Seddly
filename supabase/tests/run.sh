@@ -59,6 +59,24 @@ allowed="$(grep -c '^t$' "$results")"; total="$(wc -l < "$results")"
 [ "$allowed" = 25 ] && [ "$total" = 80 ] || { echo "FAILED: $allowed of $total allowed, want 25 of 80" >&2; exit 1; }
 echo "ok - 25 of 80 concurrent requests allowed"
 
+# A device pushes its stale copy while the purge is removing the row.
+echo "test purge against a concurrent push"
+stale="d0000000-0000-4000-8000-000000000001"
+run <<SQL
+ALTER TABLE public.entities DISABLE TRIGGER entities_stamp;
+INSERT INTO public.entities (id, user_id, name, deleted_at)
+VALUES ('$stale', 'c0000000-0000-4000-8000-000000000009', 'x', now() - INTERVAL '31 days');
+ALTER TABLE public.entities ENABLE TRIGGER entities_stamp;
+SQL
+run -c "BEGIN" -c "SELECT public.hard_delete_expired_records()" -c "SELECT pg_sleep(1)" -c "COMMIT" >/dev/null 2>&1 & purge=$!
+sleep 0.4
+run -c "INSERT INTO public.entities (id, user_id, name) VALUES ('$stale', 'c0000000-0000-4000-8000-000000000009', 'x')
+        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name"
+wait "$purge"
+back="$(run -c "SELECT count(*) FROM public.entities WHERE id = '$stale'")"
+[ "$back" = 0 ] || { echo "FAILED: a purged row came back" >&2; exit 1; }
+echo "ok - a push during the purge does not restore the row"
+
 echo "test functions through PostgREST"
 run -f tests/database/90_signup_helper.sql
 postgrest="${POSTGREST_BIN:-}"

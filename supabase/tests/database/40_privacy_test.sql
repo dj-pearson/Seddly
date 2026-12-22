@@ -38,6 +38,11 @@ INSERT INTO public.privacy_audit_log (user_id, event_type, destination, data_sum
 VALUES ('a0000000-0000-4000-8000-000000000004', 'ai_extraction', 'x', 'x', '40000000-0000-4000-8000-000000000002');
 INSERT INTO public.auth_events (user_id, event_type) VALUES ('a0000000-0000-4000-8000-000000000004', 'rate_limited');
 INSERT INTO public.commitments (user_id, entity_name, summary, full_text) VALUES ('b0000000-0000-4000-8000-000000000004', 'x', 'x', 'x');
+INSERT INTO public.purged_ids VALUES ('entities', gen_random_uuid(), 'a0000000-0000-4000-8000-000000000004', now());
+INSERT INTO auth.audit_log_entries (payload, created_at) VALUES
+    ('{"action": "login", "actor_id": "a0000000-0000-4000-8000-000000000004", "actor_username": "a@example.com"}', now()),
+    ('{"action": "user_signedup", "actor_id": "x", "traits": {"user_id": "a0000000-0000-4000-8000-000000000004"}}', now()),
+    ('{"action": "login", "actor_id": "b0000000-0000-4000-8000-000000000004"}', now());
 
 CREATE FUNCTION test.rows_of(p_user UUID) RETURNS TEXT LANGUAGE plpgsql AS $$
 DECLARE t REGCLASS; n BIGINT; result TEXT := '';
@@ -52,7 +57,7 @@ BEGIN
 END;
 $$;
 SELECT test.eq(test.rows_of('a0000000-0000-4000-8000-000000000004'),
-    'auth_events commitments custom_workflows device_tokens entities privacy_audit_log rate_limits subscriptions',
+    'auth_events commitments custom_workflows device_tokens entities privacy_audit_log purged_ids rate_limits subscriptions',
     'the fixture covers every user table (extend it when a table is added)');
 
 -- A table that forgot to cascade must fail the whole deletion.
@@ -67,14 +72,56 @@ SELECT test.eq(test.rows_of('a0000000-0000-4000-8000-000000000004'), '', 'no row
 SELECT test.eq((SELECT count(*)::text FROM auth.users WHERE id = 'a0000000-0000-4000-8000-000000000004'), '0', 'the auth user is gone');
 SELECT test.eq((SELECT count(*)::text FROM public.subscription_events WHERE purchase_key = 'p-a'), '0', 'store events of the user are gone');
 SELECT test.eq(test.rows_of('b0000000-0000-4000-8000-000000000004'), 'commitments', 'another user is untouched');
+SELECT test.eq((SELECT string_agg(payload->>'actor_id', ',') FROM auth.audit_log_entries), 'b0000000-0000-4000-8000-000000000004', 'the auth log forgets the deleted user only');
+SELECT test.ok((SELECT NOT to_jsonb(r)::text ~ 'a0000000|p-a' FROM public.purchase_records r WHERE purchase_hash = public.purchase_hash('apple', 'p-a')), 'the purchase record names neither the user nor the purchase');
 
 -- Retention.
+ALTER TABLE public.commitments DISABLE TRIGGER commitments_stamp;
 INSERT INTO public.commitments (user_id, entity_name, summary, full_text, deleted_at) VALUES
     ('b0000000-0000-4000-8000-000000000004', 'old', 'x', 'x', now() - INTERVAL '31 days'),
     ('b0000000-0000-4000-8000-000000000004', 'recent', 'x', 'x', now() - INTERVAL '29 days');
+ALTER TABLE public.commitments ENABLE TRIGGER commitments_stamp;
+INSERT INTO auth.audit_log_entries (payload, created_at) VALUES ('{"actor_id": "old"}', now() - INTERVAL '91 days');
+INSERT INTO auth.sessions (user_id, created_at, refreshed_at, ip, user_agent) VALUES
+    ('b0000000-0000-4000-8000-000000000004', now() - INTERVAL '1 year', now() - INTERVAL '91 days', '192.0.2.1', 'idle'),
+    ('b0000000-0000-4000-8000-000000000004', now() - INTERVAL '1 year', now(), '192.0.2.2', 'in use');
 INSERT INTO public.auth_events (event_type, created_at) VALUES ('auth_failed', now() - INTERVAL '91 days'), ('auth_failed', now());
 INSERT INTO public.processing_log (device_id, processed_at) VALUES ('d', now() - INTERVAL '13 months'), ('d', now());
 SELECT public.hard_delete_expired_records();
 SELECT test.eq((SELECT string_agg(entity_name, ',' ORDER BY entity_name) FROM public.commitments WHERE user_id = 'b0000000-0000-4000-8000-000000000004'), 'recent,x', 'soft-deleted rows go after 30 days');
 SELECT test.eq((SELECT count(*)::text FROM public.auth_events WHERE user_id IS NULL), '1', 'auth events go after 90 days, unowned ones too');
 SELECT test.eq((SELECT count(*)::text FROM public.processing_log), '1', 'processing log goes after 12 months');
+SELECT test.eq((SELECT count(*)::text FROM auth.audit_log_entries), '1', 'the auth log goes after 90 days');
+SELECT test.eq((SELECT count(*) || ' ' || string_agg(host(ip) || user_agent, ',') FROM auth.sessions), '2 192.0.2.2in use', 'an idle session loses its address but stays signed in');
+
+-- A self-hosted Auth without the tables, or without the privileges, warns and goes on.
+CREATE ROLE test_limited NOLOGIN;
+GRANT USAGE ON SCHEMA auth TO test_limited;
+GRANT EXECUTE ON FUNCTION public.require_auth_table_access(TEXT) TO test_limited;
+ALTER FUNCTION public.erase_auth_audit_log(UUID[]) OWNER TO test_limited;
+SELECT test.eq(public.erase_auth_audit_log(ARRAY[gen_random_uuid()])::text, 'false', 'missing privileges are reported');
+GRANT SELECT, DELETE ON auth.audit_log_entries TO test_limited;
+SELECT test.eq(public.erase_auth_audit_log(ARRAY[gen_random_uuid()])::text, 'true', 'the needed privileges are enough');
+ALTER TABLE auth.audit_log_entries ENABLE ROW LEVEL SECURITY;
+SELECT test.eq(public.erase_auth_audit_log(ARRAY[gen_random_uuid()])::text, 'false', 'rows hidden by row level security are not reported as erased');
+ALTER TABLE auth.audit_log_entries DISABLE ROW LEVEL SECURITY;
+ALTER FUNCTION public.erase_auth_audit_log(UUID[]) OWNER TO CURRENT_USER;
+DROP OWNED BY test_limited;
+REVOKE USAGE ON SCHEMA auth FROM test_limited;
+DROP ROLE test_limited;
+ALTER TABLE auth.audit_log_entries RENAME TO audit_gone;
+ALTER TABLE auth.sessions RENAME TO sessions_gone;
+SELECT test.eq(public.erase_auth_audit_log(ARRAY[gen_random_uuid()])::text, 'false', 'a missing auth log is reported');
+SELECT test.eq((public.hard_delete_expired_records()->'auth')::text, '{}', 'retention runs without the auth tables');
+ALTER TABLE auth.audit_gone RENAME TO audit_log_entries;
+ALTER TABLE auth.sessions_gone RENAME TO sessions;
+
+-- The deploy check.
+SELECT test.fails('SELECT public.assert_retention_scheduled()', 'P0001', 'the deploy check fails without pg_cron');
+CREATE SCHEMA cron;
+CREATE TABLE cron.job (jobname TEXT, active BOOLEAN);
+SELECT test.fails('SELECT public.assert_retention_scheduled()', 'P0001', 'and without the job');
+INSERT INTO cron.job VALUES ('seddly-retention', true);
+SELECT public.assert_retention_scheduled();
+SELECT test.ok(true, 'and passes with it');
+DROP SCHEMA cron CASCADE;

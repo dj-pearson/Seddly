@@ -29,7 +29,7 @@ SELECT test.fails(
     $$SELECT public.record_purchase(auth.uid(), 'apple', 'x', '{}', now())$$, '42501', 'a user cannot record a purchase');
 SELECT test.fails(
     $$SELECT public.process_subscription_event('apple', 'e', 't', 'x', '{}', now())$$, '42501', 'a user cannot forge a store event');
-SELECT test.fails($$SELECT public.refund_rate_limit(auth.uid(), 'x')$$, '42501', 'a user cannot refund their quota');
+SELECT test.fails($$SELECT public.refund_rate_limit(auth.uid(), 'x', 60)$$, '42501', 'a user cannot refund their quota');
 SELECT test.fails($$SELECT public.delete_account('b0000000-0000-4000-8000-000000000001')$$, '42501', 'a user cannot delete another account');
 SELECT test.fails($$SELECT public.hard_delete_expired_records()$$, '42501', 'a user cannot run the purge');
 

@@ -13,6 +13,13 @@ ALTER TABLE public.users
     ADD CONSTRAINT users_id_auth_fkey
     FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
+-- An anonymous account whose purchase moved to another account of the same
+-- customer. See move_purchase_owner in the next migration.
+ALTER TABLE public.users
+    ADD COLUMN superseded_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+    ADD COLUMN superseded_at TIMESTAMPTZ;
+CREATE INDEX idx_users_superseded_by ON public.users(superseded_by) WHERE superseded_by IS NOT NULL;
+
 INSERT INTO public.users (id)
 SELECT id FROM auth.users
 ON CONFLICT (id) DO NOTHING;

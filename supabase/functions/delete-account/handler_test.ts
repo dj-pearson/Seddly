@@ -17,7 +17,7 @@ async function call(
     rpcRoute({
       delete_account: (args: unknown) => {
         deleted.push(args);
-        return options.db ?? null;
+        return options.db ?? { auth_audit_log_erased: true };
       },
     }),
     (url) => {
@@ -28,7 +28,7 @@ async function call(
     },
   ]);
   let response!: Response;
-  await captureLogs(async () => {
+  const logs = await captureLogs(async () => {
     response = await createHandler(deps)(
       new Request("http://f.test/", {
         method: "DELETE",
@@ -41,6 +41,7 @@ async function call(
     status: response.status,
     body: await response.json(),
     deleted,
+    logs,
     apple: deps.calls.filter((c) => c.url.includes("appleid")),
   };
 }
@@ -87,4 +88,9 @@ Deno.test("deletion goes ahead, and says so, when Apple could not be told", asyn
 Deno.test("a malformed code deletes nothing", async () => {
   const { status, deleted } = await call({ body: { apple_authorization_code: 5 } });
   assertEquals([status, deleted.length], [400, 0]);
+});
+
+Deno.test("an auth log we may not erase is reported to the operator", async () => {
+  const { status, logs } = await call({ db: { auth_audit_log_erased: false } });
+  assertEquals([status, logs.includes("auth_audit_log_not_erased")], [200, true]);
 });

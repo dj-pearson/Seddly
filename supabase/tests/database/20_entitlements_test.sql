@@ -73,7 +73,7 @@ END;
 $$;
 SELECT test.eq(test.take(:A, 'x', 3, 4), 'true,true,true,false', 'the limit holds');
 SELECT test.ok((SELECT retry_after_seconds BETWEEN 1 AND 60 FROM public.consume_rate_limit(:A, 'x', 3, 60)), 'a denial says when to retry');
-SELECT public.refund_rate_limit(:A, 'x');
+SELECT public.refund_rate_limit(:A, 'x', 60);
 SELECT test.eq(test.take(:A, 'x', 3, 2), 'true,false', 'a refund returns exactly one unit');
 UPDATE public.rate_limits SET window_started_at = now() - INTERVAL '61 seconds' WHERE action = 'x';
 SELECT test.eq((SELECT allowed::text FROM public.consume_rate_limit(:A, 'x', 3, 60)), 'true', 'a new window starts after the old one ends');

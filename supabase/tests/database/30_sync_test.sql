@@ -36,12 +36,13 @@ SELECT test.eq((SELECT workflow_id::text FROM test.push('10000000-0000-4000-8000
 SELECT test.act_as('b0000000-0000-4000-8000-000000000003');
 SELECT test.eq((SELECT count(*)::text FROM public.commitments), '0', 'pull does not return another user''s rows');
 SELECT test.eq(test.affected($$UPDATE public.commitments SET summary = 'hacked'$$)::text, '0', 'a user cannot edit another user''s rows');
-SELECT test.fails($$SELECT test.push('10000000-0000-4000-8000-000000000001', 'hacked')$$, '42501', 'a user cannot take over another user''s id');
+SELECT test.fails($$SELECT test.push('10000000-0000-4000-8000-000000000001', 'hacked')$$, 'PT409', 'a user cannot take over another user''s id');
 SELECT test.fails($$SELECT test.push('10000000-0000-4000-8000-000000000002', 'x', NULL, '20000000-0000-4000-8000-000000000001')$$, '23503', 'a commitment cannot use another user''s workflow');
 
 -- Tombstones.
 SELECT test.act_as('a0000000-0000-4000-8000-000000000003');
-SELECT test.eq(test.affected($$UPDATE public.commitments SET deleted_at = now() WHERE id = '10000000-0000-4000-8000-000000000001'$$)::text, '1', 'the owner can soft delete');
+SELECT test.eq(test.affected($$UPDATE public.commitments SET deleted_at = '2126-01-01' WHERE id = '10000000-0000-4000-8000-000000000001'$$)::text, '1', 'the owner can soft delete');
+SELECT test.ok((SELECT deleted_at BETWEEN now() - INTERVAL '1 minute' AND clock_timestamp() FROM public.commitments WHERE id = '10000000-0000-4000-8000-000000000001'), 'the server stamps deleted_at on update');
 SELECT test.eq((SELECT count(*)::text FROM public.commitments WHERE deleted_at IS NOT NULL), '1', 'pull returns the tombstone');
 SELECT test.ok((SELECT deleted_at IS NOT NULL AND summary = 'v3' FROM test.push('10000000-0000-4000-8000-000000000001', 'stale edit')), 'a stale push gets the tombstone back and changes nothing');
 
@@ -49,7 +50,8 @@ SELECT test.ok((SELECT deleted_at IS NOT NULL AND summary = 'v3' FROM test.push(
 SELECT test.act_as_admin();
 SELECT test.ok((SELECT workflow_id IS NULL FROM public.commitments WHERE id = '10000000-0000-4000-8000-000000000001'), 'the stale push cleared the workflow');
 INSERT INTO public.commitments (id, user_id, entity_name, summary, full_text, workflow_id, deleted_at)
-VALUES ('10000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000003', 'x', 'x', 'x', '20000000-0000-4000-8000-000000000001', now());
+VALUES ('10000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000003', 'x', 'x', 'x', '20000000-0000-4000-8000-000000000001', '2001-01-01');
+SELECT test.ok((SELECT deleted_at > now() - INTERVAL '1 minute' AND deleted_at = updated_at FROM public.commitments WHERE id = '10000000-0000-4000-8000-000000000009'), 'the server stamps deleted_at on insert');
 DELETE FROM public.custom_workflows WHERE id = '20000000-0000-4000-8000-000000000001';
 SELECT test.ok((SELECT workflow_id IS NULL AND user_id IS NOT NULL FROM public.commitments WHERE id = '10000000-0000-4000-8000-000000000009'), 'deleting a workflow clears it from tombstones too');
 
@@ -62,4 +64,24 @@ SELECT test.act_as('a0000000-0000-4000-8000-000000000003');
 SELECT test.eq((SELECT count(*)::text FROM public.commitments), '22', 'a lapsed user can still read their data');
 SELECT test.fails($$UPDATE public.commitments SET summary = 'x' WHERE deleted_at IS NULL$$, '42501', 'a lapsed user cannot edit');
 SELECT test.eq(test.affected($$UPDATE public.commitments SET deleted_at = now() WHERE deleted_at IS NULL$$)::text, '20', 'a lapsed user can still delete');
+SELECT test.act_as_admin();
+
+-- Purged rows never come back, and do not hold up the rest of a batch.
+UPDATE public.subscriptions SET expires_at = now() + INTERVAL '30 days' WHERE purchase_key = 's-a';
+ALTER TABLE public.commitments DISABLE TRIGGER commitments_stamp;
+UPDATE public.commitments SET deleted_at = now() - INTERVAL '31 days' WHERE id = '10000000-0000-4000-8000-000000000001';
+ALTER TABLE public.commitments ENABLE TRIGGER commitments_stamp;
+SELECT public.hard_delete_expired_records();
+SELECT test.act_as('a0000000-0000-4000-8000-000000000003');
+SELECT test.eq((SELECT kind || ' ' || id FROM public.purged_ids), 'commitments 10000000-0000-4000-8000-000000000001', 'a purged id can be pulled');
+WITH pushed AS (
+    INSERT INTO public.commitments (id, entity_name, summary, full_text) VALUES
+        ('10000000-0000-4000-8000-000000000001', 'x', 'offline edit', 'x'), ('10000000-0000-4000-8000-000000000008', 'x', 'new', 'x')
+    ON CONFLICT (id) DO UPDATE SET summary = EXCLUDED.summary RETURNING summary
+)
+SELECT test.eq((SELECT string_agg(summary, ',') FROM pushed), 'new', 'a stale push skips the purged row and keeps the rest');
+SELECT test.fails($$DELETE FROM public.purged_ids$$, '42501', 'clients cannot clear purged ids');
+SELECT test.act_as('b0000000-0000-4000-8000-000000000003');
+SELECT test.eq((SELECT count(*)::text FROM public.purged_ids), '0', 'purged ids are private');
+SELECT test.fails($$SELECT test.push('10000000-0000-4000-8000-000000000001', 'x')$$, 'PT409', 'a purged id is never reused by another account');
 SELECT test.act_as_admin();

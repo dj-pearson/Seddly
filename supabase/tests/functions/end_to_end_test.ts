@@ -144,7 +144,7 @@ Deno.test("buy, extract, hit the quota, get refunded, lose access", async () => 
   const run = () => send(extract(deps(claude(JSON.stringify(contract.response)))), user.jwt, contract.request);
 
   assertEquals((await run()).status, 403);
-  const { status, body, transaction } = await buy(user.jwt, "pro");
+  const { status, body, transaction, signed_transaction } = await buy(user.jwt, "pro");
   assertEquals([status, body.tier, body.status], [200, "pro", "active"]);
   assertEquals(body.expires_at, new Date(transaction.expiresDate).toISOString());
 
@@ -171,6 +171,29 @@ Deno.test("buy, extract, hit the quota, get refunded, lose access", async () => 
   });
   assertEquals((await send(webhook(deps(), chain), "", { signedPayload })).body, { ok: true });
   assertEquals(await run(), { status: 403, body: { error: "subscription_required" } });
+
+  // Deleting the account and presenting the transaction from before the refund.
+  await send(deleteAccount(deps()), user.jwt, undefined, "DELETE");
+  const again = await signUp();
+  const replayed = await send(verifyPurchase(deps(), chain), again.jwt, { platform: "apple", signed_transaction });
+  assertEquals([replayed.body.tier, replayed.body.status], ["free", "revoked"]);
+});
+
+Deno.test("deleting the account does not refill the daily quota, and timeouts count", async () => {
+  const contract = await fixture("extract-commitments");
+  const user = await signUp();
+  const { signed_transaction } = await buy(user.jwt, "pro");
+  const run = (jwt: string, ai: Route) => send(extract(deps(ai)), jwt, contract.request);
+  const timeout: Route = (url) => {
+    if (url.hostname === "api.anthropic.com") throw new DOMException("Signal timed out.", "TimeoutError");
+    return undefined;
+  };
+  assertEquals([(await run(user.jwt, timeout)).status, (await run(user.jwt, timeout)).status], [502, 502]);
+  await send(deleteAccount(deps()), user.jwt, undefined, "DELETE");
+  const again = await signUp();
+  await send(verifyPurchase(deps(), chain), again.jwt, { platform: "apple", signed_transaction });
+  const answer = claude(JSON.stringify(contract.response));
+  assertEquals([(await run(again.jwt, answer)).status, (await run(again.jwt, answer)).status], [200, 429]);
 });
 
 Deno.test("a purchase follows its owner to a new identity", async () => {
@@ -210,7 +233,9 @@ for (const table of ["commitments", "entities"]) {
     const pushed = await push();
     assertEquals(pushed.status, 201);
     const comparable = (rows: Record<string, unknown>[]) =>
-      rows.map((row) => ({ ...row, user_id: "", updated_at: "" })).sort((a, b) => `${row(a)}`.localeCompare(row(b)));
+      rows.map((row) => ({ ...row, user_id: "", updated_at: "", deleted_at: row.deleted_at !== null })).sort((a, b) =>
+        `${row(a)}`.localeCompare(row(b))
+      );
     const row = (value: Record<string, unknown>) => String(value.id);
     assertEquals(comparable(pushed.body), comparable(contract.response));
 
@@ -239,6 +264,90 @@ Deno.test("a deleted row stays deleted when another device pushes it", async () 
   assertEquals(tombstone.status, 200);
   const stale = await push({ ...row, summary: "Edited offline" });
   assertEquals([stale.status, stale.body[0].summary, stale.body[0].deleted_at !== null], [200, "Pay", true]);
+});
+
+Deno.test("an id of another account is a 409 that names it, not a 403", async () => {
+  const contract = await fixture("sync-id-taken");
+  const [owner, other] = [await signUp(), await signUp()];
+  await buy(owner.jwt);
+  await buy(other.jwt);
+  const row = (id: string) => ({ id, entity_name: "Acme", summary: "Pay", full_text: "Pay" });
+  const push = (jwt: string, ...ids: string[]) =>
+    rest(jwt, "POST", "commitments?on_conflict=id", ids.map(row), "resolution=merge-duplicates,return=representation");
+  const taken = contract.body.details;
+  assertEquals((await push(owner.jwt, taken)).status, 201);
+  assertEquals(await push(other.jwt, crypto.randomUUID(), taken), contract);
+  assertEquals((await rest(other.jwt, "GET", "commitments")).body, []);
+  await send(deleteAccount(deps()), owner.jwt, undefined, "DELETE");
+});
+
+Deno.test("tombstones by PATCH work after the subscription lapses", async () => {
+  const user = await signUp();
+  const { transaction } = await buy(user.jwt);
+  const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const rows = ids.map((id) => ({ id, entity_name: "Acme", summary: "Pay", full_text: "Pay" }));
+  await rest(user.jwt, "POST", "commitments?on_conflict=id", rows, "resolution=merge-duplicates");
+  await rest(serviceKey, "PATCH", `subscriptions?purchase_key=eq.${transaction.originalTransactionId}`, {
+    expires_at: "2025-01-01T00:00:00Z",
+  });
+  assertEquals((await rest(user.jwt, "PATCH", `commitments?id=eq.${ids[0]}`, { summary: "x" })).status, 403);
+
+  const patch = (list: string[]) =>
+    rest(
+      user.jwt,
+      "PATCH",
+      `commitments?id=in.(${list})&select=id,deleted_at`,
+      { deleted_at: "2001-01-01T00:00:00Z" },
+      "return=representation",
+    );
+  assertEquals((await patch([ids[0]])).body.length, 1);
+  // Repeating one that is done, with others, still succeeds.
+  const { status, body } = await patch(ids);
+  assertEquals([status, body.length], [200, 3]);
+  for (const { deleted_at } of body) assertEquals(Math.abs(Date.parse(deleted_at) - Date.now()) < 60_000, true);
+});
+
+Deno.test("a device that was away for longer than retention learns what to delete", async () => {
+  const user = await signUp();
+  await buy(user.jwt);
+  const [old, fresh] = [crypto.randomUUID(), crypto.randomUUID()];
+  const deletedAt = new Date(now.getTime() - 40 * 86_400_000);
+  // Written by the backend, because clients cannot choose deleted_at.
+  await rest(serviceKey, "POST", "purged_ids", {
+    kind: "commitments",
+    id: old,
+    user_id: user.id,
+    deleted_at: deletedAt,
+  });
+  const cursor = new Date(deletedAt.getTime() - 60_000).toISOString();
+  const query = new URLSearchParams((await fixture("sync-purged-ids")).query);
+  query.set("deleted_at", `gt.${cursor}`);
+  const pulled = await rest(user.jwt, "GET", `purged_ids?${query}`);
+  assertEquals(pulled.body.map((r: { kind: string; id: string }) => [r.kind, r.id]), [["commitments", old]]);
+
+  const row = (id: string) => ({ id, entity_name: "Acme", summary: "Pay", full_text: "Pay" });
+  const pushed = await rest(
+    user.jwt,
+    "POST",
+    "commitments?on_conflict=id",
+    [row(old), row(fresh)],
+    "resolution=merge-duplicates,return=representation",
+  );
+  assertEquals([pushed.status, pushed.body.map((r: { id: string }) => r.id)], [201, [fresh]]);
+});
+
+Deno.test("signing in leaves no trace of the anonymous account after deletion", async () => {
+  const [anonymous, signedIn] = [await signUp(), await signUp()];
+  const contract = await fixture("extract-commitments");
+  const { signed_transaction } = await buy(anonymous.jwt);
+  await send(extract(deps(claude(JSON.stringify(contract.response)))), anonymous.jwt, contract.request);
+  await send(verifyPurchase(deps(), chain), signedIn.jwt, { platform: "apple", signed_transaction });
+  assertEquals((await rest(signedIn.jwt, "GET", "privacy_audit_log")).body.length, 1);
+  await send(deleteAccount(deps()), signedIn.jwt, undefined, "DELETE");
+  for (const { id } of [anonymous, signedIn]) {
+    assertEquals((await rest(serviceKey, "GET", `users?id=eq.${id}`)).body, []);
+    assertEquals((await rest(serviceKey, "GET", `privacy_audit_log?user_id=eq.${id}`)).body, []);
+  }
 });
 
 Deno.test("REST API: create, list, update, delete", async () => {

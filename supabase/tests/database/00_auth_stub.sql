@@ -15,6 +15,16 @@ CREATE TABLE auth.users (
     email TEXT,
     is_anonymous BOOLEAN NOT NULL DEFAULT false
 );
+-- As created by Supabase Auth.
+CREATE TABLE auth.audit_log_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), instance_id UUID, payload JSON,
+    created_at TIMESTAMPTZ, ip_address VARCHAR(64) NOT NULL DEFAULT ''
+);
+CREATE TABLE auth.sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ, refreshed_at TIMESTAMP, user_agent TEXT, ip INET
+);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
     SELECT (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid
 $$;

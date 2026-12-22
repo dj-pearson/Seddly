@@ -47,15 +47,66 @@ DROP INDEX public.idx_privacy_audit_user_id;
 -- Server timestamps and permanent tombstones
 -- ---------------------------------------------------------------------------
 
--- clock_timestamp, not now(): rows in one batch get distinct, increasing stamps,
--- so a cursor on updated_at cannot stall on a batch larger than a page.
-CREATE FUNCTION public.stamp_synced_row()
-RETURNS trigger
-LANGUAGE plpgsql
+-- Ids whose tombstone was removed after 30 days: nothing but the id remains. A
+-- device that was away longer learns from it what to delete, and cannot bring the
+-- row back. Clients read it like the synced tables, by deleted_at.
+CREATE TABLE public.purged_ids (
+    kind TEXT NOT NULL CHECK (kind IN ('commitments', 'entities', 'custom_workflows')),
+    id UUID NOT NULL,
+    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    deleted_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (kind, id)
+);
+CREATE INDEX idx_purged_ids_sync ON public.purged_ids(user_id, deleted_at, id);
+ALTER TABLE public.purged_ids ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.purged_ids FROM anon, authenticated;
+GRANT ALL ON public.purged_ids TO service_role;
+GRANT SELECT ON public.purged_ids TO authenticated;
+CREATE POLICY purged_ids_select_own ON public.purged_ids
+    FOR SELECT TO authenticated USING ((SELECT auth.uid()) = user_id);
+
+-- Who holds an id already, and whether it was purged. Row level security hides
+-- other accounts' rows from the caller, hence SECURITY DEFINER and no grant.
+CREATE FUNCTION public.synced_id_owner(p_kind TEXT, p_id UUID, OUT owner UUID, OUT purged BOOLEAN)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' AND OLD.deleted_at IS NOT NULL THEN
+    SELECT p.user_id INTO owner FROM public.purged_ids p WHERE p.kind = p_kind AND p.id = p_id;
+    purged := FOUND;
+    IF NOT purged THEN
+        EXECUTE format('SELECT t.user_id FROM public.%I t WHERE t.id = $1', p_kind) INTO owner USING p_id;
+    END IF;
+END;
+$$;
+
+-- clock_timestamp, not now(): rows in one batch get distinct, increasing stamps,
+-- so a cursor on updated_at cannot stall on a batch larger than a page.
+-- SECURITY DEFINER to call synced_id_owner, which clients must not reach.
+CREATE FUNCTION public.stamp_synced_row()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_known RECORD;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        -- Runs for upserts too, before Postgres looks for a conflict. The lock
+        -- keeps a push from slipping between the purge and its record.
+        PERFORM pg_advisory_xact_lock_shared(hashtextextended('seddly-purge', 0));
+        SELECT * INTO v_known FROM public.synced_id_owner(TG_TABLE_NAME, NEW.id);
+        IF v_known.owner IS NOT NULL AND v_known.owner IS DISTINCT FROM NEW.user_id THEN
+            -- PostgREST answers PT409 with HTTP 409. Row level security would
+            -- report the same 42501 as a missing subscription.
+            RAISE EXCEPTION 'id_taken' USING ERRCODE = 'PT409', DETAIL = NEW.id::text,
+                HINT = 'This id belongs to another account. Give the row a new id.';
+        END IF;
+        IF v_known.purged THEN
+            -- Skip this row only. The client sees that the response omits it.
+            RETURN NULL;
+        END IF;
+    ELSIF OLD.deleted_at IS NOT NULL THEN
         -- A device that missed the delete may push the row again. Keep the
         -- tombstone and return it, so that device deletes its copy.
         IF TG_TABLE_NAME = 'commitments' AND (to_jsonb(NEW)->>'workflow_id') IS NULL THEN
@@ -65,10 +116,15 @@ BEGIN
         RETURN OLD;
     END IF;
     NEW.updated_at := clock_timestamp();
+    IF NEW.deleted_at IS NOT NULL THEN
+        -- A device clock may be wrong by years, and retention counts from here.
+        NEW.deleted_at := NEW.updated_at;
+    END IF;
     RETURN NEW;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.stamp_synced_row() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.stamp_synced_row(), public.synced_id_owner(TEXT, UUID)
+    FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER commitments_updated_at ON public.commitments;
 DROP TRIGGER entities_updated_at ON public.entities;
