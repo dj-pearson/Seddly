@@ -1,0 +1,76 @@
+name: Backend CI
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/backend-ci.yml'
+      - '.github/workflows/deploy-supabase.yml'
+  # The deploy workflow runs these same checks on main before it deploys.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Not github.workflow: when called, that is the caller's name and group.
+  group: backend-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  functions:
+    name: Edge functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: supabase/functions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.9
+      - name: Format
+        run: deno fmt --check --config deno.json . ../tests/functions
+      - name: Lint
+        run: deno lint --config deno.json . ../tests/functions
+      - name: Type check
+        run: deno check --frozen --config deno.json */*.ts ../tests/functions/*.ts
+      - name: Test
+        run: deno test --frozen --config deno.json --allow-env --allow-read
+
+  database:
+    name: Migrations and database
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          # The port of the local stack in config.toml, which the CLI connects to.
+          - 54322:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.9
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.7.0
+      - name: Check that the Supabase CLI accepts config.toml and the migrations
+        run: supabase db push --dry-run
+      - name: Test migrations, row-level security and functions on Postgres
+        run: supabase/tests/run.sh
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres

@@ -1,6 +1,7 @@
-[project]
-id = "seddly"
-name = "Seddly"
+# Supabase CLI configuration: local development and function deployment.
+# Hosted auth settings are NOT read from here. Mirror [auth] in the dashboard
+# (Authentication > Providers), or in the environment of a self-hosted stack.
+project_id = "seddly"
 
 [api]
 enabled = true
@@ -9,6 +10,7 @@ schemas = ["public"]
 
 [db]
 port = 54322
+major_version = 17
 
 [studio]
 enabled = true
@@ -17,6 +19,45 @@ port = 54323
 [auth]
 enabled = true
 site_url = "https://seddly.com"
+# Pro accounts are anonymous: created silently at purchase, with no email.
+enable_anonymous_sign_ins = true
 
+# Pro+ sync signs in with an identity token from the device (grant_type=id_token),
+# which needs the client id only. The secret is for the browser flow, unused here.
 [auth.external.apple]
 enabled = true
+client_id = "com.pearsonmedia.Seddly"
+secret = ""
+
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = ""
+
+# Every function authenticates its own callers, so the gateway check is off
+# everywhere. It would reject Apple, Google and the scheduler, none of which has a
+# Supabase JWT; it only knows the legacy signing secret, not the current asymmetric
+# keys; and it answers with its own error body instead of the contract's.
+[functions.verify-purchase]
+verify_jwt = false # user JWT, checked in the handler
+
+[functions.extract-commitments]
+verify_jwt = false # user JWT, checked in the handler
+
+[functions.generate-dispute-summary]
+verify_jwt = false # user JWT, checked in the handler
+
+[functions.api-commitments]
+verify_jwt = false # user JWT, checked in the handler
+
+[functions.delete-account]
+verify_jwt = false # user JWT, checked in the handler
+
+[functions.subscription-webhook]
+verify_jwt = false # Apple's signature on the payload
+
+[functions.play-rtdn-webhook]
+verify_jwt = false # Google-signed OIDC token
+
+[functions.send-silent-push]
+verify_jwt = false # X-Cron-Secret header
