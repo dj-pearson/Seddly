@@ -34,7 +34,7 @@ Answer **No** to "shared" and choose no advertising or marketing purpose for eve
 Screenshot text is not marked ephemeral. Seddly's server does not store it, but Anthropic may keep API requests for up to
 30 days.
 
-Security records on the server hold IP addresses for 90 days. Google has no separate type for an IP address unless it is
+The hosting provider's request logs can hold IP addresses. Google has no separate type for an IP address unless it is
 used to work out a location, which Seddly does not do.
 
 ML Kit sends this data itself. Seddly does not read it. Source:
