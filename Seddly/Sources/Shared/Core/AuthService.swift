@@ -175,7 +175,10 @@ actor AuthService {
         // In memory first: the old refresh token is already spent, so the new
         // one has to be used even if the Keychain write fails.
         session = new
-        try secrets.write(String(decoding: JSONEncoder().encode(new), as: UTF8.self), for: Self.sessionKey)
+        guard let text = String(data: try JSONEncoder().encode(new), encoding: .utf8) else {
+            throw BackendError(.badResponse)
+        }
+        try secrets.write(text, for: Self.sessionKey)
         return new
     }
 

@@ -1,63 +1,38 @@
 import Foundation
 
-/// Centralized access to Info.plist-sourced configuration with validation.
-///
-/// US-147: The Supabase URL and anon key were previously read ad-hoc from
-/// `Bundle.main.infoDictionary` in at least five call sites, each with its own
-/// fallback behavior. This enum gives the app a single source of truth and a
-/// guard against shipping the "YOUR_SUPABASE_URL" placeholder that lives in
-/// the checked-in Info.plist template.
+/// Build-time settings from Info.plist, which Seddly/Config/*.xcconfig fills in.
 enum AppConfiguration {
+    /// Nil when the build has no Supabase project. The free tier works without
+    /// one; online features then report `ServiceFailure.notConfigured`.
+    static let backend: BackendConfiguration? = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard let url = httpsURL(info["SUPABASE_URL"]),
+              let key = info["SUPABASE_KEY"] as? String, !isPlaceholder(key) else { return nil }
+        // The extraction endpoint may be overridden; its siblings live next to it.
+        let functions = httpsURL(info["AI_EXTRACTION_ENDPOINT"])?.deletingLastPathComponent()
+        return BackendConfiguration(url: url, anonKey: key, functionsURL: functions)
+    }()
 
-    /// Resolved Supabase credentials, or `nil` when the Info.plist values are
-    /// missing / still set to the template placeholder. Callers should treat a
-    /// `nil` return as "sync/auth features disabled" rather than crashing.
-    struct Supabase: Equatable {
-        let url: URL
-        let anonKey: String
-    }
+    static let termsURL = website("/terms")
+    static let privacyURL = website("/privacy")
 
-    /// Reads Supabase credentials from the app's Info.plist, validates them,
-    /// and returns `nil` when the build was produced without secrets injected
-    /// (CI simulator builds, free-tier local builds). Free-tier paths continue
-    /// to work; Pro+ code paths are expected to gracefully no-op on `nil`.
-    static var supabase: Supabase? {
-        let rawURL = Bundle.main.infoDictionary?["SUPABASE_URL"] as? String ?? ""
-        let rawKey = Bundle.main.infoDictionary?["SUPABASE_KEY"] as? String ?? ""
-
-        if isPlaceholder(rawURL) || isPlaceholder(rawKey) {
-            return nil
-        }
-
-        guard let url = URL(string: rawURL), url.scheme == "https" else {
-            return nil
-        }
-
-        return Supabase(url: url, anonKey: rawKey)
-    }
-
-    /// URL fallback kept for the AuthService environment default. Callers that
-    /// need the *real* URL must use `supabase` and handle the `nil` case.
-    static var supabaseURLOrPlaceholder: URL {
-        supabase?.url ?? URL(string: "https://placeholder.supabase.co")!
-    }
-
-    static var supabaseAnonKeyOrEmpty: String {
-        supabase?.anonKey ?? ""
-    }
-
-    /// AI-extraction Edge Function endpoint injected via xcconfig. Returns nil
-    /// when the build is not wired to a Supabase project — callers should
-    /// gracefully disable AI extraction rather than crash.
-    static var aiExtractionEndpoint: URL? {
-        let raw = Bundle.main.infoDictionary?["AI_EXTRACTION_ENDPOINT"] as? String ?? ""
-        guard !isPlaceholder(raw), let url = URL(string: raw), url.scheme == "https" else {
-            return nil
-        }
+    private static func website(_ path: String) -> URL {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "seddly.com"
+        parts.path = path
+        guard let url = parts.url else { preconditionFailure("Not a valid path: \(path)") }
         return url
     }
 
-    private static func isPlaceholder(_ value: String) -> Bool {
-        value.isEmpty || value.hasPrefix("YOUR_") || value.contains("REPLACE_") || value.contains("placeholder.supabase.co")
+    private static func httpsURL(_ value: Any?) -> URL? {
+        guard let text = value as? String, !isPlaceholder(text),
+              let url = URL(string: text), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    static func isPlaceholder(_ value: String) -> Bool {
+        value.isEmpty || value.hasPrefix("$(") || value.lowercased().contains("your-")
+            || value.contains("YOUR_") || value.contains("REPLACE_") || value.contains("placeholder.supabase.co")
     }
 }

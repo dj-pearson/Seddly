@@ -70,6 +70,35 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+extension WatchSnapshot {
+    /// Overdue count at a later moment, because the watch keeps showing this
+    /// snapshot after midnight. Only `items` are known in detail.
+    func overdueCount(at date: Date, calendar: Calendar = .current) -> Int {
+        max(overdueCount, items.filter {
+            DeadlineRules.isOverdue(status: $0.status, deadline: $0.deadline, now: date, calendar: calendar)
+        }.count)
+    }
+}
+
+/// The last snapshot, kept in the watch's App Group for the watch app and its
+/// complication. App Groups are not shared between watch and phone.
+struct WatchSnapshotStore: Sendable {
+    private static let key = "watchSnapshot"
+    var suiteName = AppConstants.appGroupIdentifier
+
+    private var defaults: UserDefaults { UserDefaults(suiteName: suiteName) ?? .standard }
+
+    func load() -> WatchSnapshot? {
+        defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WatchSnapshot.self, from: $0) }
+    }
+
+    func save(_ snapshot: WatchSnapshot) {
+        // Encoding plain values can't fail; an unreadable entry would only be
+        // replaced by the phone's next snapshot.
+        defaults.set(try? JSONEncoder().encode(snapshot), forKey: Self.key)
+    }
+}
+
 /// What the watch asks the phone to do. Queued by the system until delivered.
 struct WatchCommand: Codable, Equatable, Sendable {
     enum Action: String, Codable, Sendable {

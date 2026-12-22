@@ -3,9 +3,6 @@ import SwiftData
 
 @Model
 final class LocalCommitment {
-    #Unique<LocalCommitment>([\.id])
-    #Index<LocalCommitment>([\.statusRaw], [\.deadline])
-
     @Attribute(.unique) var id: UUID
     var entityName: String
     var summary: String
@@ -20,20 +17,30 @@ final class LocalCommitment {
     var screenshotAssetID: String?
     var screenshotDate: Date?
     var notes: String?
+    /// True while the item waits in the review queue for the user to confirm it.
     var needsAIProcessing: Bool
-    var syncStatusRaw: String
     var categoryRaw: String?
     var calendarEventID: String?
     var customStatusLabel: String?
     var workflowID: UUID?
     var createdAt: Date
     var updatedAt: Date
-    /// US-149: Hides the commitment from the active ledger until this date
-    /// passes. Nil when not snoozed. Lightweight SwiftData migration handles
-    /// existing rows (default nil). The original deadline is untouched, so
-    /// urgency and notifications still reflect the real promise date once
-    /// the snooze ends.
+    /// Hides the commitment from the active ledger until this date passes. The
+    /// deadline is untouched, so urgency and reminders keep the real date.
     var snoozedUntil: Date?
+    /// Phone number seen next to the promise. Kept on this device only.
+    var counterpartyPhone: String?
+    /// True while this row differs from the server. New rows start dirty, so
+    /// the first sync after subscribing uploads everything.
+    var isDirty: Bool = true
+    /// Server `updated_at` of the version last exchanged. Nil if never synced.
+    var lastSyncedAt: Date?
+    /// Why the server refused this row, if it did. A `ServiceFailure` raw value.
+    var syncFailureRaw: String?
+
+    /// Set by the Share Extension. The app's store doesn't notice changes made by
+    /// another process, so it picks these up when it becomes active.
+    var isAddedByExtension: Bool = false
 
     @Relationship(inverse: \LocalEntity.commitments)
     var entity: LocalEntity?
@@ -54,8 +61,8 @@ final class LocalCommitment {
     }
 
     var syncStatus: SyncStatus {
-        get { SyncStatus(rawValue: syncStatusRaw) ?? .local }
-        set { syncStatusRaw = newValue.rawValue }
+        guard lastSyncedAt != nil else { return .local }
+        return isDirty ? .pendingSync : .synced
     }
 
     var category: CommitmentCategory {
@@ -63,21 +70,14 @@ final class LocalCommitment {
         set { categoryRaw = newValue.rawValue }
     }
 
-    var isOverdue: Bool {
-        guard let deadline, status == .pending else { return false }
-        return deadline < .now
-    }
+    /// Still waiting on the other party. Includes overdue items.
+    var isOpen: Bool { status.isOpen }
 
-    var urgencyLevel: UrgencyLevel {
-        guard let deadline, status == .pending else { return .none }
-        let daysUntil = Calendar.current.dateComponents([.day], from: .now, to: deadline).day ?? 0
-        if daysUntil < 0 { return .overdue }
-        if daysUntil <= 6 { return .approaching }
-        return .safe
-    }
+    var isOverdue: Bool { DeadlineRules.isOverdue(status: status, deadline: deadline) }
 
-    /// US-149: True when the commitment is currently snoozed (hidden from the
-    /// active ledger). Callers should use this instead of reading
+    var urgencyLevel: UrgencyLevel { DeadlineRules.urgency(status: status, deadline: deadline) }
+
+    /// True while hidden from the active ledger. Callers should use this instead of reading
     /// `snoozedUntil` directly so the "date has passed" case is handled.
     var isSnoozed: Bool {
         guard let snoozedUntil else { return false }
@@ -98,9 +98,10 @@ final class LocalCommitment {
         screenshotAssetID: String? = nil,
         screenshotDate: Date? = nil,
         notes: String? = nil,
-        needsAIProcessing: Bool = false
+        needsAIProcessing: Bool = false,
+        id: UUID = UUID()
     ) {
-        self.id = UUID()
+        self.id = id
         self.entityName = entityName
         self.summary = summary
         self.fullText = fullText
@@ -115,12 +116,7 @@ final class LocalCommitment {
         self.screenshotDate = screenshotDate
         self.notes = notes
         self.needsAIProcessing = needsAIProcessing
-        self.syncStatusRaw = SyncStatus.local.rawValue
         self.createdAt = .now
         self.updatedAt = .now
-    }
-
-    enum UrgencyLevel {
-        case overdue, approaching, safe, none
     }
 }

@@ -132,7 +132,11 @@ enum OnDeviceParser {
         if lower.wholeMatch(of: /[‹<>›\s]*[0-9]{1,3}\s*%?[‹<>›\s]*/) != nil { return true }
         if lower.wholeMatch(of: /[0-9]{1,2}[:.][0-9]{2}\s*(?:am|pm)?(?:\s+(?:5g|4g|lte|[0-9]{1,3}\s*%?|\W+))*/) != nil { return true }
         // Message timestamps: "Today 9:41 AM", "Mon, Mar 3 at 9:41 AM", "Read 9:42 AM".
-        let stamp = /(?:today|yesterday|read|delivered|sent|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)?,?\s*(?:[a-z]{3,9}\.?\s+[0-9]{1,2}(?:,?\s+[0-9]{4})?|[0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?)?,?\s*(?:at\s+)?[0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?/
+        let stamp = #/
+            (?:today|yesterday|read|delivered|sent|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)?,?\s*
+            (?:[a-z]{3,9}\.?\s+[0-9]{1,2}(?:,?\s+[0-9]{4})?|[0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?)?,?\s*
+            (?:at\s+)?[0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?
+        /#
         return lower.wholeMatch(of: stamp) != nil
     }
 

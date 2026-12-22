@@ -77,12 +77,21 @@ struct DeadlineParser: Sendable {
             add(match.range, numeric(match.output.1, match.output.2, year: match.output.3))
         }
 
-        let monthFirst = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+([0-9]{1,2})(?:st|nd|rd|th)?(?![0-9:])(?:,?\s+(20[0-9]{2}))?/
+        let monthFirst = #/
+            \b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?
+            |july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?
+            \s+([0-9]{1,2})(?:st|nd|rd|th)?(?![0-9:])(?:,?\s+(20[0-9]{2}))?
+        /#
         for match in text.matches(of: monthFirst) {
             add(match.range, named(month: match.output.1, day: match.output.2, year: match.output.3))
         }
 
-        let dayFirstNamed = /\b([0-9]{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?:,?\s+(20[0-9]{2}))?/
+        let dayFirstNamed = #/
+            \b([0-9]{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?
+            (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?
+            |july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b
+            (?:,?\s+(20[0-9]{2}))?
+        /#
         for match in text.matches(of: dayFirstNamed) {
             add(match.range, named(month: match.output.2, day: match.output.1, year: match.output.3))
         }
@@ -91,7 +100,14 @@ struct DeadlineParser: Sendable {
             add(match.range, dayOfMonth(Int(match.output.1)))
         }
 
-        for match in text.matches(of: /\b(?:in|within)\s+(?:the\s+next\s+)?([0-9]{1,3}|an?|one|two|three|four|five|six|seven|ten|couple of|a couple of|a few)(?:\s*(?:-|to)\s*([0-9]{1,3}))?\s+(business\s+|working\s+)?(hour|day|week|month)s?\b/) {
+        // Spaces don't count in this form, so real ones are escaped.
+        let countedUnits = #/
+            \b(?:in|within)\s+(?:the\s+next\s+)?
+            ([0-9]{1,3}|an?|one|two|three|four|five|six|seven|ten|couple\ of|a\ couple\ of|a\ few)
+            (?:\s*(?:-|to)\s*([0-9]{1,3}))?\s+
+            (business\s+|working\s+)?(hour|day|week|month)s?\b
+        /#
+        for match in text.matches(of: countedUnits) {
             let upper = match.output.2.flatMap { Int($0) } ?? Self.count(match.output.1)
             let date = relative(count: upper, unit: match.output.4, business: match.output.3 != nil)
             add(match.range, date)

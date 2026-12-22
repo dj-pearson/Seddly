@@ -17,12 +17,6 @@ final class CustomWorkflow {
         self.createdAt = .now
     }
 
-    static let defaultWorkflow = CustomWorkflow(
-        name: "Default",
-        steps: ["Pending", "Fulfilled", "Overdue", "Disputed", "Dismissed"],
-        isDefault: true
-    )
-
     static let presets: [(name: String, steps: [String])] = [
         ("Landlord / Housing", ["Reported", "Acknowledged", "Scheduled", "In Progress", "Completed", "Escalated"]),
         ("Payment Collection", ["Invoiced", "Reminded", "Promised", "Partial Payment", "Paid", "Collections"]),

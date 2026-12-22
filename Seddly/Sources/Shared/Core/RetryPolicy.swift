@@ -2,7 +2,7 @@ import Foundation
 
 /// Why a network operation did not finish. Stored with the queued item, shown
 /// to the user, and used to decide whether trying again can help.
-enum ServiceFailure: String, Codable, Sendable, CaseIterable, Error {
+enum ServiceFailure: String, Codable, Sendable, CaseIterable, LocalizedError {
     case offline
     case signedOut = "signed_out"
     case subscriptionRequired = "subscription_required"
@@ -24,6 +24,8 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, Error {
         case .subscriptionRequired, .invalidRequest, .notConfigured, .unreadableImage, .photoUnavailable: false
         }
     }
+
+    var errorDescription: String? { "\(title). \(nextStep)" }
 
     var title: String {
         switch self {

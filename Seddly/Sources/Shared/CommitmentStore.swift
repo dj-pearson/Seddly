@@ -1,0 +1,333 @@
+import Foundation
+import Observation
+import SwiftData
+import WidgetKit
+
+/// Values for a new commitment, whatever produced it.
+struct CommitmentDraft: Sendable {
+    var entityName: String
+    var summary: String
+    var fullText: String
+    var deadline: Date?
+    var dollarAmount: Decimal?
+    var confidence = 0
+    var reasoning: String?
+    var source: CommitmentSource
+    var type: CommitmentType?
+    var category: CommitmentCategory = .uncategorized
+    var screenshotAssetID: String?
+    var screenshotDate: Date?
+    var notes: String?
+    var phone: String?
+    var needsReview = false
+}
+
+extension CommitmentDraft {
+    /// From on-device detection. Unclear results wait for the user's review.
+    init(_ parsed: ParsedCommitment, text: String, capturedAt: Date, source: CommitmentSource, assetID: String?) {
+        self.init(
+            entityName: parsed.counterparty ?? OnDeviceParser.unknownCounterparty,
+            summary: parsed.summary,
+            fullText: text,
+            deadline: parsed.deadline,
+            dollarAmount: parsed.dollarAmount,
+            confidence: parsed.confidence,
+            reasoning: parsed.explanation,
+            source: source,
+            type: parsed.type,
+            screenshotAssetID: assetID,
+            screenshotDate: capturedAt,
+            phone: parsed.phone,
+            needsReview: parsed.counterparty == nil || parsed.confidence < 7
+        )
+    }
+}
+
+/// The only place that changes the ledger.
+///
+/// A change has to reach the store, the sync queue, reminders, widgets and the
+/// watch. Routing every create, edit, status change and delete through here
+/// means none of them can be forgotten by a screen, an intent or an extension.
+@MainActor
+@Observable
+final class CommitmentStore {
+    static let shared = CommitmentStore()
+
+    /// Set when a change could not be written. The root view shows it.
+    var saveErrorMessage: String?
+
+    enum Change: Sendable {
+        /// Made here, so it has to be uploaded.
+        case local
+        /// Merged from the server, or derived from the date.
+        case derived
+    }
+
+    /// Work only the app can do (watch, Live Activity, sync). Extensions leave
+    /// it empty and the app catches up when it next runs.
+    @ObservationIgnored var didSave: @MainActor (ModelContext, Change) -> Void = { _, _ in }
+
+    // MARK: - Create
+
+    @discardableResult
+    func add(_ draft: CommitmentDraft, in context: ModelContext) throws -> LocalCommitment {
+        let commitment = insert(draft, in: context)
+        try save(context)
+        return commitment
+    }
+
+    /// Adds several at once with one save.
+    @discardableResult
+    func add(_ drafts: [CommitmentDraft], in context: ModelContext) throws -> [LocalCommitment] {
+        guard !drafts.isEmpty else { return [] }
+        let commitments = drafts.map { insert($0, in: context) }
+        try save(context)
+        return commitments
+    }
+
+    private func insert(_ draft: CommitmentDraft, in context: ModelContext) -> LocalCommitment {
+        let name = draft.entityName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let commitment = LocalCommitment(
+            entityName: name.isEmpty ? OnDeviceParser.unknownCounterparty : name,
+            summary: draft.summary,
+            fullText: draft.fullText,
+            deadline: draft.deadline.map { DeadlineRules.normalized($0) },
+            dollarAmount: draft.dollarAmount,
+            confidenceScore: max(0, min(10, draft.confidence)),
+            aiReasoning: draft.reasoning,
+            source: draft.source,
+            commitmentType: draft.type,
+            screenshotAssetID: draft.screenshotAssetID,
+            screenshotDate: draft.screenshotDate,
+            notes: draft.notes,
+            needsAIProcessing: draft.needsReview
+        )
+        commitment.category = draft.category
+        commitment.counterpartyPhone = draft.phone
+        commitment.status = DeadlineRules.reconciledStatus(status: .pending, deadline: commitment.deadline)
+        commitment.isAddedByExtension = Bundle.main.bundlePath.hasSuffix(".appex")
+        context.insert(commitment)
+        // "Unknown sender" is not a person: grouping by it would give a score
+        // to nobody.
+        if commitment.entityName != OnDeviceParser.unknownCounterparty {
+            commitment.entity = entity(named: commitment.entityName, in: context)
+        }
+        return commitment
+    }
+
+    /// Finds the entity with this name, ignoring case and accents, or adds it.
+    func entity(named name: String, in context: ModelContext) -> LocalEntity {
+        let key = EntityMatcher.key(name)
+        let existing = (try? context.fetch(FetchDescriptor<LocalEntity>())) ?? []
+        if let match = existing.first(where: { EntityMatcher.key($0.name) == key }) { return match }
+        let entity = LocalEntity(name: name)
+        context.insert(entity)
+        return entity
+    }
+
+    // MARK: - Change
+
+    /// Applies `edit` and records it as a user change.
+    func update(_ commitments: [LocalCommitment], _ edit: (LocalCommitment) -> Void) {
+        guard !commitments.isEmpty else { return }
+        for commitment in commitments {
+            let deadlineBefore = commitment.deadline
+            edit(commitment)
+            if commitment.deadline != deadlineBefore { applyDeadline(to: commitment) }
+            markChanged(commitment)
+        }
+        saveReportingErrors(commitments.first?.modelContext)
+    }
+
+    func update(_ commitment: LocalCommitment, _ edit: (LocalCommitment) -> Void) {
+        update([commitment], edit)
+    }
+
+    func setStatus(_ status: CommitmentStatus, for commitments: [LocalCommitment]) {
+        update(commitments) { $0.status = status }
+    }
+
+    func setStatus(_ status: CommitmentStatus, for commitment: LocalCommitment) {
+        setStatus(status, for: [commitment])
+    }
+
+    /// Snoozing only hides the item on this device, so it is not synced.
+    func snooze(_ commitment: LocalCommitment, until date: Date?) {
+        commitment.snoozedUntil = date
+        saveReportingErrors(commitment.modelContext)
+    }
+
+    /// For forms bound straight to the model. Call when the edit is finished.
+    func commitEdits(to commitment: LocalCommitment) {
+        applyDeadline(to: commitment)
+        let key = EntityMatcher.key(commitment.entityName)
+        if let context = commitment.modelContext, commitment.entity.map({ EntityMatcher.key($0.name) }) != key,
+           !key.isEmpty, commitment.entityName != OnDeviceParser.unknownCounterparty {
+            commitment.entity = entity(named: commitment.entityName, in: context)
+        }
+        markChanged(commitment)
+        saveReportingErrors(commitment.modelContext)
+    }
+
+    private func applyDeadline(to commitment: LocalCommitment) {
+        commitment.deadline = commitment.deadline.map { DeadlineRules.normalized($0) }
+        commitment.status = DeadlineRules.reconciledStatus(status: commitment.status, deadline: commitment.deadline)
+    }
+
+    private func markChanged(_ commitment: LocalCommitment) {
+        commitment.updatedAt = .now
+        commitment.isDirty = true
+        commitment.syncFailureRaw = nil
+    }
+
+    func renameEntity(_ entity: LocalEntity, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != entity.name else { return }
+        entity.name = trimmed
+        entity.updatedAt = .now
+        entity.isDirty = true
+        for commitment in entity.commitments {
+            commitment.entityName = trimmed
+            markChanged(commitment)
+        }
+        saveReportingErrors(entity.modelContext)
+    }
+
+    func mergeEntities(_ duplicates: [LocalEntity], into primary: LocalEntity) throws {
+        guard let context = primary.modelContext else { return }
+        for duplicate in duplicates where duplicate.id != primary.id {
+            for commitment in duplicate.commitments {
+                commitment.entity = primary
+                commitment.entityName = primary.name
+                markChanged(commitment)
+            }
+            try addTombstone(for: duplicate, in: context)
+            context.delete(duplicate)
+        }
+        primary.updatedAt = .now
+        primary.isDirty = true
+        try save(context)
+    }
+
+    // MARK: - Delete
+
+    func delete(_ commitments: [LocalCommitment], in context: ModelContext) throws {
+        for commitment in commitments {
+            if commitment.lastSyncedAt != nil || AppGroupDefaults.isSyncActive {
+                var record = CommitmentRecord(commitment)
+                record.deletedAt = .now
+                context.insert(SyncTombstone(
+                    recordID: commitment.id,
+                    table: .commitments,
+                    payload: try JSONEncoder().encode(record),
+                    deletedAt: .now
+                ))
+            }
+            context.delete(commitment)
+        }
+        try save(context)
+    }
+
+    func addTombstone(for entity: LocalEntity, in context: ModelContext) throws {
+        guard entity.lastSyncedAt != nil || AppGroupDefaults.isSyncActive else { return }
+        var record = EntityRecord(entity)
+        record.deletedAt = .now
+        context.insert(SyncTombstone(
+            recordID: entity.id, table: .entities, payload: try JSONEncoder().encode(record), deletedAt: .now
+        ))
+    }
+
+    /// Takes over what the Share Extension added since the app last ran.
+    func adoptExtensionChanges(in context: ModelContext) {
+        let added = FetchDescriptor<LocalCommitment>(predicate: #Predicate { $0.isAddedByExtension })
+        guard let commitments = try? context.fetch(added), !commitments.isEmpty else { return }
+        for commitment in commitments {
+            commitment.isAddedByExtension = false
+            // Set again so an entity this process already loaded lists it too.
+            let entity = commitment.entity
+            commitment.entity = nil
+            commitment.entity = entity
+        }
+        saveReportingErrors(context)
+    }
+
+    // MARK: - Time passing
+
+    /// Moves commitments between pending and overdue as days go by, and wakes
+    /// snoozes that ended. Every device works this out for itself, so it is not
+    /// an edit: marking it dirty would let an idle device overwrite a newer
+    /// "fulfilled" from another one.
+    @discardableResult
+    func refreshTimeDependentState(in context: ModelContext, now: Date = .now) -> Int {
+        let pending = CommitmentStatus.pending.rawValue
+        let overdue = CommitmentStatus.overdue.rawValue
+        let descriptor = FetchDescriptor<LocalCommitment>(
+            predicate: #Predicate { $0.statusRaw == pending || $0.statusRaw == overdue }
+        )
+        let open = (try? context.fetch(descriptor)) ?? []
+        for commitment in open {
+            let status = DeadlineRules.reconciledStatus(status: commitment.status, deadline: commitment.deadline, now: now)
+            if status != commitment.status { commitment.status = status }
+            if let until = commitment.snoozedUntil, until <= now { commitment.snoozedUntil = nil }
+        }
+        // Not an edit, so nothing has to be uploaded.
+        if context.hasChanges { saveReportingErrors(context, change: .derived) }
+        return open.filter(\.isOverdue).count
+    }
+
+    // MARK: - After a change
+
+    /// Writes and tells everyone. Also called by sync after merging.
+    func save(_ context: ModelContext, change: Change = .local) throws {
+        do {
+            try context.save()
+        } catch {
+            AppLogger.general.error("Save failed: \(error.localizedDescription, privacy: .public)")
+            context.rollback()
+            throw error
+        }
+        publish(context, change: change)
+    }
+
+    private func saveReportingErrors(_ context: ModelContext?, change: Change = .local) {
+        guard let context else { return }
+        do {
+            try save(context, change: change)
+        } catch {
+            saveErrorMessage = "Your last change wasn't saved: \(error.localizedDescription) "
+                + "Free up some storage and try again."
+        }
+    }
+
+    /// Brings reminders, widgets and the watch in line with the store.
+    func publish(_ context: ModelContext, change: Change) {
+        reconcileReminders(in: context)
+        WidgetCenter.shared.reloadAllTimelines()
+        didSave(context, change)
+    }
+
+    func reconcileReminders(in context: ModelContext) {
+        let snapshots = Self.reminderSnapshots(in: context)
+        Task { await ReminderScheduler.shared.reconcile(snapshots) }
+    }
+
+    static func reminderSnapshots(in context: ModelContext) -> [ReminderSnapshot] {
+        openCommitments(in: context).map {
+            ReminderSnapshot(
+                id: $0.id, entityName: $0.entityName, summary: $0.summary, status: $0.status, deadline: $0.deadline
+            )
+        }
+    }
+
+    /// The shared "open" query: pending plus overdue, soonest deadline first.
+    nonisolated static func openCommitments(in context: ModelContext) -> [LocalCommitment] {
+        let pending = CommitmentStatus.pending.rawValue
+        let overdue = CommitmentStatus.overdue.rawValue
+        let descriptor = FetchDescriptor<LocalCommitment>(
+            predicate: #Predicate { $0.statusRaw == pending || $0.statusRaw == overdue }
+        )
+        return ((try? context.fetch(descriptor)) ?? []).sorted {
+            ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture)
+        }
+    }
+}
