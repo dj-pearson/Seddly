@@ -19,7 +19,9 @@ import com.pearsonmedia.seddly.support.fixture
 import com.pearsonmedia.seddly.support.runTimed
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -141,7 +143,9 @@ class ContractTest {
         rows.getValue("push_request").jsonArray.map { it.jsonObject }.zip(responses).forEach { (request, response) ->
             val entity: CommitmentEntity = response.toEntity()
             assertEquals(WireDate.parse("2026-12-22T10:00:01.123Z"), entity.lastSyncedAt)
-            val local = if (response.deletedAt == null) entity else entity.copy(deletedAt = WireDate.parse(response.deletedAt!!))
+            // The server stamps a deletion with its own time, so that one is not the one that was sent.
+            assertEquals(request.getValue("deleted_at") is JsonNull, response.deletedAt == null)
+            val local = entity.copy(deletedAt = request.getValue("deleted_at").jsonPrimitive.contentOrNull?.let(WireDate::parse))
             val sent = Json { encodeDefaults = true }.encodeToJsonElement(CommitmentRecord.serializer(), CommitmentRecord.from(local)).jsonObject
             // Left out so a push never clears what iOS stored there.
             assertEquals(setOf("calendar_event_id", "workflow_id"), request.keys - sent.keys)

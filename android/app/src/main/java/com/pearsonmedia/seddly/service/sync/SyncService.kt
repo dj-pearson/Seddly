@@ -23,7 +23,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,7 +34,7 @@ sealed interface SyncResult {
     /** Rows actually changed on this device, and rows accepted by the server. */
     data class Success(val merged: Int, val pushed: Int) : SyncResult
 
-    /** Not Pro+, or no Google account: there is nothing to sync with. */
+    /** No Google account, or not Pro+ and no deletion left to send. */
     data object NotEligible : SyncResult
 
     /** [merged] and [pushed] still count: finished pages and batches are kept. */
@@ -85,7 +87,8 @@ class SyncService @Inject constructor(
 
     suspend fun sync(): SyncResult = running.withLock {
         val user = auth.load()
-        if (!tier.load().isSyncEnabled || user == null || user.isAnonymous) return SyncResult.NotEligible
+        if (user == null || user.isAnonymous) return SyncResult.NotEligible
+        if (!tier.load().isSyncEnabled) return sendDeletionsAfterLapse(user.userId)
 
         val commitmentSync = CommitmentSync()
         val entitySync = EntitySync()
@@ -95,6 +98,10 @@ class SyncService @Inject constructor(
             prepareFor(user.userId)
             pull(commitmentSync, user.userId) { merged += it }
             pull(entitySync, user.userId) { merged += it }
+            // After the rows, or one purged in between would be missed.
+            merged += pullPurged(listOf(commitmentSync, entitySync), user.userId)
+            pushDeletions(commitmentSync) { pushed += it }
+            pushDeletions(entitySync) { pushed += it }
             push(commitmentSync) { pushed += it }
             push(entitySync) { pushed += it }
             settings.setLastSyncAt(System.currentTimeMillis())
@@ -107,6 +114,23 @@ class SyncService @Inject constructor(
             commitments.getById(id)?.let { reminders.reconcile(it) } ?: reminders.cancel(id)
         }
         outcome
+    }
+
+    /**
+     * Someone who stopped paying must still be able to remove what they synced
+     * before. The server accepts deletions then, and nothing else.
+     */
+    private suspend fun sendDeletionsAfterLapse(userId: String): SyncResult {
+        // Rows of an account that is no longer signed in cannot be deleted with this token.
+        if (cursors.lastUserId() != userId) return SyncResult.NotEligible
+        var pushed = 0
+        return try {
+            pushDeletions(CommitmentSync()) { pushed += it }
+            pushDeletions(EntitySync()) { pushed += it }
+            if (pushed == 0) SyncResult.NotEligible else SyncResult.Success(merged = 0, pushed = pushed)
+        } catch (stop: Stop) {
+            SyncResult.Failed(stop.failure.reason, stop.failure.retryAfterSeconds, merged = 0, pushed = pushed)
+        }
     }
 
     /**
@@ -161,11 +185,11 @@ class SyncService @Inject constructor(
                     val at = "\"${last.updatedAt}\""
                     add("or" to "(updated_at.gt.$at,and(updated_at.eq.$at,id.gt.${last.id}))")
                 } else if (start != null) {
-                    // Re-reads a few seconds so rows committed out of order are not missed.
+                    // Re-reads a minute so rows committed out of order are not missed.
                     add("updated_at" to "gt.${WireDate.format(start - CURSOR_OVERLAP_MS)}")
                 }
             }
-            val page = request(table, "GET", query)
+            val page = request(table.name, table.serializer, "GET", query)
             if (page.isNotEmpty()) {
                 onMerged(
                     database.withTransaction {
@@ -180,47 +204,117 @@ class SyncService @Inject constructor(
         } while (page.size == PAGE_SIZE)
     }
 
+    /**
+     * Deletes rows the server removed for good, 30 days after they were deleted.
+     * They no longer appear in a pull, so a device that was away would keep them.
+     */
+    private suspend fun pullPurged(tables: List<TableSync<*, *>>, userId: String): Int {
+        // Its own cursor, so that a failure here is made up for by the next sync
+        // even though the rows themselves have moved on.
+        val start = cursors.get(PURGED)?.updatedAt
+        var after: PurgedId? = null
+        var deleted = 0
+        do {
+            val query = buildList {
+                add("kind" to tables.joinToString(",", "in.(", ")") { it.name })
+                add("select" to "kind,id,deleted_at")
+                add("order" to "deleted_at.asc,id.asc")
+                add("limit" to PAGE_SIZE.toString())
+                val last = after
+                if (last != null) {
+                    val at = "\"${last.deletedAt}\""
+                    add("or" to "(deleted_at.gt.$at,and(deleted_at.eq.$at,id.gt.${last.id}))")
+                } else if (start != null) {
+                    add("deleted_at" to "gt.${WireDate.format(start - CURSOR_OVERLAP_MS)}")
+                }
+            }
+            val page = request(PURGED, PurgedId.serializer(), "GET", query)
+            deleted += database.withTransaction { page.count { gone -> tables.first { it.name == gone.kind }.purge(gone.id) } }
+            after = page.lastOrNull()
+        } while (page.size == PAGE_SIZE)
+        // Everything deleted up to here has now been seen, either as a tombstone or as a purged id.
+        val seen = tables.map { cursors.get(it.name)?.updatedAt?.takeIf { at -> at != NEVER } }
+        if (null !in seen) cursors.put(SyncCursor(PURGED, userId, seen.filterNotNull().min()))
+        return deleted
+    }
+
     private suspend fun <L : Any, R : SyncRecord> push(table: TableSync<L, R>, onPushed: (Int) -> Unit) {
         while (true) {
             val batch = table.dirty(PUSH_BATCH_SIZE).associateBy { table.id(it) }
             if (batch.isEmpty()) return
             val body = table.encode(batch.values)
-            val saved = request(
-                table, "POST",
-                query = listOf("on_conflict" to "id"),
-                body = body,
-                headers = mapOf("Prefer" to "resolution=merge-duplicates,return=representation")
-            ).filter { it.id in batch }
-            // Without this a server that returned nothing would loop for ever.
-            if (saved.isEmpty()) throw Stop(ApiResult.Failure(ServiceFailure.BAD_RESPONSE))
-            database.withTransaction { saved.forEach { table.settle(batch.getValue(it.id), it) } }
-            onPushed(saved.size)
-            database.privacyAuditDao().insert(
-                PrivacyAuditEntry(
-                    eventType = AuditEventType.CLOUD_SYNC.value,
-                    destination = config.supabaseUrl,
-                    dataSummary = "${batch.size} ${table.name} sent to your account",
-                    textLengthSent = body.length
+            val saved = try {
+                request(
+                    table.name, table.serializer, "POST",
+                    query = listOf("on_conflict" to "id"),
+                    body = body,
+                    headers = mapOf("Prefer" to "resolution=merge-duplicates,return=representation")
                 )
-            )
+            } catch (stop: Stop) {
+                val taken = stop.failure.takenId?.takeIf { it in batch } ?: throw stop
+                database.withTransaction { table.renew(taken) }
+                continue
+            }.filter { it.id in batch }.associateBy { it.id }
+            database.withTransaction {
+                batch.forEach { (id, row) ->
+                    // The server leaves out an id it has already purged.
+                    saved[id]?.let { table.settle(row, it) } ?: table.purge(id)
+                }
+            }
+            onPushed(saved.size)
+            audit(batch.size, body.length)
         }
     }
 
-    private suspend fun <R : SyncRecord> request(
-        table: TableSync<*, R>,
+    /** Deletions go on their own, because an upsert is refused once Pro+ has ended. */
+    private suspend fun <L : Any, R : SyncRecord> pushDeletions(table: TableSync<L, R>, onPushed: (Int) -> Unit) {
+        while (true) {
+            val batch = table.tombstones(PUSH_BATCH_SIZE)
+            if (batch.isEmpty()) return
+            // The server stamps its own time, so one value serves the whole batch.
+            val body = buildJsonObject { put("deleted_at", WireDate.format(System.currentTimeMillis())) }.toString()
+            val deleted = request(
+                table.name, table.serializer, "PATCH",
+                query = listOf("id" to batch.joinToString(",", "in.(", ")") { table.id(it) }),
+                body = body,
+                headers = mapOf("Prefer" to "return=representation")
+            ).associateBy { it.id }
+            database.withTransaction {
+                batch.forEach { row ->
+                    // A row the server does not return was never there or is purged, so nothing is left to delete.
+                    deleted[table.id(row)]?.let { table.settle(row, it) } ?: table.purge(table.id(row))
+                }
+            }
+            onPushed(batch.size)
+            audit(batch.size, body.length)
+        }
+    }
+
+    private suspend fun audit(rows: Int, length: Int) = database.privacyAuditDao().insert(
+        PrivacyAuditEntry(
+            eventType = AuditEventType.CLOUD_SYNC.value,
+            destination = config.supabaseUrl,
+            itemCount = rows,
+            textLengthSent = length
+        )
+    )
+
+    private suspend fun <T : ServerStamped> request(
+        table: String,
+        serializer: KSerializer<T>,
         method: String,
         query: List<Pair<String, String>>,
         body: String? = null,
         headers: Map<String, String> = emptyMap()
-    ): List<R> {
+    ): List<T> {
         val response = auth.authorized { token ->
-            client.send(method, "rest/v1/${table.name}", token, body, query, headers)
+            client.send(method, "rest/v1/$table", token, body, query, headers)
         }
         val records = when (response) {
             is ApiResult.Failure -> response
             is ApiResult.Success -> SupabaseClient.decode(response.value) { text ->
                 // Reading the stamp here turns a row without one into a clear failure.
-                decodeFromString(ListSerializer(table.serializer), text).onEach { it.serverUpdatedAt }
+                decodeFromString(ListSerializer(serializer), text).onEach { it.serverUpdatedAt }
             }
         }
         return when (records) {
@@ -234,10 +328,17 @@ class SyncService @Inject constructor(
         abstract fun id(row: L): String
         abstract fun record(row: L): R
         abstract suspend fun dirty(limit: Int): List<L>
+        abstract suspend fun tombstones(limit: Int): List<L>
 
         /** Returns whether anything changed locally. */
         abstract suspend fun merge(remote: R): Boolean
         abstract suspend fun settle(sent: L, saved: R)
+
+        /** Removes a row the server will never accept again. Returns whether it was here. */
+        abstract suspend fun purge(id: String): Boolean
+
+        /** Gives a row a new id, because the old one belongs to another account. */
+        abstract suspend fun renew(id: String)
 
         /** `updated_at` belongs to the server and is never sent. */
         fun encode(rows: Collection<L>): String = rows.map { row ->
@@ -252,6 +353,7 @@ class SyncService @Inject constructor(
         override fun id(row: CommitmentEntity) = row.id
         override fun record(row: CommitmentEntity) = CommitmentRecord.from(row)
         override suspend fun dirty(limit: Int) = commitments.getDirty(limit)
+        override suspend fun tombstones(limit: Int) = commitments.getDirtyTombstones(limit)
 
         override suspend fun merge(remote: CommitmentRecord): Boolean {
             val local = commitments.getForSync(remote.id)
@@ -275,12 +377,28 @@ class SyncService @Inject constructor(
                 commitments.markPushed(sent.id, sent.updatedAt, saved.serverUpdatedAt)
             }
         }
+
+        override suspend fun purge(id: String): Boolean {
+            if (commitments.getForSync(id) == null) return false
+            commitments.hardDelete(id)
+            changedIds += id
+            return true
+        }
+
+        override suspend fun renew(id: String) {
+            val row = commitments.getForSync(id) ?: return
+            val renewed = row.copy(id = UUID.randomUUID().toString(), lastSyncedAt = null, needsSync = true)
+            commitments.hardDelete(id)
+            commitments.insert(renewed)
+            changedIds += listOf(id, renewed.id)
+        }
     }
 
     private inner class EntitySync : TableSync<EntityProfile, EntityRecord>("entities", EntityRecord.serializer()) {
         override fun id(row: EntityProfile) = row.id
         override fun record(row: EntityProfile) = EntityRecord.from(row)
         override suspend fun dirty(limit: Int) = entities.getDirty(limit)
+        override suspend fun tombstones(limit: Int) = entities.getDirtyTombstones(limit)
 
         override suspend fun merge(remote: EntityRecord): Boolean {
             val local = entities.getForSync(remote.id)
@@ -306,12 +424,25 @@ class SyncService @Inject constructor(
             if (saved.deletedAt != null && sent.deletedAt == null) entities.hardDelete(sent.id)
             else entities.markPushed(sent.id, sent.updatedAt, saved.serverUpdatedAt)
         }
+
+        override suspend fun purge(id: String): Boolean {
+            if (entities.getForSync(id) == null) return false
+            entities.hardDelete(id)
+            return true
+        }
+
+        override suspend fun renew(id: String) {
+            val row = entities.getForSync(id) ?: return
+            entities.hardDelete(id)
+            entities.insert(row.copy(id = UUID.randomUUID().toString(), lastSyncedAt = null, needsSync = true))
+        }
     }
 
     companion object {
         const val PAGE_SIZE = 500
         const val PUSH_BATCH_SIZE = 100
         private const val NEVER = 0L
-        const val CURSOR_OVERLAP_MS = 5_000L
+        private const val PURGED = "purged_ids"
+        const val CURSOR_OVERLAP_MS = 60_000L
     }
 }

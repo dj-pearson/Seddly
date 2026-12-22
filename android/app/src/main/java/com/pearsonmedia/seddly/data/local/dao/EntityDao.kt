@@ -5,7 +5,6 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
 import com.pearsonmedia.seddly.data.local.entity.EntityProfile
-import com.pearsonmedia.seddly.data.local.entity.EntityWithStats
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -29,11 +28,8 @@ interface EntityDao {
     @Query("UPDATE entities SET deleted_at = :now, updated_at = :now, needs_sync = 1 WHERE id = :id")
     suspend fun softDelete(id: String, now: Long = System.currentTimeMillis())
 
-    @Query("$STATS_SELECT WHERE e.id = :entityId AND e.deleted_at IS NULL GROUP BY e.id")
-    fun observeWithStats(entityId: String): Flow<EntityWithStats?>
-
-    @Query("$STATS_SELECT WHERE e.deleted_at IS NULL GROUP BY e.id ORDER BY totalCommitments DESC, e.name COLLATE NOCASE ASC")
-    fun observeAllWithStats(): Flow<List<EntityWithStats>>
+    @Query("SELECT * FROM entities WHERE id = :id AND deleted_at IS NULL")
+    fun observeById(id: String): Flow<EntityProfile?>
 
     @Query(
         """
@@ -49,8 +45,11 @@ interface EntityDao {
     @Query("SELECT * FROM entities WHERE id = :id")
     suspend fun getForSync(id: String): EntityProfile?
 
-    @Query("SELECT * FROM entities WHERE needs_sync = 1 ORDER BY updated_at LIMIT :limit")
+    @Query("SELECT * FROM entities WHERE needs_sync = 1 AND deleted_at IS NULL ORDER BY updated_at LIMIT :limit")
     suspend fun getDirty(limit: Int): List<EntityProfile>
+
+    @Query("SELECT * FROM entities WHERE needs_sync = 1 AND deleted_at IS NOT NULL ORDER BY updated_at LIMIT :limit")
+    suspend fun getDirtyTombstones(limit: Int): List<EntityProfile>
 
     @Query("DELETE FROM entities WHERE id = :id")
     suspend fun hardDelete(id: String)
@@ -70,19 +69,4 @@ interface EntityDao {
 
     @Query("SELECT * FROM entities WHERE last_synced_at IS NOT NULL")
     suspend fun getPreviouslySynced(): List<EntityProfile>
-
-    companion object {
-        private const val STATS_SELECT = """
-            SELECT e.id, e.name,
-                COUNT(c.id) AS totalCommitments,
-                COALESCE(SUM(c.status = 'fulfilled'), 0) AS fulfilledCount,
-                COALESCE(SUM(c.status = 'overdue'), 0) AS overdueCount,
-                COALESCE(SUM(c.status = 'pending'), 0) AS pendingCount,
-                COALESCE(SUM(c.status = 'disputed'), 0) AS disputedCount,
-                COALESCE(SUM(c.status = 'dismissed'), 0) AS dismissedCount
-            FROM entities e
-            LEFT JOIN commitments c
-                ON LOWER(e.name) = LOWER(c.entity_name) AND c.deleted_at IS NULL AND c.needs_review = 0
-        """
-    }
 }

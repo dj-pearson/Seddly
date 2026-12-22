@@ -10,20 +10,36 @@ import com.pearsonmedia.seddly.domain.MoneyParser
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** Anything the server puts its own time on. */
+interface ServerStamped {
+    val serverUpdatedAt: Long
+}
+
+/** One entry of `/rest/v1/purged_ids`. */
+@Serializable
+data class PurgedId(
+    /** Name of the table the row was in. */
+    val kind: String,
+    val id: String,
+    @SerialName("deleted_at") val deletedAt: String
+) : ServerStamped {
+    override val serverUpdatedAt: Long get() = WireDate.parse(deletedAt)
+}
+
 /** A server row. Every nullable column is always encoded, so clearing a field propagates. */
-sealed interface SyncRecord {
+sealed interface SyncRecord : ServerStamped {
     val id: String
     val deletedAt: String?
     /** The server's own text, which carries more precision than milliseconds. */
     val updatedAt: String?
-    val serverUpdatedAt: Long
+    override val serverUpdatedAt: Long
         get() = WireDate.parse(requireNotNull(updatedAt) { "Row $id has no updated_at" })
 }
 
 /**
- * `/rest/v1/commitments`. `commitment_type` does not exist on the server, and
- * `calendar_event_id` and `screenshot_uri` only mean something on one device,
- * so none of them is sent or overwritten.
+ * `/rest/v1/commitments`. Fields the server lacks (`commitment_type`, a
+ * snooze) and those that only mean something on one device (`calendar_event_id`,
+ * the screenshot) are neither sent nor overwritten.
  */
 @Serializable
 data class CommitmentRecord(

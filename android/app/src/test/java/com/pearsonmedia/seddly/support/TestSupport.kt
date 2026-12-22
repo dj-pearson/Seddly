@@ -23,6 +23,8 @@ import com.pearsonmedia.seddly.service.billing.BillingOutcome
 import com.pearsonmedia.seddly.service.billing.OwnedPurchase
 import com.pearsonmedia.seddly.service.billing.PlanOffer
 import com.pearsonmedia.seddly.service.billing.Replacement
+import com.pearsonmedia.seddly.ui.UndoableChanges
+import com.pearsonmedia.seddly.ui.UserMessages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -179,6 +181,8 @@ class TestStorage(tier: SubscriptionTier = SubscriptionTier.FREE) : ExternalReso
     lateinit var database: SeddlyDatabase
     lateinit var settings: AppSettings
     lateinit var repository: CommitmentRepository
+    val messages = UserMessages()
+    val changes get() = UndoableChanges(repository, messages)
 
     override fun before() {
         database = Room.inMemoryDatabaseBuilder(context, SeddlyDatabase::class.java).allowMainThreadQueries().build()

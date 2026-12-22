@@ -10,6 +10,14 @@ enum class SubscriptionTier(val value: String) {
     val isAIExtractionEnabled: Boolean get() = this >= PRO
     val isAutoScanEnabled: Boolean get() = this >= PRO
     val isSyncEnabled: Boolean get() = this == PRO_PLUS
+    val hasDisputeTools: Boolean get() = this == PRO_PLUS
+
+    /** How far back finished commitments are shown. Null shows everything. */
+    val historyDays: Int? get() = when (this) {
+        FREE -> 30
+        PRO -> 365
+        PRO_PLUS -> null
+    }
     val maxActiveCommitments: Int get() = if (this == FREE) FREE_ACTIVE_LIMIT else Int.MAX_VALUE
 
     companion object {

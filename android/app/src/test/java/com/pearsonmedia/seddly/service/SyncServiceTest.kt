@@ -11,12 +11,12 @@ import com.pearsonmedia.seddly.support.FakeBackend
 import com.pearsonmedia.seddly.support.TestStorage
 import com.pearsonmedia.seddly.support.commitment
 import com.pearsonmedia.seddly.support.day
+import com.pearsonmedia.seddly.support.fixture
 import com.pearsonmedia.seddly.support.runTimed
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -71,6 +71,7 @@ class SyncServiceTest {
         backend.signIn()
         backend.reply("GET /rest/v1/commitments", "[]")
         backend.reply("GET /rest/v1/entities", "[]")
+        backend.reply("GET /rest/v1/purged_ids", "[]")
         backend.on("POST /rest/v1/commitments") { echo(it) }
         backend.on("POST /rest/v1/entities") { echo(it) }
     }
@@ -101,12 +102,12 @@ class SyncServiceTest {
     @Test
     fun `the newer side wins a conflict`() = runTimed {
         val now = System.currentTimeMillis()
-        dao.insert(commitment(id = "old", summary = "Local").copy(updatedAt = now - 100_000, lastSyncedAt = now - 200_000, calendarEventId = "7"))
+        dao.insert(commitment(id = "old", summary = "Local").copy(updatedAt = now - 100_000, lastSyncedAt = now - 200_000, snoozedUntil = 7))
         dao.insert(commitment(id = "new", summary = "Local").copy(updatedAt = now, lastSyncedAt = now - 200_000))
         backend.reply("GET /rest/v1/commitments", "[${row("old", "Remote", stamp(-50))},${row("new", "Remote", stamp(-50))}]")
         assertEquals(SyncResult.Success(merged = 1, pushed = 1), sync.sync())
         assertEquals("Remote", dao.getById("old")?.summary)
-        assertEquals("Device-only fields stay", "7", dao.getById("old")?.calendarEventId)
+        assertEquals("Device-only fields stay", 7L, dao.getById("old")?.snoozedUntil)
         assertEquals("Local", dao.getById("new")?.summary)
         assertEquals(listOf("new"), pushed("commitments").map { it.getValue("id").jsonPrimitive.content })
     }
@@ -122,13 +123,117 @@ class SyncServiceTest {
             "GET /rest/v1/commitments",
             "[${row("gone", "x", stamp(-50), deletedAt = stamp(-50))},${row("never", "x", stamp(-50), deletedAt = stamp(-50))}]"
         )
+        backend.on("PATCH /rest/v1/commitments") { FakeBackend.json("[${row("mine", "x", stamp(0), deletedAt = stamp(0))}]") }
         assertEquals(SyncResult.Success(merged = 1, pushed = 2), sync.sync())
         assertNull(dao.getForSync("gone"))
         assertNull(dao.getForSync("never"))
         assertTrue("gone" in storage.reminders.cancelled)
-        val tombstone = pushed("commitments").single()
-        assertEquals("mine", tombstone.getValue("id").jsonPrimitive.content)
-        assertNotNull(tombstone.getValue("deleted_at").jsonPrimitive.contentOrNull)
+        assertTrue("Never as an upsert", pushed("commitments").isEmpty())
+        val request = backend.sent("PATCH /rest/v1/commitments").single()
+        assertEquals("in.(mine)", request.requestUrl?.queryParameter("id"))
+        val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals(setOf("deleted_at"), body.keys)
+        assertNotNull(WireDate.parse(body.getValue("deleted_at").jsonPrimitive.content))
+        assertEquals("Sent once", false, dao.getForSync("mine")?.needsSync)
+    }
+
+    @Test
+    fun `after a subscription lapses only deletions are sent`() = runTimed {
+        dao.insert(commitment(id = "a"))
+        dao.insert(commitment(id = "b"))
+        sync.sync()
+        storage.tier.currentTier.value = SubscriptionTier.FREE
+        backend.requests.clear()
+        storage.repository.update("a") { it.copy(summary = "Edited") }
+        assertEquals(SyncResult.NotEligible, sync.sync())
+        assertTrue("Nothing to delete, so no request", backend.requests.isEmpty())
+
+        storage.repository.delete("b")
+        backend.reply("PATCH /rest/v1/commitments", """{"error":"service_unavailable"}""", 503)
+        assertTrue(sync.sync() is SyncResult.Failed)
+        assertEquals(true, dao.getForSync("b")?.needsSync)
+
+        // A row the server no longer has is as good as deleted.
+        backend.reply("PATCH /rest/v1/commitments", "[]")
+        assertEquals(SyncResult.Success(merged = 0, pushed = 1), sync.sync())
+        assertNull(dao.getForSync("b"))
+        assertEquals(true, dao.getForSync("a")?.needsSync)
+        assertEquals(setOf("PATCH"), backend.requests.map { it.method }.toSet())
+    }
+
+    @Test
+    fun `purged rows are deleted after the pull, from the cursor before it`() = runTimed {
+        val sent = Json.parseToJsonElement(fixture("sync-purged-ids.json")).jsonObject
+        val gone = "0c9d7e52-88a1-4f0e-b1a7-5d2e9f7a6b13"
+        backend.reply("GET /rest/v1/commitments", "[${row("r1", "x", "2026-05-01T10:00:00Z")}]")
+        backend.reply("GET /rest/v1/entities", """[{"id":"e1","user_id":"u","name":"Acme","created_at":"2026-01-01T00:00:00Z","deleted_at":null,"updated_at":"2026-05-02T10:00:00Z"}]""")
+        sync.sync()
+        assertNull(backend.sent("GET /rest/v1/purged_ids").single().requestUrl!!.queryParameter("deleted_at"))
+
+        // The rows have moved on, but this part failed and must cover the same time again.
+        dao.insert(commitment(id = gone).copy(needsSync = true, lastSyncedAt = 1))
+        storage.reminders.scheduled[gone] = commitment(id = gone)
+        backend.reply("GET /rest/v1/commitments", "[${row("r1", "y", "2026-06-01T10:00:00Z")}]")
+        backend.reply("GET /rest/v1/entities", """[{"id":"e1","user_id":"u","name":"Acme","created_at":"2026-01-01T00:00:00Z","deleted_at":null,"updated_at":"2026-06-02T10:00:00Z"}]""")
+        backend.reply("GET /rest/v1/purged_ids", "{}", 503)
+        assertTrue(sync.sync() is SyncResult.Failed)
+        assertNotNull(dao.getForSync(gone))
+        backend.requests.clear()
+
+        backend.reply("GET /rest/v1/purged_ids", sent.getValue("response").toString())
+        assertEquals(SyncResult.Success(merged = 1, pushed = 0), sync.sync())
+        assertNull(dao.getForSync(gone))
+        assertTrue(gone in storage.reminders.cancelled)
+        val gets = backend.requests.map { it.requestUrl!! }
+        assertEquals(listOf("commitments", "entities", "purged_ids"), gets.map { it.pathSegments.last() })
+        assertEquals("gt.2026-05-01T09:59:00Z", gets.last().queryParameter("deleted_at"))
+        assertEquals("in.(commitments,entities)", gets.last().queryParameter("kind"))
+    }
+
+    @Test
+    fun `a pushed row missing from the answer was purged`() = runTimed {
+        dao.insert(commitment(id = "a"))
+        dao.insert(commitment(id = "b"))
+        backend.reply("POST /rest/v1/commitments", "[${row("a", "x", stamp(0))}]")
+        sync.sync()
+        assertEquals(false, dao.getForSync("a")?.needsSync)
+        assertNull(dao.getForSync("b"))
+    }
+
+    @Test
+    fun `an id that belongs to another account is replaced and sent again`() = runTimed {
+        val taken = "7f1c2a9e-3b54-4d1a-9c55-0a6f3c1d2e4b"
+        dao.insert(commitment(id = taken, summary = "Mine", deadline = day(3)))
+        dao.insert(commitment(id = "other"))
+        backend.on("POST /rest/v1/commitments") {
+            if (taken in it.body.clone().readUtf8()) {
+                FakeBackend.json(Json.parseToJsonElement(fixture("sync-id-taken.json")).jsonObject.getValue("body").toString(), 409)
+            } else {
+                echo(it)
+            }
+        }
+        assertEquals(SyncResult.Success(merged = 0, pushed = 2), sync.sync())
+        assertNull(dao.getForSync(taken))
+        val renewed = dao.getAllLive().single { it.summary == "Mine" }
+        assertEquals(false, renewed.needsSync)
+        assertTrue("Reminders follow the new id", storage.reminders.scheduled.containsKey(renewed.id) && taken in storage.reminders.cancelled)
+
+        backend.on("POST /rest/v1/commitments") { FakeBackend.json("""{"message":"id_taken","details":"unknown"}""", 409) }
+        storage.repository.update("other") { it.copy(summary = "New") }
+        assertTrue("An id that was not sent cannot loop", sync.sync() is SyncResult.Failed)
+    }
+
+    @Test
+    fun `deletions of another account are not sent with this one`() = runTimed {
+        dao.insert(commitment(id = "a"))
+        sync.sync()
+        storage.repository.delete("a")
+        backend.reply("POST /auth/v1/token", FakeBackend.session(userId = "second", isAnonymous = false))
+        backend.auth.signInWithGoogle("t", "n")
+        storage.tier.currentTier.value = SubscriptionTier.PRO
+        backend.requests.clear()
+        assertEquals(SyncResult.NotEligible, sync.sync())
+        assertTrue(backend.requests.isEmpty())
     }
 
     @Test
@@ -185,7 +290,7 @@ class SyncServiceTest {
         backend.reply("GET /rest/v1/commitments", "[]")
         sync.sync()
         val next = backend.sent("GET /rest/v1/commitments").last().requestUrl!!
-        assertEquals("gt.2026-05-01T09:59:55.123Z", next.queryParameter("updated_at"))
+        assertEquals("gt.2026-05-01T09:59:00.123Z", next.queryParameter("updated_at"))
     }
 
     @Test

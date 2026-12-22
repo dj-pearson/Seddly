@@ -49,7 +49,6 @@ class CommitmentRepository @Inject constructor(
     fun observeAll(): Flow<List<CommitmentEntity>> = dao.observeAll()
     fun observeNeedingReview(): Flow<List<CommitmentEntity>> = dao.observeNeedingReview()
     fun observeById(id: String): Flow<CommitmentEntity?> = dao.observeById(id)
-    fun observeOverdueCount(): Flow<Int> = dao.observeOverdueCount()
     suspend fun getById(id: String): CommitmentEntity? = dao.getById(id)
 
     /** Resolves a full id or the shortened one in a share link. Null when missing or ambiguous. */
@@ -89,8 +88,10 @@ class CommitmentRepository @Inject constructor(
                 fulfilledAt = when {
                     changed.status != CommitmentStatus.FULFILLED.value -> null
                     current.status == CommitmentStatus.FULFILLED.value -> current.fulfilledAt
-                    else -> System.currentTimeMillis()
+                    // Undo brings the original time back.
+                    else -> changed.fulfilledAt ?: System.currentTimeMillis()
                 },
+                snoozedUntil = changed.snoozedUntil?.takeIf { DeadlineRules.isOpen(changed.status) },
                 updatedAt = nextVersion(current.updatedAt),
                 needsSync = true
             ).also { dao.update(it) }
@@ -100,12 +101,27 @@ class CommitmentRepository @Inject constructor(
         return true
     }
 
-    suspend fun updateStatus(id: String, status: CommitmentStatus): Boolean =
+    /** Reopening a finished commitment counts towards the free limit like a new one. */
+    suspend fun updateStatus(id: String, status: CommitmentStatus): SaveResult {
+        val current = dao.getById(id) ?: return SaveResult.Saved(emptyList())
+        if (!isActive(current.status) && isActive(status.value) && !current.needsReview) {
+            val limit = tierProvider.load().maxActiveCommitments
+            if (limit != Int.MAX_VALUE && dao.countActive() >= limit) return SaveResult.LimitReached(limit)
+        }
         update(id) { it.copy(status = status.value) }
-
-    suspend fun updateStatus(ids: Collection<String>, status: CommitmentStatus) {
-        ids.forEach { updateStatus(it, status) }
+        return SaveResult.Saved(listOf(id))
     }
+
+    /** Puts back the status each row had. Never limited, because it was allowed before. */
+    suspend fun undoStatus(previous: Collection<CommitmentEntity>) = previous.forEach { old ->
+        update(old.id) { it.copy(status = old.status, fulfilledAt = old.fulfilledAt, snoozedUntil = old.snoozedUntil) }
+    }
+
+    /** Hides an open commitment until [until]. Its deadline and reminders stay. Null shows it again. */
+    suspend fun snooze(id: String, until: Long?) = dao.setSnoozedUntil(id, until)
+
+    /** Everything stored, including what the plan or the review queue hides. */
+    suspend fun getAll(): List<CommitmentEntity> = dao.getAllLive()
 
     /** Moves a medium-confidence item into the ledger. */
     suspend fun keepReviewed(id: String): SaveResult {
@@ -153,6 +169,9 @@ class CommitmentRepository @Inject constructor(
         entityDao.insert(EntityProfile(name = trimmed))
         return trimmed
     }
+
+    private fun isActive(status: String) =
+        status != CommitmentStatus.FULFILLED.value && status != CommitmentStatus.DISMISSED.value
 
     // Strictly increasing, so a push in flight can always tell whether the row changed.
     private fun nextVersion(previous: Long): Long = maxOf(System.currentTimeMillis(), previous + 1)

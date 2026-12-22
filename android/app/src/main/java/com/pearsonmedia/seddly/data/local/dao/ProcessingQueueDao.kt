@@ -27,9 +27,6 @@ interface ProcessingQueueDao {
     @Query("SELECT * FROM processing_queue WHERE processing_status IN ('awaiting_review', 'failed') ORDER BY screenshot_date DESC")
     fun observeNeedingUser(): Flow<List<ProcessingQueueEntry>>
 
-    @Query("SELECT COUNT(*) FROM processing_queue WHERE processing_status IN ('pending', 'processing')")
-    fun observeActiveCount(): Flow<Int>
-
     /** Returns -1 when this screenshot is already queued. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entry: ProcessingQueueEntry): Long

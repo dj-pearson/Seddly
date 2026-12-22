@@ -60,9 +60,6 @@ interface CommitmentDao {
     )
     suspend fun countActive(): Int
 
-    @Query("SELECT COUNT(*) FROM commitments WHERE status = 'overdue' AND deleted_at IS NULL AND needs_review = 0")
-    fun observeOverdueCount(): Flow<Int>
-
     /** Overdue first, then the nearest deadline, then those without one. */
     @Query(
         """
@@ -87,6 +84,10 @@ interface CommitmentDao {
     @Query("UPDATE commitments SET status = 'overdue' WHERE status = 'pending' AND deadline IS NOT NULL AND deadline < :cutoff AND deleted_at IS NULL")
     suspend fun markOverdue(cutoff: Long): Int
 
+    /** Leaves the sync flag alone, because a snooze belongs to this device. */
+    @Query("UPDATE commitments SET snoozed_until = :until WHERE id = :id AND deleted_at IS NULL")
+    suspend fun setSnoozedUntil(id: String, until: Long?)
+
     /** Undo for a delete that has not reached the server; after that a deletion is final. */
     @Query("UPDATE commitments SET deleted_at = NULL, updated_at = MAX(:now, updated_at + 1) WHERE id = :id AND deleted_at IS NOT NULL AND needs_sync = 1")
     suspend fun restore(id: String, now: Long): Int
@@ -109,8 +110,11 @@ interface CommitmentDao {
     @Query("SELECT * FROM commitments WHERE id = :id")
     suspend fun getForSync(id: String): CommitmentEntity?
 
-    @Query("SELECT * FROM commitments WHERE needs_sync = 1 AND needs_review = 0 ORDER BY updated_at LIMIT :limit")
+    @Query("SELECT * FROM commitments WHERE needs_sync = 1 AND deleted_at IS NULL AND needs_review = 0 ORDER BY updated_at LIMIT :limit")
     suspend fun getDirty(limit: Int): List<CommitmentEntity>
+
+    @Query("SELECT * FROM commitments WHERE needs_sync = 1 AND deleted_at IS NOT NULL ORDER BY updated_at LIMIT :limit")
+    suspend fun getDirtyTombstones(limit: Int): List<CommitmentEntity>
 
     @Query("DELETE FROM commitments WHERE id = :id")
     suspend fun hardDelete(id: String)

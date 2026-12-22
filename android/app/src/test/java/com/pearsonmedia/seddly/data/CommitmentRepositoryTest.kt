@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pearsonmedia.seddly.data.local.entity.CommitmentStatus
 import com.pearsonmedia.seddly.data.local.entity.EntityProfile
 import com.pearsonmedia.seddly.data.repository.SaveResult
+import com.pearsonmedia.seddly.domain.PersonSummary
 import com.pearsonmedia.seddly.domain.SubscriptionTier
 import com.pearsonmedia.seddly.service.EntityMergingService
 import com.pearsonmedia.seddly.support.TestStorage
@@ -97,7 +98,7 @@ class CommitmentRepositoryTest {
         repository.create(commitment(id = "b", entityName = " jose ruiz"))
         assertEquals("José  Ruiz", repository.getById("b")?.entityName)
         assertEquals(1, storage.database.entityDao().getAll().size)
-        assertEquals(2, storage.database.entityDao().observeAllWithStats().first().single().totalCommitments)
+        assertEquals(2, PersonSummary.of(storage.database.entityDao().getAll(), repository.getAll()).single().total)
     }
 
     @Test
@@ -145,7 +146,8 @@ class CommitmentRepositoryTest {
         repository.create(commitment(id = "a", entityName = "Acme Plumbing"))
         repository.create(commitment(id = "b", entityName = "Acme Plumbing Inc"))
         repository.create(commitment(id = "c", entityName = "Zed Rentals"))
-        val (first, second) = merging.findDuplicates().single()
+        val people = PersonSummary.of(storage.database.entityDao().getAll(), repository.getAll())
+        val (first, second) = merging.duplicates(people).single()
         assertTrue(merging.merge(first.id, second.id))
         assertEquals("Acme Plumbing", repository.getById("b")?.entityName)
         assertEquals(listOf("Acme Plumbing", "Zed Rentals"), storage.database.entityDao().getAll().map(EntityProfile::name))

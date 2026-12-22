@@ -47,7 +47,12 @@ enum class ServiceFailure(
 
 sealed interface ApiResult<out T> {
     data class Success<T>(val value: T) : ApiResult<T>
-    data class Failure(val reason: ServiceFailure, val retryAfterSeconds: Long? = null) : ApiResult<Nothing>
+    data class Failure(
+        val reason: ServiceFailure,
+        val retryAfterSeconds: Long? = null,
+        /** The pushed row whose id belongs to another account. It needs a new id. */
+        val takenId: String? = null
+    ) : ApiResult<Nothing>
 }
 
 inline fun <T, R> ApiResult<T>.map(transform: (T) -> R): ApiResult<R> = when (this) {

@@ -84,8 +84,9 @@ data class CommitmentEntity(
     @ColumnInfo(name = "workflow_id")
     val workflowId: String? = null,
 
-    @ColumnInfo(name = "calendar_event_id")
-    val calendarEventId: String? = null,
+    /** Hidden from the ledger until then. Only on this device: the server has no column for it. */
+    @ColumnInfo(name = "snoozed_until")
+    val snoozedUntil: Long? = null,
 
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),
@@ -97,6 +98,9 @@ data class CommitmentEntity(
     val deletedAt: Long? = null
 ) {
     val isOverdue: Boolean get() = DeadlineRules.isOverdue(status, deadline)
+
+    fun isSnoozed(now: Long = System.currentTimeMillis()): Boolean =
+        DeadlineRules.isOpen(status) && snoozedUntil != null && snoozedUntil > now
 
     val urgencyLevel: UrgencyLevel get() = DeadlineRules.urgency(status, deadline)
 }
@@ -137,14 +141,14 @@ enum class CommitmentSource(val value: String) {
     }
 }
 
-enum class CommitmentCategory(val value: String, val displayName: String) {
-    HOUSING("housing", "Housing"),
-    FREELANCE("freelance", "Freelance"),
-    PURCHASES("purchases", "Purchases"),
-    PERSONAL("personal", "Personal"),
-    MEDICAL("medical", "Medical"),
-    INSURANCE("insurance", "Insurance"),
-    UNCATEGORIZED("uncategorized", "Uncategorized");
+enum class CommitmentCategory(val value: String) {
+    HOUSING("housing"),
+    FREELANCE("freelance"),
+    PURCHASES("purchases"),
+    PERSONAL("personal"),
+    MEDICAL("medical"),
+    INSURANCE("insurance"),
+    UNCATEGORIZED("uncategorized");
 
     companion object {
         fun fromValue(value: String): CommitmentCategory =

@@ -13,7 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.pearsonmedia.seddly.data.repository.SyncRequester
-import com.pearsonmedia.seddly.domain.TierProvider
+import com.pearsonmedia.seddly.service.auth.AuthService
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -33,17 +33,21 @@ class SyncWorker @AssistedInject constructor(
     }
 }
 
-/** Runs sync in the background. Schedules nothing below Pro+, so other tiers stay off the network. */
+/**
+ * Runs sync in the background for people signed in with Google. Below Pro+ a
+ * run only sends deletions, and without any it stays off the network.
+ */
 @Singleton
 class SyncScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val tier: TierProvider
+    private val auth: AuthService
 ) : SyncRequester {
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     override fun requestSync() {
-        if (!tier.currentTier.value.isSyncEnabled) return
-        // The delay gathers a burst of edits into one run. Replacing a running sync
+        if (auth.session.value?.isAnonymous != false) return
+        // The delay gathers a burst of edits into one run, and outlasts the
+        // "Undo" after a deletion, which is final once sent. Replacing a running sync
         // is safe: pages and batches commit whole, and repeating one changes nothing.
         WorkManager.getInstance(context).enqueueUniqueWork(
             ONE_TIME,
@@ -64,14 +68,18 @@ class SyncScheduler @Inject constructor(
         )
     }
 
-    fun stop() {
+    fun stopPeriodic() {
         WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
+    }
+
+    fun stop() {
+        stopPeriodic()
         WorkManager.getInstance(context).cancelUniqueWork(ONE_TIME)
     }
 
     private companion object {
         const val ONE_TIME = "sync_now"
         const val PERIODIC = "sync_periodic"
-        val DEBOUNCE: Duration = Duration.ofSeconds(5)
+        val DEBOUNCE: Duration = Duration.ofSeconds(15)
     }
 }

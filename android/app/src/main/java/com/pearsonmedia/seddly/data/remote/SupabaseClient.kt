@@ -79,14 +79,15 @@ class SupabaseClient @Inject constructor(
             ApiResult.Success(response)
         } else {
             ApiResult.Failure(
-                ServiceFailure.fromResponse(response.status, errorCode(response.body)),
-                response.retryAfterSeconds
+                ServiceFailure.fromResponse(response.status, field(response.body, "error")),
+                response.retryAfterSeconds,
+                takenId = if (field(response.body, "message") == "id_taken") field(response.body, "details") else null
             )
         }
     }
 
-    private fun errorCode(body: String): String? = try {
-        ((json.parseToJsonElement(body) as? JsonObject)?.get("error") as? JsonPrimitive)?.contentOrNull
+    private fun field(body: String, name: String): String? = try {
+        ((json.parseToJsonElement(body) as? JsonObject)?.get(name) as? JsonPrimitive)?.contentOrNull
     } catch (_: SerializationException) {
         null
     }
