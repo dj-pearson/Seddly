@@ -1,9 +1,4 @@
 User-agent: *
 Allow: /
-Disallow: /c/
 
-# Sitemaps
-Sitemap: https://seddly.com/sitemap.xml
-
-# Crawl rate
-Crawl-delay: 1
+Sitemap: https://seddly.com/sitemap-index.xml

@@ -1,0 +1,140 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Closing from '../components/Closing.astro';
+import PriceTable from '../components/PriceTable.astro';
+import { PRICES } from '../config';
+
+const rows: [string, string, string, string][] = [
+  ['Active promises', '5', 'No limit', 'No limit'],
+  ['History shown', '30 days', '1 year', 'All of it'],
+  ['Share a screenshot or add by hand', 'Yes', 'Yes', 'Yes'],
+  ['Text reading on the phone', 'Yes', 'Yes', 'Yes'],
+  ['Deadline reminders', 'Yes', 'Yes', 'Yes'],
+  ['Profiles for people and companies', 'Yes', 'Yes', 'Yes'],
+  ['Export as CSV or JSON', 'Yes', 'Yes', 'Yes'],
+  ['Finds new screenshots automatically', 'No', 'Yes', 'Yes'],
+  ['AI reading of promises', 'No', 'Yes', 'Yes'],
+  ['Sync between your devices', 'No', 'No', 'Yes'],
+  ['AI dispute summary, saved as PDF', 'No', 'No', 'Yes'],
+  ['Drafted escalation letters', 'No', 'No', 'Yes'],
+  ['Account', 'None', 'Not needed', 'Only for sync'],
+];
+---
+
+<BaseLayout
+  title="Seddly pricing: Free, Pro and Pro+"
+  description={`Seddly is free for 5 active promises. Pro is ${PRICES.pro.month} a month or ${PRICES.pro.year} a year. Pro+ is ${PRICES.proPlus.month} a month or ${PRICES.proPlus.year} a year.`}
+>
+  <div class="wrap page-head">
+    <h1>Pricing</h1>
+    <p class="lede">Planned US prices for launch. The store shows the price in your currency before you buy.</p>
+  </div>
+
+  <div class="wrap">
+    <PriceTable heading="h2" />
+  </div>
+
+  <section class="section compare">
+    <div class="wrap">
+      <h2>Compare the plans</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">What you get</th>
+              <th scope="col">Free</th>
+              <th scope="col">Pro</th>
+              <th scope="col">Pro+</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              rows.map(([name, ...cells]) => (
+                <tr>
+                  <th scope="row">{name}</th>
+                  {cells.map((cell) => (
+                    <td class={cell === 'No' ? 'no' : undefined}>{cell}</td>
+                  ))}
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <h2>Questions about paying</h2>
+      <div class="faq">
+        <details>
+          <summary>Is there a free trial?</summary>
+          <p>
+            Pro+ monthly is planned to start with a one-week free trial for new subscribers on the App Store. The purchase
+            screen shows whether you qualify and the date of the first charge.
+          </p>
+        </details>
+        <details>
+          <summary>Does a subscription renew?</summary>
+          <p>
+            Yes, until you cancel. Apple or Google charges your store account at the end of each period. Cancel in your
+            store’s subscription settings at least 24 hours before renewal, and you keep the plan until the period ends.
+          </p>
+        </details>
+        <details>
+          <summary>What happens to my data if I stop paying?</summary>
+          <p>
+            Everything stays on your phone. The Free limits apply again: items older than 30 days are hidden, not deleted,
+            and you can still export them. You cannot add a new active promise until you have fewer than five.
+          </p>
+        </details>
+        <details>
+          <summary>How do I get a refund?</summary>
+          <p>
+            Apple and Google handle payments and refunds. Ask at <a href="https://reportaproblem.apple.com"
+              >reportaproblem.apple.com</a
+            > or in the order history of your <a href="https://play.google.com/store/account/orderhistory"
+              >Google Play account</a
+            >.
+          </p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <Closing title="Start free. Decide later." />
+</BaseLayout>
+
+<style>
+  .compare {
+    border-top: 0 !important;
+  }
+
+  .section h2 {
+    margin-bottom: 28px;
+  }
+
+  th:first-child {
+    width: 40%;
+  }
+
+  @media (max-width: 560px) {
+    table {
+      font-size: 0.875rem;
+    }
+
+    th,
+    td {
+      padding-right: 10px;
+    }
+  }
+
+  .no {
+    color: var(--muted);
+  }
+
+  .faq {
+    max-width: 52rem;
+  }
+</style>

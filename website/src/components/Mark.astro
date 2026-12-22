@@ -1,0 +1,14 @@
+---
+import { MARK_PATH, MARK_STROKE } from '../../brand/mark.mjs';
+
+const { size = 28 } = Astro.props;
+---
+
+<svg width={size} height={size} viewBox="196 208 632 608" fill="none" aria-hidden="true">
+  <path
+    d={MARK_PATH}
+    stroke="currentColor"
+    stroke-width={MARK_STROKE}
+    stroke-linecap="round"
+    stroke-linejoin="round"></path>
+</svg>

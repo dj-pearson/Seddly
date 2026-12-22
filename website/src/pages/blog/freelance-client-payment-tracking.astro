@@ -1,170 +1,40 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import Post from '../../layouts/Post.astro';
 ---
 
-<BaseLayout title="Stop Chasing Invoices: How Freelancers Can Track Client Payment Promises — Seddly Blog" description="When a client says 'we'll pay Net 30' in a text and it's now Net 60, you need more than a screenshot buried in your camera roll.">
-  <script type="application/ld+json" set:html={JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "Article",
-    "headline": "Stop Chasing Invoices: How Freelancers Can Track Client Payment Promises",
-    "description": "When a client says 'we'll pay Net 30' in a text and it's now Net 60, you need more than a screenshot buried in your camera roll.",
-    "datePublished": "2026-03-23",
-    "dateModified": "2026-04-06",
-    "author": {
-      "@type": "Organization",
-      "name": "Seddly Team"
-    },
-    "publisher": {
-      "@type": "Organization",
-      "name": "Seddly",
-      "url": "https://seddly.com",
-      "logo": { "@type": "ImageObject", "url": "https://seddly.com/apple-touch-icon.png" }
-    },
-    "mainEntityOfPage": {
-      "@type": "WebPage",
-      "@id": "https://seddly.com/blog/freelance-client-payment-tracking"
-    },
-    "keywords": ["freelance payments", "client invoices", "payment tracking", "freelancer accountability", "late payment"]
-  })} />
-  <script type="application/ld+json" set:html={JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [
-      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://seddly.com" },
-      { "@type": "ListItem", "position": 2, "name": "Blog", "item": "https://seddly.com/blog" },
-      { "@type": "ListItem", "position": 3, "name": "Stop Chasing Invoices" }
-    ]
-  })} />
-  <article class="blog-post">
-    <header>
-      <span class="category">Freelancers</span>
-      <h1>Stop Chasing Invoices: How Freelancers Can Track Client Payment Promises</h1>
-      <time datetime="2026-03-23">March 23, 2026</time>
-    </header>
+<Post slug="freelance-client-payment-tracking">
+  <p>
+    The client said “we’ll pay within 30 days” in a chat message. It is now day 47 and they have gone quiet. You know they
+    agreed to it. You would just rather not spend an afternoon finding where.
+  </p>
+  <p>Freelance work runs on informal agreements. That is fine while everyone remembers the same thing.</p>
 
-    <p>The client said "we'll pay on Net 30" in a Slack message. It's now day 47. You've sent two follow-up emails. They've gone silent.</p>
+  <h2>What to keep</h2>
+  <ul>
+    <li><strong>Payment dates.</strong> “We’ll pay within 30 days of delivery.”</li>
+    <li><strong>Rates.</strong> “$150 an hour works for us.”</li>
+    <li><strong>Scope.</strong> “That includes three rounds of changes.”</li>
+    <li><strong>Expenses.</strong> “Book the software, we’ll reimburse you.” Keep it before you spend anything.</li>
+    <li><strong>What they owe you besides money.</strong> Feedback, files, sign-off. Late input is often why work is late.</li>
+  </ul>
+  <p>Keep each one the moment it is said. It takes ten seconds then and an hour in three months.</p>
 
-    <p>Sound familiar? If you're one of the 59 million freelancers in the US, you've been here. The promise was clear. The evidence exists — somewhere in your message history. But digging through months of Slack threads, emails, and text conversations to compile a timeline? That's a full afternoon you don't have.</p>
+  <h2>Follow up with the date</h2>
+  <p>Compare these two messages:</p>
+  <p>“Hi, just checking in on that invoice.”</p>
+  <p>“Hi, on January 5 you agreed to pay within 30 days of delivery. I delivered on January 8, so it was due on February 7. When will it be paid?”</p>
+  <p>
+    The second one is polite, and it can only be answered with a date. Send it the day after the payment is due, not a month
+    later. A reminder on that day is the part people forget to set.
+  </p>
 
-    <h2>The Freelancer's Documentation Problem</h2>
-
-    <p>Freelancers operate on informal agreements more than any other professional group. Scope changes discussed over text. Payment timelines confirmed in a DM. Verbal commitments followed up with a "just to confirm" email that nobody saves properly.</p>
-
-    <p>When things go well, the informality is a feature — it's fast, it's flexible, it's human. When things go wrong, the informality is the weapon used against you. "I never said Net 30." "We agreed the scope included revisions." "That quote was an estimate, not a commitment."</p>
-
-    <h2>What to Document (and When)</h2>
-
-    <p>The commitments that matter most for freelancers fall into predictable categories:</p>
-
-    <ul>
-      <li><strong>Payment timelines:</strong> "We'll pay within 30 days of delivery." Screenshot the moment it's said.</li>
-      <li><strong>Scope boundaries:</strong> "This project includes 3 rounds of revisions." Screenshot it before work begins.</li>
-      <li><strong>Rate confirmations:</strong> "Your rate is $150/hour for this engagement." Screenshot it.</li>
-      <li><strong>Delivery expectations:</strong> "We need the first draft by the 15th." Screenshot it — this protects both sides.</li>
-      <li><strong>Expense approvals:</strong> "Go ahead and book the $500 software license, we'll reimburse." Screenshot it before you spend a dime.</li>
-    </ul>
-
-    <h2>From Screenshot to Leverage</h2>
-
-    <p>A screenshot in your camera roll is potential evidence. A screenshot in a tracked, timestamped ledger with deadline alerts is leverage.</p>
-
-    <p>The difference is organization. When you can pull up a chronological timeline showing: "Client agreed to Net 30 on January 5. Invoice delivered January 8. First follow-up sent February 8. Second follow-up sent February 15. Day 47: still unpaid" — that's not just a complaint. That's a case.</p>
-
-    <h2>How Seddly Helps</h2>
-
-    <p>Seddly automates the documentation that freelancers do manually today. Screenshot the promise, and Seddly extracts: who said it, what they committed to, and when it's due. When the deadline passes, you get a notification. When it's time to escalate, you generate a timeline.</p>
-
-    <p>No spreadsheets. No folder systems. No "I'll organize this later" that never happens.</p>
-
-    <div class="cta-box">
-      <p>Start tracking client commitments today.</p>
-      <a href="/#download" class="cta">Get Seddly</a>
-    </div>
-  </article>
-</BaseLayout>
-
-<style>
-  .blog-post {
-    max-width: 700px;
-    margin: 0 auto;
-    padding: 6rem 2rem 4rem;
-  }
-
-  header {
-    margin-bottom: 2rem;
-  }
-
-  .category {
-    font-size: 0.75rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-accent);
-  }
-
-  h1 {
-    font-size: 2rem;
-    font-weight: 800;
-    margin: 0.5rem 0;
-    line-height: 1.2;
-  }
-
-  time {
-    font-size: 0.85rem;
-    color: var(--color-text-muted);
-  }
-
-  h2 {
-    font-size: 1.4rem;
-    margin-top: 2.5rem;
-    margin-bottom: 1rem;
-    text-align: left;
-  }
-
-  p {
-    color: var(--color-text-muted);
-    font-size: 1rem;
-    line-height: 1.8;
-    margin-bottom: 1.2rem;
-  }
-
-  ul {
-    color: var(--color-text-muted);
-    padding-left: 1.5rem;
-    margin-bottom: 1.5rem;
-  }
-
-  li {
-    margin-bottom: 0.7rem;
-    line-height: 1.6;
-  }
-
-  .cta-box {
-    text-align: center;
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: 12px;
-    padding: 2rem;
-    margin-top: 3rem;
-  }
-
-  .cta-box p {
-    color: var(--color-text);
-    font-weight: 600;
-    font-size: 1.1rem;
-  }
-
-  .cta {
-    display: inline-block;
-    background: var(--color-accent);
-    color: white;
-    padding: 0.8rem 2rem;
-    border-radius: 10px;
-    font-weight: 700;
-  }
-
-  .cta:hover {
-    background: var(--color-accent-hover);
-    color: white;
-  }
-</style>
+  <h2>If they still do not pay</h2>
+  <p>
+    Put the history in order: the agreement, the delivery, the due date, each follow-up and each reply. Whether you send a
+    formal letter, stop work or file a claim, everyone will ask for that list first.
+  </p>
+  <p>
+    Seddly keeps it for you. It reads the screenshot on your phone, records the amount and the date, reminds you when it is
+    due, and keeps each client’s promises in one place. It does not replace your contract or your invoicing tool.
+  </p>
+</Post>

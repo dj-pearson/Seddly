@@ -1,139 +1,192 @@
 ---
+import Legal from '../../components/Legal.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { COMPANY, EMAIL } from '../../config';
 ---
 
-<BaseLayout title="Privacy Policy — Seddly">
-  <section class="legal">
-    <h1>Privacy Policy</h1>
-    <p class="effective">Effective Date: March 23, 2026</p>
+<BaseLayout
+  title="Privacy policy | Seddly"
+  description="The Seddly privacy policy for iPhone and Android: data collected on each plan, purposes, service providers, retention and your rights."
+>
+  <div class="wrap page-head"><h1>Privacy policy</h1></div>
+  <Legal effective="December 22, 2026">
+    <p>
+      This policy covers the Seddly apps for iPhone, iPad, Apple Watch and Android, and the website seddly.com. They are
+      provided by {COMPANY} ("we"), which decides how the data described here is used. For a shorter version, see
+      <a href="/privacy/">Your data, plainly</a>.
+    </p>
 
-    <p>Pearson Media LLC ("we," "us," "our") operates the Seddly mobile application ("App"). This Privacy Policy explains how we collect, use, and protect your information.</p>
+    <h2>1. Data that stays on your device</h2>
+    <p>
+      Screenshot images are read on your device and are never sent to us. The recognized text, your promises, people,
+      companies, notes and reminders are stored on your device. On the Free plan, none of this is sent to us and there is no
+      account.
+    </p>
+    <p>
+      Your device’s own backup, such as iCloud Backup, is controlled by you and by the company that provides it.
+    </p>
 
-    <h2>1. Information We Collect</h2>
-
-    <h3>1.1 Information Processed On-Device (Never Transmitted)</h3>
+    <h2>2. Data we collect, and why</h2>
+    <h3>Pro and Pro+</h3>
     <ul>
-      <li><strong>Screenshots:</strong> The App accesses only the Screenshots smart album on your device. Screenshot image files are processed on-device using Apple's Vision framework for text recognition. Screenshot images are never uploaded, transmitted, or stored on our servers.</li>
-      <li><strong>Extracted Text:</strong> Text recognized from screenshots is stored locally on your device.</li>
-      <li><strong>Commitment Data:</strong> Commitments, deadlines, entity names, and notes are stored locally on your device using SwiftData.</li>
+      <li>
+        <strong>An identifier.</strong> A random user ID, created when you buy or restore a plan. It has no name or email
+        address attached unless you sign in. We use it to provide the plan you paid for.
+      </li>
+      <li>
+        <strong>Purchase data.</strong> The product, transaction identifier or purchase token, status and expiry date, from
+        Apple or Google. We use it to confirm your plan. We do not receive your card details.
+      </li>
+      <li>
+        <strong>Text for AI reading.</strong> The words recognized in a screenshot, when you choose to send them or have
+        turned on automatic sending. The text may contain personal information about you and about other people. We pass it
+        to Anthropic, return the result to your device and do not store the text on our server.
+      </li>
+      <li>
+        <strong>A record of AI requests.</strong> The date, the type of request, the length of the text and how many promises
+        were found, but not the text. You can see this, and we use it to apply usage limits.
+      </li>
+      <li>
+        <strong>A device token,</strong> if you allow notifications, so that the app can be woken to update.
+      </li>
+      <li>
+        <strong>Security records.</strong> The IP address and app or browser version of some requests, mainly failed or
+        unsigned ones, and technical logs kept by our hosting provider. We use them to prevent abuse and fix faults.
+      </li>
+    </ul>
+    <h3>Pro+ only, if you use the feature</h3>
+    <ul>
+      <li>
+        <strong>Sign-in data.</strong> The account identifier, and the email address if you share it, from Sign in with Apple
+        or Google. Apple lets you hide your address.
+      </li>
+      <li>
+        <strong>Your synced ledger.</strong> Promises with their full text, people and companies, dates, amounts, status and
+        notes. We store them so that your devices show the same ledger.
+      </li>
+      <li>
+        <strong>Dispute summary requests.</strong> The name and the promises you ask to have summarized, which we pass to
+        Anthropic.
+      </li>
+    </ul>
+    <h3>When you email us or visit the website</h3>
+    <p>
+      If you email us, we receive your address and what you write, and use them to reply. The website has no cookies, forms or
+      analytics. Our web host processes IP addresses and request details to deliver the pages and protect them.
+    </p>
+
+    <h2>3. Information about other people</h2>
+    <p>
+      A promise usually involves someone else, so what you record can include their information. Record only what you have a
+      right to keep, and think before you share it. If you believe that a Seddly user’s synced ledger contains your
+      information, contact us.
+    </p>
+
+    <h2>4. Legal bases (EEA, UK and Switzerland)</h2>
+    <ul>
+      <li><strong>Contract:</strong> providing the plan you bought, sync and the features you ask for.</li>
+      <li>
+        <strong>Consent:</strong> sending text for AI reading, access to photos, and notifications. You can withdraw consent
+        in the app or in your device’s settings. This does not affect what was already done.
+      </li>
+      <li><strong>Legitimate interests:</strong> keeping the service secure, limiting abuse and answering your messages.</li>
+      <li><strong>Legal obligation:</strong> where the law requires us to keep or disclose something.</li>
     </ul>
 
-    <h3>1.2 Information Sent for AI Processing (Pro and Pro+ Only)</h3>
+    <h2>5. Who processes data for us</h2>
+    <table>
+      <thead><tr><th scope="col">Company</th><th scope="col">What for</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Supabase</th><td>Hosts our server, database and sign-in for Pro and Pro+</td></tr>
+        <tr><th scope="row">Anthropic</th><td>Runs the Claude AI model that reads text and writes dispute summaries</td></tr>
+        <tr><th scope="row">Apple</th><td>App Store payments, Sign in with Apple and push delivery on iPhone</td></tr>
+        <tr><th scope="row">Google</th><td>Google Play payments and Google sign-in on Android</td></tr>
+        <tr><th scope="row">Cloudflare</th><td>Hosts this website</td></tr>
+      </tbody>
+    </table>
+    <p>
+      Apple and Google also act for their own purposes under their own policies when you use their stores and accounts. We
+      disclose data to authorities only when the law requires it. If the business is sold or merged, data may pass to the new
+      owner under this policy, and we will tell you before that changes anything for you.
+    </p>
+    <p>
+      We do not sell personal information, share it for cross-context advertising, use it for advertising, or use it to train
+      AI models. According to Anthropic, text sent through its API is not used to train its models by default.
+    </p>
+
+    <h2>6. Where data is processed</h2>
+    <p>
+      These companies operate in the United States and other countries, so your data may be processed outside the country
+      where you live. Where the law requires a safeguard for that transfer, we rely on one it recognizes, such as standard
+      contractual clauses. You can ask us for details.
+    </p>
+
+    <h2>7. How long we keep it</h2>
+    <table>
+      <thead><tr><th scope="col">Data</th><th scope="col">Kept for</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Data on your device</th><td>Until you delete it or remove the app</td></tr>
+        <tr><th scope="row">Account, plan and synced ledger</th><td>Until you delete your account</td></tr>
+        <tr><th scope="row">Items you delete from a synced ledger</th><td>30 days, so that your other devices can remove them too</td></tr>
+        <tr><th scope="row">Record of AI requests</th><td>Until you delete your account</td></tr>
+        <tr><th scope="row">Security records with IP addresses</th><td>90 days</td></tr>
+        <tr><th scope="row">Subscription notices from Apple and Google</th><td>90 days</td></tr>
+        <tr>
+          <th scope="row">Text sent for AI reading</th>
+          <td>Not stored by us. Anthropic states up to 30 days, with exceptions for the law and its usage policy</td>
+        </tr>
+        <tr><th scope="row">Support email</th><td>As long as needed to deal with your request</td></tr>
+      </tbody>
+    </table>
+    <p>
+      Deleting your account removes your data from our live database straight away. Backups held by our hosting provider are
+      overwritten on its normal schedule.
+    </p>
+
+    <h2>8. Your rights</h2>
+    <p>
+      In the app you can view, correct, export and delete your data. <a href="/delete-account/">Account deletion</a> is also
+      available by email. Depending on where you live, you may also have the right to:
+    </p>
     <ul>
-      <li><strong>Text Snippets:</strong> When AI-powered commitment extraction is used, extracted text from screenshots (not the images themselves) is sent to our servers for analysis. This text is processed by Anthropic's Claude AI API. No personally identifiable information, device identifiers, or image data is included in these requests.</li>
-      <li><strong>Processing is Ephemeral:</strong> Text sent for AI analysis is not stored on our servers or by Anthropic after processing is complete.</li>
+      <li>ask what we hold about you and receive a copy, including in a portable format;</li>
+      <li>have it corrected or deleted;</li>
+      <li>object to a use, or ask us to limit it;</li>
+      <li>withdraw consent;</li>
+      <li>complain to your data protection authority.</li>
     </ul>
+    <p>
+      Email <a href={`mailto:${EMAIL.privacy}`}>{EMAIL.privacy}</a>. We may need to check that the data is yours. If your
+      Pro plan has no sign-in, we cannot find you by name or email address, so use the controls in the app.
+    </p>
+    <h3>California and other US states</h3>
+    <p>
+      In the past 12 months the categories we collect, as described in section 2, are identifiers, commercial information
+      (purchases), internet activity (security records), and the content you send us. We collect them from you, your device
+      and the app stores, for the purposes in section 2. We do not sell or share them, and we use sensitive content only to
+      provide what you ask for. You have the right to know, correct, delete and not be treated worse for asking. You can use
+      an authorized agent. If we refuse a request, you can appeal by replying to our answer.
+    </p>
 
-    <h3>1.3 Account Information (Pro+ Only)</h3>
-    <ul>
-      <li>If you create a Pro+ account via Apple Sign-In, we collect your Apple User ID and, optionally, your email address.</li>
-      <li>Subscription status and expiration dates are stored on our servers.</li>
-      <li>Commitment data is synced to our servers for cross-device access.</li>
-    </ul>
+    <h2>9. Security</h2>
+    <p>
+      Connections are encrypted with TLS. Access rules in the database keep each user’s data apart. Synced data is not
+      end-to-end encrypted. No system is perfectly secure. If a breach affects you, we will notify you as the law requires.
+    </p>
 
-    <h3>1.4 Analytics (All Tiers)</h3>
-    <ul>
-      <li>We collect anonymized, aggregate processing statistics (number of screenshots processed, commitments extracted) using an anonymized device identifier. This data cannot be linked to you personally.</li>
-      <li>We use Apple's App Store Connect Analytics for download and usage metrics. We do not use third-party analytics SDKs.</li>
-    </ul>
+    <h2>10. Children</h2>
+    <p>
+      Seddly is not for children under 13, or under the age of digital consent in your country if that is higher. We do not
+      knowingly collect their data. If you think a child has given us data, contact us and we will delete it.
+    </p>
 
-    <h2>2. How We Use Your Information</h2>
-    <ul>
-      <li>To extract commitments, deadlines, and entities from screenshot text</li>
-      <li>To send deadline notifications</li>
-      <li>To sync data across devices (Pro+ only)</li>
-      <li>To process subscription transactions</li>
-      <li>To improve commitment detection accuracy using anonymized aggregate statistics</li>
-    </ul>
+    <h2>11. Changes</h2>
+    <p>
+      We will post changes here with a new date. If a change affects how we use data you have already given us, we will tell
+      you in the app before it takes effect.
+    </p>
 
-    <h2>3. Third-Party Services</h2>
-    <ul>
-      <li><strong>Anthropic (Claude API):</strong> Text snippets are processed by Anthropic's AI for commitment extraction. Anthropic's privacy policy applies to data processed by their API. Anthropic does not use API inputs to train their models.</li>
-      <li><strong>Apple:</strong> Sign-In with Apple is used for Pro+ account creation. App Store handles subscription billing.</li>
-      <li><strong>Supabase:</strong> Our backend infrastructure for Pro+ data sync and Edge Function hosting.</li>
-    </ul>
-
-    <h2>4. Data Retention</h2>
-    <ul>
-      <li><strong>On-Device Data:</strong> Retained until you delete it or uninstall the App.</li>
-      <li><strong>Server-Side Data (Pro+):</strong> Retained while your account is active. Deleted within 30 days of account deletion.</li>
-      <li><strong>AI Processing Data:</strong> Not retained. Text is processed and discarded.</li>
-      <li><strong>Analytics Data:</strong> Retained for 12 months, then deleted.</li>
-    </ul>
-
-    <h2>5. Your Rights</h2>
-    <p>You have the right to:</p>
-    <ul>
-      <li><strong>Access:</strong> View all data the App has collected (available in Settings &gt; Your Data).</li>
-      <li><strong>Delete:</strong> Delete all local and server-side data with a single tap (Settings &gt; Delete All Data).</li>
-      <li><strong>Export:</strong> Export your commitment data (Pro+ feature).</li>
-      <li><strong>Opt Out:</strong> Use the App in fully offline mode without any cloud processing.</li>
-    </ul>
-
-    <h2>6. Data Security</h2>
-    <p>On-device data is protected by iOS device encryption. Network communications use TLS 1.3. Server-side data is encrypted at rest. We use Row Level Security to ensure users can only access their own data.</p>
-
-    <h2>7. Children's Privacy</h2>
-    <p>The App is not intended for children under 13. We do not knowingly collect personal information from children under 13. If you believe we have collected information from a child under 13, please contact us.</p>
-
-    <h2>8. Changes to This Policy</h2>
-    <p>We may update this Privacy Policy from time to time. We will notify you of any material changes by posting the new policy in the App and on our website.</p>
-
-    <h2>9. Contact</h2>
-    <p>For privacy questions or data requests, contact us at:<br/>
-      <a href="mailto:privacy@seddly.com">privacy@seddly.com</a><br/>
-      Pearson Media LLC</p>
-  </section>
+    <h2>12. Contact</h2>
+    <p>{COMPANY}, <a href={`mailto:${EMAIL.privacy}`}>{EMAIL.privacy}</a></p>
+  </Legal>
 </BaseLayout>
-
-<style>
-  .legal {
-    max-width: 750px;
-    margin: 0 auto;
-    padding: 6rem 2rem 4rem;
-  }
-
-  .legal h1 {
-    font-size: 2rem;
-    font-weight: 800;
-    margin-bottom: 0.5rem;
-  }
-
-  .effective {
-    color: var(--color-text-muted);
-    margin-bottom: 2rem;
-    font-size: 0.9rem;
-  }
-
-  .legal h2 {
-    font-size: 1.3rem;
-    margin-top: 2.5rem;
-    margin-bottom: 0.8rem;
-    text-align: left;
-  }
-
-  .legal h3 {
-    font-size: 1.05rem;
-    margin-top: 1.5rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .legal p {
-    color: var(--color-text-muted);
-    font-size: 0.95rem;
-    margin-bottom: 1rem;
-    line-height: 1.7;
-  }
-
-  .legal ul {
-    color: var(--color-text-muted);
-    font-size: 0.95rem;
-    padding-left: 1.5rem;
-    margin-bottom: 1rem;
-  }
-
-  .legal li {
-    margin-bottom: 0.5rem;
-    line-height: 1.6;
-  }
-</style>

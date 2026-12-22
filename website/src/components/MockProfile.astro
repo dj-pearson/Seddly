@@ -1,0 +1,70 @@
+---
+const history = [
+  { date: 'Mar 14', what: 'Fix the heating', state: 'late', label: 'Overdue' },
+  { date: 'Feb 28', what: 'Reply about the lease', state: 'kept', label: 'Fulfilled' },
+  { date: 'Feb 10', what: 'Repair the front door lock', state: 'late', label: 'Overdue' },
+  { date: 'Jan 22', what: 'Send the deposit receipt', state: 'kept', label: 'Fulfilled' },
+];
+---
+
+<div
+  class="mock profile"
+  role="img"
+  aria-label="Illustration of a profile for Maple Court Rentals. Four promises, two kept and two overdue, listed by date."
+>
+  <strong class="name">Maple Court Rentals</strong>
+  <div class="stats">
+    <div><b>4</b><span>Total</span></div>
+    <div><b>2</b><span>Fulfilled</span></div>
+    <div><b>2</b><span>Overdue</span></div>
+    <div><b>50%</b><span>Rate</span></div>
+  </div>
+  {
+    history.map((item) => (
+      <div class="item">
+        <span class="date">{item.date}</span>
+        <span class="what">{item.what}</span>
+        <span class={`tag ${item.state}`}>{item.label}</span>
+      </div>
+    ))
+  }
+</div>
+
+<style>
+  .profile {
+    padding: 22px 22px 10px;
+  }
+
+  .name {
+    font-size: 1.125rem;
+    letter-spacing: -0.015em;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin: 16px 0 8px;
+  }
+
+  .stats b {
+    display: block;
+    font-size: 1.375rem;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stats span,
+  .date {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .item {
+    display: grid;
+    grid-template-columns: 54px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    padding-block: 12px;
+    border-top: 1px solid var(--rule);
+  }
+</style>

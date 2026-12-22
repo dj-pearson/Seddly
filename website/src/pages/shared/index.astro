@@ -1,0 +1,69 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+// Serves every /c/<id> address through the rewrite in public/_redirects.
+// The record lives on its owner's phone and in their private sync, so this page
+// can only offer to open the app. It must never suggest that it has the content.
+---
+
+<BaseLayout
+  title="Open a Seddly record"
+  description="Opens a promise saved in the Seddly app on this phone."
+  noindex
+>
+  <div class="wrap page-head">
+    <h1>This link opens a record in the Seddly app.</h1>
+    <p class="lede">
+      If the promise is saved on this phone, open it below. The link holds only a reference number. The record itself is not
+      on this website, and we cannot show it to you here.
+    </p>
+    <p class="actions" id="open" hidden>
+      <a class="button" id="open-link" href="/download/">Open in Seddly</a>
+    </p>
+    <p id="reference" class="small muted" hidden>Reference: <code id="reference-id"></code></p>
+    <p id="incomplete" hidden>This link is incomplete: it has no reference number. Ask for it to be sent again.</p>
+  </div>
+
+  <section class="section">
+    <div class="wrap">
+      <h2>Did someone send you this?</h2>
+      <p>
+        You will not be able to see the promise from this link. Ask them to share it from Seddly as text instead.
+        <a href="/how-it-works/">What Seddly is</a>
+      </p>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .section h2 {
+    margin-bottom: 14px;
+    font-size: 1.5rem;
+  }
+
+  .section p {
+    max-width: 38rem;
+  }
+
+  code {
+    overflow-wrap: anywhere;
+  }
+</style>
+
+<script>
+  // Only a UUID is accepted, so a crafted address cannot put anything else into
+  // the app link or onto the page.
+  const uuid = /^\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
+  const id = window.location.pathname.match(uuid)?.[1]?.toLowerCase();
+  const show = (name: string) => document.getElementById(name)?.removeAttribute('hidden');
+
+  if (id) {
+    document.getElementById('open-link')?.setAttribute('href', `seddly://commitment/${id}`);
+    const text = document.getElementById('reference-id');
+    if (text) text.textContent = id;
+    show('open');
+    show('reference');
+  } else {
+    show('incomplete');
+  }
+</script>
