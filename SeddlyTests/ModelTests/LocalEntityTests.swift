@@ -1,13 +1,16 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
 @Suite("LocalEntity Accountability Score Tests")
 struct LocalEntityTests {
-    @Test("accountabilityScore returns 0 for entity with no commitments")
+    @Test("accountabilityScore is missing until a commitment was kept or missed")
     func scoreNoCommitments() {
         let entity = LocalEntity(name: "Nobody")
-        #expect(entity.accountabilityScore == 0)
+        #expect(entity.accountabilityScore == nil)
+        entity.commitments = [LocalCommitment(entityName: "Nobody", summary: "Task", fullText: "t")]
+        #expect(entity.accountabilityScore == nil)
+        #expect(entity.accountabilityGrade == nil)
     }
 
     @Test("accountabilityScore returns 100 for entity with all fulfilled")
@@ -30,7 +33,6 @@ struct LocalEntityTests {
 
         // Base: 1/2 fulfilled = 50, penalty: 1/2 overdue * 30 = 15, score = 35
         #expect(entity.accountabilityScore == 35)
-        #expect(entity.accountabilityScore < 100)
     }
 
     @Test("accountabilityGrade returns A for 90+, B for 80+, etc.")
@@ -42,10 +44,10 @@ struct LocalEntityTests {
         }
         #expect(entityA.accountabilityGrade == "A")
 
-        // 0 fulfilled, 0 overdue but has commitments: all pending = 0 score → F
+        // Everything missed
         let entityF = LocalEntity(name: "F")
         entityF.commitments = [
-            LocalCommitment(entityName: "F", summary: "Task", fullText: "t", status: .pending)
+            LocalCommitment(entityName: "F", summary: "Task", fullText: "t", status: .overdue)
         ]
         #expect(entityF.accountabilityGrade == "F")
     }

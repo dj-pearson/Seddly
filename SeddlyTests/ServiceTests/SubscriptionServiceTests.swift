@@ -1,57 +1,68 @@
-import Testing
 import Foundation
+import StoreKitTest
+import Testing
 @testable import Seddly
 
-@Suite("SubscriptionService Tests")
+private final class BundleMarker {}
+
+@MainActor
+@Suite("Subscriptions", .serialized)
 struct SubscriptionServiceTests {
-    @Test("Initial tier is free")
-    func initialTierIsFree() {
-        let service = SubscriptionService()
-        #expect(service.currentTier == .free)
+    @Test("Each result of a purchase has its own message, and cancelling has none")
+    func purchaseMessages() {
+        typealias Outcome = SubscriptionService.PurchaseOutcome
+        let outcomes: [Outcome] = [.purchased(.pro), .purchased(.proPlus), .pending, .failed("No connection")]
+        #expect(Set(outcomes.compactMap(\.message)).count == outcomes.count)
+        #expect(Outcome.cancelled.message == nil)
     }
 
-    @Test("SubscriptionTier ordering: free < pro < proPlus")
-    func tierOrdering() {
-        #expect(SubscriptionService.SubscriptionTier.free < .pro)
-        #expect(SubscriptionService.SubscriptionTier.pro < .proPlus)
-        #expect(SubscriptionService.SubscriptionTier.free < .proPlus)
+    @Test("Each result of a restore has its own message, and cancelling has none")
+    func restoreMessages() {
+        typealias Outcome = SubscriptionService.RestoreOutcome
+        let outcomes: [Outcome] = [.restored(.pro), .nothingToRestore, .failed("No connection")]
+        #expect(Set(outcomes.compactMap(\.message)).count == outcomes.count)
+        #expect(Outcome.cancelled.message == nil)
     }
 
-    @Test("Pro+ tier gates features correctly")
-    func proPlusFeatureGating() {
-        // Pro+ should satisfy >= .pro checks (sync, AI extraction)
-        let tier = SubscriptionService.SubscriptionTier.proPlus
-        #expect(tier >= .pro)
-        #expect(tier >= .proPlus)
+    @Test("Terms name the price, the period and the trial")
+    func renewalTerms() {
+        let plan = SubscriptionPlan(
+            id: "x", tier: .pro, period: .yearly, price: 49.99, displayPrice: "$49.99",
+            monthlyEquivalent: nil, freeTrial: "1 week"
+        )
+        #expect(plan.renewalTerms.contains("Free for 1 week, then $49.99 / year"))
     }
 
-    @Test("Free tier does not satisfy Pro requirements")
-    func freeTierGating() {
-        let tier = SubscriptionService.SubscriptionTier.free
-        #expect(tier < .pro)
-        #expect(tier < .proPlus)
+    @Test("Losing a subscription says which one ended")
+    func downgrade() {
+        let message = SubscriptionService.downgradeMessage(from: .proPlus, to: .free)
+        #expect(message.contains("Pro+"))
+        #expect(message.contains("Free"))
     }
 
-    @Test("Pro tier satisfies Pro but not Pro+ requirements")
-    func proTierGating() {
-        let tier = SubscriptionService.SubscriptionTier.pro
-        #expect(tier >= .pro)
-        #expect(tier < .proPlus)
-    }
+    @Test("Plans, prices and a purchase through a StoreKit test session")
+    func testSession() async throws {
+        let url = try #require(Bundle(for: BundleMarker.self).url(forResource: "Seddly", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: url)
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        defer {
+            session.clearTransactions()
+            AppGroupDefaults.lastKnownTier = nil
+        }
 
-    @Test("Product IDs contain correct tier identifiers")
-    func productIDFormats() {
-        #expect(AppConstants.SubscriptionProductID.proMonthly.contains("pro"))
-        #expect(AppConstants.SubscriptionProductID.proYearly.contains("pro"))
-        #expect(AppConstants.SubscriptionProductID.proPlusMonthly.contains("proplus"))
-        #expect(AppConstants.SubscriptionProductID.proPlusYearly.contains("proplus"))
-    }
+        let token = UUID()
+        let service = SubscriptionService(accountToken: { token })
+        await service.loadPlans()
+        #expect(service.planLoad == .loaded)
+        #expect(service.plans.count == 4)
+        #expect(service.plan(.pro, .yearly)?.freeTrial != nil)
+        #expect(service.plan(.pro, .monthly)?.freeTrial == nil)
 
-    @Test("Transaction listener task is created on init")
-    func listenerTaskCreated() {
-        // SubscriptionService creates an update listener task in init
-        // Verify it doesn't crash and initializes properly
-        let service = SubscriptionService()
-        #expect(service.currentTier == .free)
+        let plan = try #require(service.plan(.pro, .yearly))
+        #expect(await service.purchase(plan) == .purchased(.pro))
+        #expect(service.currentTier == .pro)
+        #expect(await service.currentPurchase() != nil)
     }
 }

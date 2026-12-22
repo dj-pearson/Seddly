@@ -1,7 +1,9 @@
-import Testing
 import Foundation
+import SwiftData
+import Testing
 @testable import Seddly
 
+@MainActor
 @Suite("ManualEntryViewModel Tests")
 struct ManualEntryViewModelTests {
     @Test("Validation requires entity name and summary")
@@ -45,11 +47,29 @@ struct ManualEntryViewModelTests {
 
         vm.reset()
 
-        #expect(vm.entityName == "")
-        #expect(vm.summary == "")
+        #expect(vm.entityName.isEmpty)
+        #expect(vm.summary.isEmpty)
         #expect(vm.hasDeadline == false)
         #expect(vm.deadline == nil)
-        #expect(vm.dollarAmount == "")
-        #expect(vm.notes == "")
+        #expect(vm.dollarAmount.isEmpty)
+        #expect(vm.notes.isEmpty)
+    }
+
+    @Test("Saves what was typed, with a day-long deadline")
+    func create() throws {
+        let context = try TestStore.context()
+        let vm = ManualEntryViewModel()
+        vm.entityName = " Landlord "
+        vm.summary = "Fix the AC"
+        vm.dollarAmount = "$1,250.50"
+        vm.hasDeadline = true
+        vm.deadline = .now
+        let commitment = try vm.createCommitment(in: context, store: CommitmentStore())
+
+        #expect(commitment.entityName == "Landlord")
+        #expect(commitment.dollarAmount == Decimal(string: "1250.50"))
+        #expect(commitment.source == .manual)
+        #expect(commitment.isOverdue == false)
+        #expect(try context.fetchCount(FetchDescriptor<LocalCommitment>()) == 1)
     }
 }

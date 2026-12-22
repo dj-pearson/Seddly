@@ -91,7 +91,10 @@ struct FixtureTests {
 
     /// The same instant may be spelled differently on both sides.
     private static func comparable(_ row: [String: Any]) -> [String: Any] {
-        row.mapValues { value in (value as? String).flatMap(WireDate.date).map(WireDate.string) ?? value }
+        row.mapValues { value in
+            guard let text = value as? String, let date = WireDate.date(text) else { return value }
+            return WireDate.string(date)
+        }
     }
 
     @Test("Entities")

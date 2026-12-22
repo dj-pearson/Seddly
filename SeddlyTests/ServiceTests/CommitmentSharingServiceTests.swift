@@ -1,5 +1,5 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
 @Suite("CommitmentSharingService Tests")
@@ -69,8 +69,16 @@ struct CommitmentSharingServiceTests {
         #expect(summary.contains("Deadline:"))
         #expect(summary.contains("$250"))
         #expect(summary.contains("Pending"))
-        #expect(summary.contains("Auto-detected from screenshot"))
+        #expect(summary.contains("detected in a screenshot"))
         #expect(summary.contains("Called customer service twice"))
         #expect(summary.contains("Seddly"))
+    }
+
+    @Test("The link carries the whole identifier and opens the item")
+    func link() throws {
+        let id = UUID()
+        let url = try #require(CommitmentSharingService.generateShareableLink(commitmentID: id))
+        #expect(url.absoluteString == "https://seddly.com/c/\(id.uuidString.lowercased())")
+        #expect(DeepLink(url: url) == .commitment(id))
     }
 }

@@ -1,0 +1,146 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import Seddly
+
+@MainActor
+@Suite("Commitment store")
+struct CommitmentStoreTests {
+    private let context: ModelContext
+    private let store = CommitmentStore()
+
+    init() throws { context = try TestStore.context() }
+
+    private func draft(_ name: String, deadline: Date? = nil) -> CommitmentDraft {
+        CommitmentDraft(entityName: name, summary: "Pay", fullText: "Pay", deadline: deadline, source: .manual)
+    }
+
+    @Test("Spellings of one name share an entity")
+    func entityReuse() throws {
+        try store.add([draft("Acme"), draft("  ACME ")], in: context)
+        let entities = try context.fetch(FetchDescriptor<LocalEntity>())
+        #expect(entities.count == 1)
+        #expect(entities.first?.commitments.count == 2)
+    }
+
+    @Test("An unknown sender is not a person")
+    func unknownSender() throws {
+        let commitment = try store.add(draft(" "), in: context)
+        #expect(commitment.entityName == OnDeviceParser.unknownCounterparty)
+        #expect(commitment.entity == nil)
+    }
+
+    @Test("Moving the deadline moves the status with it")
+    func deadlineChange() throws {
+        let commitment = try store.add(draft("Acme", deadline: TestStore.days(-3)), in: context)
+        #expect(commitment.status == .overdue)
+        store.update(commitment) { $0.deadline = TestStore.days(3) }
+        #expect(commitment.status == .pending)
+    }
+
+    @Test("Time passing is not an edit")
+    func timePassing() throws {
+        let commitment = try store.add(draft("Acme", deadline: .now), in: context)
+        commitment.isDirty = false
+        commitment.snoozedUntil = TestStore.days(1)
+        try context.save()
+
+        let overdue = store.refreshTimeDependentState(in: context, now: TestStore.days(2))
+        #expect(overdue == 1)
+        #expect(commitment.status == .overdue)
+        #expect(commitment.snoozedUntil == nil)
+        #expect(commitment.isDirty == false)
+    }
+
+    @Test("Every kind of change is announced")
+    func announcements() throws {
+        var changes = 0
+        store.didSave = { _, _ in changes += 1 }
+        let commitment = try store.add(draft("Acme"), in: context)
+        store.update(commitment) { $0.notes = "Called" }
+        store.setStatus(.fulfilled, for: commitment)
+        try store.delete([commitment], in: context)
+        #expect(changes == 4)
+    }
+
+    @Test("Merging moves the commitments and removes the duplicate")
+    func merge() throws {
+        let first = try store.add(draft("Acme"), in: context)
+        let second = try store.add(draft("Acme Corp"), in: context)
+        let primary = try #require(first.entity)
+        let duplicate = try #require(second.entity)
+        try store.mergeEntities([duplicate], into: primary)
+        #expect(second.entityName == "Acme")
+        #expect(second.entity?.id == primary.id)
+        #expect(try context.fetchCount(FetchDescriptor<LocalEntity>()) == 1)
+    }
+
+    @Test("Reminders cover open commitments only, overdue ones included")
+    func reminderSnapshots() throws {
+        try store.add(draft("Late", deadline: TestStore.days(-1)), in: context)
+        try store.add(draft("Soon", deadline: TestStore.days(4)), in: context)
+        let done = try store.add(draft("Done", deadline: TestStore.days(4)), in: context)
+        store.setStatus(.fulfilled, for: done)
+        #expect(CommitmentStore.reminderSnapshots(in: context).map(\.entityName) == ["Late", "Soon"])
+    }
+}
+
+@Suite("Reminders")
+struct ReminderSchedulerTests {
+    private func item(_ status: CommitmentStatus, inDays days: Int?) -> ReminderSnapshot {
+        ReminderSnapshot(
+            id: UUID(), entityName: "Acme", summary: "Pay", status: status,
+            deadline: days.map { DeadlineRules.normalized(TestStore.days($0)) }
+        )
+    }
+
+    @Test("One reminder before the deadline and one after")
+    func planned() {
+        let commitment = item(.pending, inDays: 5)
+        let requests = ReminderScheduler.requests(for: [commitment])
+        #expect(requests.map(\.identifier) == [
+            ReminderScheduler.Identifier.approaching + commitment.id.uuidString,
+            ReminderScheduler.Identifier.overdue + commitment.id.uuidString,
+        ])
+        #expect(requests.allSatisfy { $0.fireDate > .now })
+    }
+
+    @Test("Nothing for settled items or items without a deadline")
+    func notPlanned() {
+        #expect(ReminderScheduler.requests(for: [
+            item(.fulfilled, inDays: 5), item(.dismissed, inDays: 5), item(.pending, inDays: nil),
+        ]).isEmpty)
+    }
+
+    @Test("A reminder the user cancelled stays cancelled")
+    func muted() {
+        let commitment = item(.pending, inDays: 5)
+        let muted = ReminderScheduler.Identifier.approaching + commitment.id.uuidString
+        let requests = ReminderScheduler.requests(for: [commitment], muted: [muted])
+        #expect(requests.map(\.identifier) == [ReminderScheduler.Identifier.overdue + commitment.id.uuidString])
+    }
+
+    @Test("Never more than iOS keeps")
+    func limit() {
+        let many = (0 ..< 80).map { _ in item(.pending, inDays: 5) }
+        #expect(ReminderScheduler.requests(for: many).count == ReminderScheduler.maximumScheduled)
+    }
+
+    @Test("Reminders of settled items are removed, others of the user are kept")
+    func stale() {
+        let open = item(.pending, inDays: 5)
+        let wanted = ReminderScheduler.requests(for: [open])
+        let gone = UUID().uuidString
+        let existing = wanted.map(\.identifier) + [
+            ReminderScheduler.Identifier.overdue + gone,
+            ReminderScheduler.Identifier.custom + gone,
+            ReminderScheduler.Identifier.custom + open.id.uuidString,
+        ]
+        let stale = ReminderScheduler.staleIdentifiers(
+            existing: existing, wanted: wanted, openIDs: [open.id.uuidString], isEnabled: true
+        )
+        #expect(Set(stale) == [
+            ReminderScheduler.Identifier.overdue + gone, ReminderScheduler.Identifier.custom + gone,
+        ])
+    }
+}

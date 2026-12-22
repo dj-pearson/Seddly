@@ -1,0 +1,220 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import Seddly
+
+/// A server in memory that follows docs/BACKEND_CONTRACT.md: it stamps
+/// `updated_at`, returns the stored rows and never revives a deleted one.
+private actor FakeServer: SyncRemote {
+    private(set) var commitments: [UUID: CommitmentRecord] = [:]
+    private(set) var entities: [UUID: EntityRecord] = [:]
+    private(set) var batchSizes: [Int] = []
+    private var refused: Set<UUID> = []
+    private var isDown = false
+    private var clock = Date.now
+
+    func seed(_ record: CommitmentRecord, at date: Date) {
+        var record = record
+        record.updatedAt = date
+        commitments[record.id] = record
+    }
+
+    func refuse(_ id: UUID) { refused.insert(id) }
+    func setDown(_ value: Bool) { isDown = value }
+    func commitment(_ id: UUID) -> CommitmentRecord? { commitments[id] }
+
+    func push<Row: Codable & Sendable>(_ rows: [Row], table: String) async throws -> [Row] {
+        if isDown { throw BackendError(.serviceUnavailable) }
+        clock = max(clock, .now).addingTimeInterval(0.001)
+        if let records = rows as? [CommitmentRecord] {
+            if records.contains(where: { refused.contains($0.id) }) { throw BackendError(.invalidRequest) }
+            batchSizes.append(records.count)
+            let stored = records.map { record in
+                if let existing = commitments[record.id], existing.deletedAt != nil { return existing }
+                var record = record
+                record.updatedAt = clock
+                commitments[record.id] = record
+                return record
+            }
+            return stored as? [Row] ?? []
+        }
+        let records = rows as? [EntityRecord] ?? []
+        let stored = records.map { record in
+            var record = record
+            record.updatedAt = clock
+            entities[record.id] = record
+            return record
+        }
+        return stored as? [Row] ?? []
+    }
+
+    func pull<Row: Decodable & Sendable>(
+        _ type: Row.Type, table: String, cursor: SyncRules.Cursor?, offset: Int
+    ) async throws -> [Row] {
+        if isDown { throw BackendError(.serviceUnavailable) }
+        guard offset == 0 else { return [] }
+        if table == "commitments" { return Array(commitments.values) as? [Row] ?? [] }
+        return Array(entities.values) as? [Row] ?? []
+    }
+}
+
+@MainActor
+@Suite("Sync")
+struct SyncCoordinatorTests {
+    private let server = FakeServer()
+    private let store = CommitmentStore()
+    private let context: ModelContext
+    private let sync: SyncCoordinator
+
+    init() throws {
+        context = try TestStore.context()
+        let defaults = try #require(UserDefaults(suiteName: "sync-tests-\(UUID().uuidString)"))
+        sync = SyncCoordinator(remote: server, store: store, defaults: defaults)
+    }
+
+    private func record(_ summary: String, id: UUID = UUID(), entity: String = "Acme") -> CommitmentRecord {
+        CommitmentRecord(LocalCommitment(entityName: entity, summary: summary, fullText: summary, id: id))
+    }
+
+    private func local() throws -> [LocalCommitment] { try context.fetch(FetchDescriptor<LocalCommitment>()) }
+
+    private func add(_ summary: String) throws -> LocalCommitment {
+        try store.add(
+            CommitmentDraft(entityName: "Acme", summary: summary, fullText: summary, source: .manual), in: context
+        )
+    }
+
+    private func expectSynced() {
+        guard case .synced = sync.state else {
+            Issue.record("Sync ended as \(sync.state)")
+            return
+        }
+    }
+
+    @Test("Insert: rows travel in both directions")
+    func insert() async throws {
+        let mine = try add("Pay the invoice")
+        await server.seed(record("Fix the roof", entity: "Landlord"), at: .now)
+
+        await sync.sync(userID: "user", in: context)
+
+        expectSynced()
+        #expect(await server.commitment(mine.id)?.summary == "Pay the invoice")
+        #expect(mine.isDirty == false)
+        let pulled = try #require(try local().first { $0.summary == "Fix the roof" })
+        #expect(pulled.isDirty == false)
+        #expect(pulled.entity?.name == "Landlord")
+        #expect(sync.pendingCount == 0)
+    }
+
+    @Test("Update: an edit reaches the server, and one from there reaches this device")
+    func update() async throws {
+        let mine = try add("Pay the invoice")
+        await sync.sync(userID: "user", in: context)
+
+        store.setStatus(.fulfilled, for: mine)
+        await sync.sync(userID: "user", in: context)
+        #expect(await server.commitment(mine.id)?.status == .fulfilled)
+
+        var remote = try #require(await server.commitment(mine.id))
+        remote.summary = "Pay the invoice in full"
+        await server.seed(remote, at: .now.addingTimeInterval(60))
+        await sync.sync(userID: "user", in: context)
+        #expect(mine.summary == "Pay the invoice in full")
+        #expect(try local().count == 1)
+    }
+
+    @Test("Delete: a deletion is uploaded and does not come back")
+    func deleteHere() async throws {
+        let mine = try add("Pay the invoice")
+        let id = mine.id
+        await sync.sync(userID: "user", in: context)
+
+        try store.delete([mine], in: context)
+        #expect(try context.fetchCount(FetchDescriptor<SyncTombstone>()) == 1)
+        await sync.sync(userID: "user", in: context)
+
+        #expect(await server.commitment(id)?.deletedAt != nil)
+        #expect(try local().isEmpty)
+        #expect(try context.fetchCount(FetchDescriptor<SyncTombstone>()) == 0)
+    }
+
+    @Test("Delete: a deletion made elsewhere removes the row here")
+    func deleteElsewhere() async throws {
+        let mine = try add("Pay the invoice")
+        await sync.sync(userID: "user", in: context)
+
+        var remote = try #require(await server.commitment(mine.id))
+        remote.deletedAt = .now
+        await server.seed(remote, at: .now.addingTimeInterval(60))
+        await sync.sync(userID: "user", in: context)
+
+        #expect(try local().isEmpty)
+    }
+
+    @Test("Conflict: the newer edit wins", arguments: [true, false])
+    func conflict(remoteIsNewer: Bool) async throws {
+        let mine = try add("Original")
+        await sync.sync(userID: "user", in: context)
+
+        store.update(mine) { $0.summary = "Edited here" }
+        var remote = try #require(await server.commitment(mine.id))
+        remote.summary = "Edited there"
+        await server.seed(remote, at: mine.updatedAt.addingTimeInterval(remoteIsNewer ? 60 : -60))
+        await sync.sync(userID: "user", in: context)
+
+        let winner = remoteIsNewer ? "Edited there" : "Edited here"
+        #expect(mine.summary == winner)
+        #expect(await server.commitment(mine.id)?.summary == winner)
+    }
+
+    @Test("An outage keeps the changes and says why")
+    func outage() async throws {
+        let mine = try add("Pay the invoice")
+        await server.setDown(true)
+        await sync.sync(userID: "user", in: context)
+        #expect(sync.state == .failed(.serviceUnavailable))
+        #expect(mine.isDirty)
+        #expect(sync.pendingCount > 0)
+
+        await server.setDown(false)
+        await sync.sync(userID: "user", in: context)
+        expectSynced()
+        #expect(mine.isDirty == false)
+    }
+
+    @Test("One refused row does not hold back the others")
+    func refusedRow() async throws {
+        let good = try add("Good")
+        let bad = try add("Bad")
+        await server.refuse(bad.id)
+        await sync.sync(userID: "user", in: context)
+
+        #expect(await server.commitment(good.id) != nil)
+        #expect(bad.syncFailureRaw != nil)
+        #expect(sync.rejectedCount == 1)
+    }
+
+    @Test("Large ledgers are uploaded in batches")
+    func batches() async throws {
+        let count = SyncRules.pushBatchSize + 5
+        let drafts = (0 ..< count).map {
+            CommitmentDraft(entityName: "Acme", summary: "Item \($0)", fullText: "Item \($0)", source: .manual)
+        }
+        try store.add(drafts, in: context)
+        await sync.sync(userID: "user", in: context)
+        #expect(await server.batchSizes == [SyncRules.pushBatchSize, 5])
+    }
+
+    @Test("Another user's account receives the whole ledger")
+    func changedUser() async throws {
+        let mine = try add("Pay the invoice")
+        await sync.sync(userID: "first", in: context)
+        #expect(mine.isDirty == false)
+
+        await server.setDown(true)
+        await sync.sync(userID: "second", in: context)
+        #expect(mine.isDirty)
+        #expect(mine.lastSyncedAt == nil)
+    }
+}

@@ -1,210 +1,163 @@
-import Testing
 import Foundation
 import SwiftData
-import UIKit
+import Testing
 @testable import Seddly
 
-@Suite("ScreenshotProcessingService Tests")
+@MainActor
+@Suite("Screenshot processing")
 struct ScreenshotProcessingServiceTests {
-    private func makeContext() throws -> ModelContext {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: LocalCommitment.self, LocalEntity.self, ProcessingQueue.self,
-            PrivacyAuditEntry.self,
-            configurations: config
+    /// Plays the AI service and counts what it was sent.
+    @MainActor
+    private final class FakeAI {
+        var sent: [String] = []
+        var failure: BackendError?
+        var answer: [ExtractedCommitment] = []
+
+        func extract(_ text: String) throws -> [ExtractedCommitment] {
+            sent.append(text)
+            if let failure { throw failure }
+            return answer
+        }
+    }
+
+    private nonisolated static let promise = "Dave the Plumber\nI will fix the sink by Friday for $150"
+
+    private let context: ModelContext
+    private let fakeAI = FakeAI()
+    private let service: ScreenshotProcessingService
+
+    init() throws {
+        context = try TestStore.context()
+        let fake = fakeAI
+        service = ScreenshotProcessingService(
+            store: CommitmentStore(), destination: "api.example.com",
+            extract: { try fake.extract($0) },
+            read: { id, _ in
+                if id == "deleted" { throw BackendError(.photoUnavailable) }
+                return id == "menu" ? "Settings Menu Options" : Self.promise
+            }
         )
-        return ModelContext(container)
     }
 
-    @Test("ProcessingResult defaults to zero counts")
-    func processingResultDefaults() {
-        let result = ScreenshotProcessingService.ProcessingResult()
-        #expect(result.screenshotsFound == 0)
-        #expect(result.screenshotsProcessed == 0)
-        #expect(result.commitmentsDetected == 0)
-    }
+    private let free = ScreenshotProcessingService.Options(tier: .free, autoAnalyze: true, staysOnDevice: false)
+    private let pro = ScreenshotProcessingService.Options(tier: .pro, autoAnalyze: false, staysOnDevice: false)
+    private let proAuto = ScreenshotProcessingService.Options(tier: .pro, autoAnalyze: true, staysOnDevice: false)
 
-    @Test("Duplicate detection: same assetID is not processed twice")
-    func duplicateDetection() async throws {
-        let context = try makeContext()
-
-        // Insert a ProcessingQueue item to simulate already-processed screenshot
-        let existing = ProcessingQueue(screenshotAssetID: "test-asset-123")
-        existing.processingStatus = .completed
-        context.insert(existing)
+    private func queue(_ assetID: String) throws -> ProcessingQueue {
+        let row = ProcessingQueue(screenshotAssetID: assetID, screenshotDate: .now)
+        context.insert(row)
         try context.save()
-
-        // Verify the item exists
-        let assetID = "test-asset-123"
-        let descriptor = FetchDescriptor<ProcessingQueue>(
-            predicate: #Predicate { $0.screenshotAssetID == assetID }
-        )
-        let count = try context.fetchCount(descriptor)
-        #expect(count == 1, "Existing asset should be found in processing queue")
+        return row
     }
 
-    @Test("ProcessingQueue status transitions work correctly")
-    func processingQueueStatusTransitions() throws {
-        let item = ProcessingQueue(screenshotAssetID: "asset-456")
-        #expect(item.processingStatus == .pending)
+    private func commitments() throws -> [LocalCommitment] { try context.fetch(FetchDescriptor<LocalCommitment>()) }
+    private func auditCount() throws -> Int { try context.fetchCount(FetchDescriptor<PrivacyAuditEntry>()) }
 
-        item.processingStatus = .processing
-        #expect(item.processingStatusRaw == "processing")
+    @Test("Free: read on the device, nothing is sent and the log stays empty")
+    func freeTier() async throws {
+        let row = try queue("chat")
+        let progress = await service.drain(in: context, options: free)
 
-        item.processingStatus = .awaitingReview
-        #expect(item.processingStatusRaw == "awaitingReview")
-
-        item.processingStatus = .completed
-        #expect(item.processingStatusRaw == "completed")
-
-        item.processingStatus = .skipped
-        #expect(item.processingStatusRaw == "skipped")
+        #expect(progress.commitmentsFound == 1)
+        #expect(row.processingStatus == .completed)
+        let found = try #require(try commitments().first)
+        #expect(found.dollarAmount == 150)
+        #expect(found.deadline != nil)
+        #expect(found.source == .auto)
+        #expect(fakeAI.sent.isEmpty)
+        #expect(try auditCount() == 0)
     }
 
-    @Test("AI extraction requires minimum confidence score of 4")
-    func aiConfidenceThreshold() throws {
-        // Extracted commitments with confidence < 4 are filtered out
-        // Verify the threshold by creating commitments at boundary values
-        let lowConfidence = LocalCommitment(
-            entityName: "Test",
-            summary: "Low confidence item",
-            fullText: "test",
-            status: .pending,
-            confidenceScore: 3
-        )
-        let highConfidence = LocalCommitment(
-            entityName: "Test",
-            summary: "High confidence item",
-            fullText: "test",
-            status: .pending,
-            confidenceScore: 4
-        )
-
-        // The pipeline filters at confidence >= 4
-        #expect(lowConfidence.confidenceScore < 4)
-        #expect(highConfidence.confidenceScore >= 4)
+    @Test("Screens without a promise are skipped")
+    func irrelevant() async throws {
+        let row = try queue("menu")
+        await service.drain(in: context, options: free)
+        #expect(row.processingStatus == .skipped)
+        #expect(try commitments().isEmpty)
     }
 
-    @Test("AI text length limit is enforced")
-    func aiTextLengthLimit() {
-        #expect(AIExtractionService.maxTextLength == 10_000)
+    @Test("Pro: text waits for the user's approval, then is sent")
+    func approval() async throws {
+        fakeAI.answer = [ExtractedCommitment(text: "Fix the sink", type: "promise", confidence: 9)]
+        let row = try queue("chat")
+        await service.drain(in: context, options: pro)
+        #expect(row.processingStatus == .awaitingReview)
+        #expect(fakeAI.sent.isEmpty)
 
-        let shortText = String(repeating: "a", count: 5_000)
-        #expect(shortText.count <= AIExtractionService.maxTextLength)
-
-        let longText = String(repeating: "a", count: 15_000)
-        #expect(longText.count > AIExtractionService.maxTextLength)
+        try service.approve(row, text: "I will fix the sink", in: context)
+        await service.drain(in: context, options: pro)
+        #expect(fakeAI.sent == ["I will fix the sink"])
+        #expect(row.processingStatus == .completed)
+        #expect(try commitments().map(\.summary) == ["Fix the sink"])
+        #expect(try auditCount() == 1)
     }
 
-    @Test("Rule filter scoring feeds into processing pipeline threshold")
-    func ruleFilterIntegration() {
-        // Text with strong commitment signals should score high
-        let commitmentText = "We will deliver the project by Friday 3/28 for $5,000"
-        let score = RuleFilterService.score(text: commitmentText)
-        let threshold = ClassifierFeedbackService.currentThreshold()
-
-        // This text should pass the threshold with commitment signals + date + dollar
-        #expect(score >= threshold, "Strong commitment text should pass filter threshold")
+    @Test("Pro: declining keeps the text on the device")
+    func keepOnDevice() async throws {
+        let row = try queue("chat")
+        await service.drain(in: context, options: pro)
+        #expect(try service.keepOnDevice(row, in: context) == 1)
+        #expect(row.processingStatus == .completed)
+        #expect(fakeAI.sent.isEmpty)
     }
 
-    @Test("Classifier routes processable categories to pipeline")
-    func classifierRouting() async {
-        let classifier = ClassifierService()
-
-        let conversationText = "Hey, I promised to deliver the package by tomorrow via messenger"
-        let category = await classifier.classify(UIImage(), ocrText: conversationText)
-        #expect(category.shouldProcess == true)
-
-        let receiptText = "Order confirmation: your payment of $50 has been processed"
-        let receiptCategory = await classifier.classify(UIImage(), ocrText: receiptText)
-        #expect(receiptCategory.shouldProcess == true)
+    @Test("Offline Mode overrides a subscription")
+    func offlineMode() async throws {
+        _ = try queue("chat")
+        var options = proAuto
+        options.staysOnDevice = true
+        await service.drain(in: context, options: options)
+        #expect(fakeAI.sent.isEmpty)
+        #expect(try commitments().count == 1)
     }
 
-    @Test("Classifier filters non-processable categories")
-    func classifierFiltering() async {
-        let classifier = ClassifierService()
+    @Test("A failed request stays queued with its reason until it is retried")
+    func failureAndRetry() async throws {
+        fakeAI.failure = BackendError(.subscriptionRequired, status: 402)
+        let row = try queue("chat")
+        let progress = await service.drain(in: context, options: proAuto)
+        #expect(progress.failed == 1)
+        #expect(row.needsAttention)
+        #expect(row.failure == .subscriptionRequired)
 
-        // Short text with no signals defaults to .other
-        let shortText = "Hi"
-        let category = await classifier.classify(UIImage(), ocrText: shortText)
-        #expect(category.shouldProcess == false)
+        // Nothing happens until the user asks.
+        await service.drain(in: context, options: proAuto)
+        #expect(fakeAI.sent.count == 1)
+
+        fakeAI.failure = nil
+        fakeAI.answer = [ExtractedCommitment(text: "Fix the sink", type: "promise", confidence: 9)]
+        try service.retry([row], in: context)
+        await service.drain(in: context, options: proAuto)
+        #expect(row.processingStatus == .completed)
+        #expect(row.failure == nil)
+        #expect(try commitments().count == 1)
     }
 
-    @Test("End-to-end: skipped items get correct status in SwiftData")
-    func skippedItemsPersisted() throws {
-        let context = try makeContext()
-
-        let skipped = ProcessingQueue(screenshotAssetID: "skipped-asset")
-        skipped.extractedText = "Just a UI screenshot"
-        skipped.classifierResult = "ui_screenshot"
-        skipped.processingStatus = .skipped
-        context.insert(skipped)
-        try context.save()
-
-        let descriptor = FetchDescriptor<ProcessingQueue>()
-        let items = try context.fetch(descriptor)
-        #expect(items.count == 1)
-        #expect(items[0].processingStatus == .skipped)
-        #expect(items[0].classifierResult == "ui_screenshot")
+    @Test("A missing screenshot does not stop the others")
+    func missingScreenshot() async throws {
+        let missing = try queue("deleted")
+        _ = try queue("chat")
+        await service.drain(in: context, options: free)
+        #expect(missing.failure == .photoUnavailable)
+        #expect(try commitments().count == 1)
     }
 
-    // MARK: - US-161: AI review approval wiring
-    //
-    // processReviewedItem is the path that LedgerView's approval callback now
-    // invokes when the user greenlights OCR text for Claude extraction. We
-    // can't hit the real Supabase endpoint from a unit test, but we can pin
-    // the contract that (a) calling it with an unreachable endpoint fails
-    // gracefully (returns 0 commitments), and (b) the queue item's status
-    // transitions to .completed regardless.
-
-    @Test("processReviewedItem marks the queue item completed even when AI fails")
-    func reviewedItemStatusTransitionsOnAIFailure() async throws {
-        let context = try makeContext()
-        let queueItem = ProcessingQueue(screenshotAssetID: "reviewed-asset")
-        queueItem.extractedText = "Unreachable endpoint — this will fail"
-        queueItem.processingStatus = .awaitingReview
-        context.insert(queueItem)
-        try context.save()
-
-        let service = ScreenshotProcessingService()
-        // RFC 5737 TEST-NET-1 — guaranteed unroutable, so the actor falls
-        // through to the error path without a real network call.
-        let unreachable = URL(string: "https://192.0.2.1/functions/v1/extract-commitments")!
-
-        let count = await service.processReviewedItem(
-            queueItem,
-            approvedText: "I will send the files tomorrow",
-            aiEndpoint: unreachable,
-            authToken: nil,
-            context: context
-        )
-
-        #expect(count == 0, "Unreachable endpoint should yield zero commitments")
-        #expect(queueItem.processingStatus == .completed,
-                "Queue item must still transition to completed so the review banner clears")
+    @Test("In the background, AI items keep their text and wait")
+    func background() async throws {
+        let row = try queue("chat")
+        var options = proAuto
+        options.allowsNetwork = false
+        await service.drain(in: context, options: options)
+        #expect(row.processingStatus == .pending)
+        #expect(row.extractedText != nil)
+        #expect(fakeAI.sent.isEmpty)
     }
 
-    @Test("processReviewedItem is safe to call with empty approvedText")
-    func reviewedItemWithEmptyText() async throws {
-        let context = try makeContext()
-        let queueItem = ProcessingQueue(screenshotAssetID: "empty-reviewed")
-        queueItem.processingStatus = .awaitingReview
-        context.insert(queueItem)
-        try context.save()
-
-        let service = ScreenshotProcessingService()
-        let endpoint = URL(string: "https://192.0.2.1/functions/v1/extract-commitments")!
-
-        // Must not crash on empty input; the AI actor will sanitize + return 0.
-        let count = await service.processReviewedItem(
-            queueItem,
-            approvedText: "",
-            aiEndpoint: endpoint,
-            authToken: nil,
-            context: context
-        )
-
-        #expect(count == 0)
-        #expect(queueItem.processingStatus == .completed)
+    @Test("A discarded item is remembered")
+    func discard() throws {
+        let row = try queue("chat")
+        try service.discard(row, in: context)
+        #expect(row.processingStatus == .skipped)
+        #expect(try context.fetchCount(FetchDescriptor<ProcessingQueue>()) == 1)
     }
 }

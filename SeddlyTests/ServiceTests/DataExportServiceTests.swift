@@ -1,5 +1,5 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
 @Suite("DataExportService Tests")
@@ -51,5 +51,11 @@ struct DataExportServiceTests {
 
         let json = DataExportService.exportJSON([])
         #expect(json == "[\n\n]")
+    }
+
+    @Test("A spreadsheet does not run text as a formula")
+    func csvFormula() {
+        let commitment = LocalCommitment(entityName: "=HYPERLINK(\"x\")", summary: "Pay", fullText: "Pay")
+        #expect(DataExportService.exportCSV([commitment]).contains("\"'=HYPERLINK("))
     }
 }

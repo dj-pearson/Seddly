@@ -1,7 +1,8 @@
-import Testing
 import Foundation
+import Testing
 @testable import Seddly
 
+@MainActor
 @Suite("LedgerViewModel History Limit Tests")
 struct LedgerViewModelHistoryTests {
     private func makeCommitment(daysAgo: Int, name: String = "Entity") -> LocalCommitment {

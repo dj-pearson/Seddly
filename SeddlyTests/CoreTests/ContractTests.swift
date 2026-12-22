@@ -140,12 +140,12 @@ struct RetryPolicyTests {
 @Suite("Entitlements")
 struct EntitlementRulesTests {
     private let now = Clock.reference
-    private typealias ID = AppConstants.SubscriptionProductID
+    private typealias Product = AppConstants.SubscriptionProductID
 
     @Test("Exact product ids decide the tier")
     func products() {
-        #expect(EntitlementRules.tier(forProductID: ID.proMonthly) == .pro)
-        #expect(EntitlementRules.tier(forProductID: ID.proPlusYearly) == .proPlus)
+        #expect(EntitlementRules.tier(forProductID: Product.proMonthly) == .pro)
+        #expect(EntitlementRules.tier(forProductID: Product.proPlusYearly) == .proPlus)
         #expect(EntitlementRules.tier(forProductID: "com.example.pro.other") == .free)
     }
 
@@ -153,10 +153,10 @@ struct EntitlementRulesTests {
     func resolution() {
         let future = now.addingTimeInterval(1_000)
         let past = now.addingTimeInterval(-1_000)
-        let pro = EntitlementRecord(productID: ID.proMonthly, expiresAt: future)
-        let plusExpired = EntitlementRecord(productID: ID.proPlusMonthly, expiresAt: past)
-        let plusGrace = EntitlementRecord(productID: ID.proPlusMonthly, expiresAt: past, isInGracePeriod: true)
-        let plusRevoked = EntitlementRecord(productID: ID.proPlusYearly, expiresAt: future, revokedAt: past)
+        let pro = EntitlementRecord(productID: Product.proMonthly, expiresAt: future)
+        let plusExpired = EntitlementRecord(productID: Product.proPlusMonthly, expiresAt: past)
+        let plusGrace = EntitlementRecord(productID: Product.proPlusMonthly, expiresAt: past, isInGracePeriod: true)
+        let plusRevoked = EntitlementRecord(productID: Product.proPlusYearly, expiresAt: future, revokedAt: past)
         #expect(EntitlementRules.tier(from: [], now: now) == .free)
         #expect(EntitlementRules.tier(from: [pro, plusExpired, plusRevoked], now: now) == .pro)
         #expect(EntitlementRules.tier(from: [pro, plusGrace], now: now) == .proPlus)

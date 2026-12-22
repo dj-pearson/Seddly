@@ -167,6 +167,24 @@ struct SurfaceRulesTests {
         #expect(WatchMessage.snapshot(in: ["snapshot": "junk"]) == nil)
     }
 
+    @Test("The watch counts an item as overdue once its day has passed")
+    func overdueLater() {
+        let due = item(.pending, Clock.date(2026, 3, 12))
+        let snapshot = WatchSnapshot(all: [due], now: Clock.reference, calendar: Clock.calendar)
+        #expect(snapshot.overdueCount(at: Clock.date(2026, 3, 12, 23), calendar: Clock.calendar) == 0)
+        #expect(snapshot.overdueCount(at: Clock.date(2026, 3, 13, 0), calendar: Clock.calendar) == 1)
+    }
+
+    @Test("The watch keeps the last snapshot")
+    func snapshotStore() throws {
+        let store = WatchSnapshotStore(suiteName: "watch-tests-\(UUID().uuidString)")
+        #expect(store.load() == nil)
+        // Whole seconds, so the comparison doesn't depend on JSON precision.
+        let snapshot = WatchSnapshot(all: [item(.pending, nil)], now: Clock.reference, calendar: Clock.calendar)
+        store.save(snapshot)
+        #expect(store.load() == snapshot)
+    }
+
     @Test("Fulfilling removes the item until the phone confirms")
     func fulfil() throws {
         let overdue = item(.overdue, Clock.date(2026, 3, 1))
