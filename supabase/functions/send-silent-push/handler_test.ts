@@ -11,6 +11,7 @@ async function run(
   options: { env?: Record<string, string>; secret?: string } = {},
 ) {
   const pruned: unknown[] = [];
+  const marked: { p_tokens: string[]; p_at: string }[] = [];
   const deps = testDeps({
     CRON_SECRET: "cron",
     APNS_PRIVATE_KEY: btoa(key.pem),
@@ -25,6 +26,10 @@ async function run(
         pruned.push(args);
         return null;
       },
+      mark_devices_pushed: (args: { p_tokens: string[]; p_at: string }) => {
+        marked.push(args);
+        return null;
+      },
     }),
     (url) => url.hostname.endsWith("push.apple.com") ? apns(url.pathname.split("/").pop()!) : undefined,
   ]);
@@ -36,6 +41,7 @@ async function run(
     status: response.status,
     body: await response.json(),
     pruned,
+    marked,
     logs,
     pushes: deps.calls.filter((c) => c.url.includes("push.apple.com")),
   };
@@ -65,18 +71,39 @@ Deno.test("sends a background push with a valid provider token", async () => {
   assertEquals([payload.iss, protectedHeader.alg, protectedHeader.kid], ["TEAM", "ES256", "KID"]);
 });
 
-Deno.test("410 prunes the token with Apple's timestamp; other errors keep it", async () => {
+Deno.test("410 Unregistered and 400 BadDeviceToken prune the token; other errors keep it", async () => {
   const { body, pruned } = await run(
-    ["dead", "odd", "ok"],
+    ["bad", "dead", "odd", "ok"],
     (token) =>
       token === "dead"
         ? reply({ reason: "Unregistered", timestamp: 1766361600000 }, 410)
-        : token === "odd"
+        : token === "bad"
         ? reply({ reason: "BadDeviceToken" }, 400)
+        : token === "odd"
+        ? reply({ reason: "PayloadTooLarge" }, 413)
         : new Response(null, { status: 200 }),
   );
-  assertEquals(body, { sent: 1, failed: 1, pruned: 1 });
-  assertEquals(pruned, [{ p_token: "dead", p_invalid_since: "2025-12-22T00:00:00.000Z" }]);
+  assertEquals(body, { sent: 1, failed: 1, pruned: 2 });
+  assertEquals(pruned, [
+    { p_token: "dead", p_invalid_since: "2025-12-22T00:00:00.000Z" },
+    // A device that registers again during the run is kept.
+    { p_token: "bad", p_invalid_since: "2026-12-22T11:59:00.000Z" },
+  ]);
+});
+
+Deno.test("BadDeviceToken from every device is a wrong APNS_ENVIRONMENT, so nothing is pruned", async () => {
+  const { status, pruned, logs } = await run(["a", "b"], () => reply({ reason: "BadDeviceToken" }, 400));
+  assertEquals([status, pruned.length, logs.includes("bad_device_tokens_kept")], [500, 0, true]);
+});
+
+Deno.test("devices that were reached are marked, so the next run skips them until something changes", async () => {
+  const { marked } = await run(
+    many,
+    (token) => token === "t00007" ? reply({}, 500) : new Response(null, { status: 200 }),
+  );
+  assertEquals(marked.map((m) => m.p_tokens.length), [499, 500, 203]);
+  assertEquals(marked[0].p_tokens.includes("t00007"), false);
+  assertEquals(new Set(marked.map((m) => m.p_at)), new Set(["2026-12-22T11:59:00.000Z"]));
 });
 
 Deno.test("a run that reached no one is a failure", async () => {

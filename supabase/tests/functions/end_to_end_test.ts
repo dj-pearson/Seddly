@@ -374,29 +374,38 @@ Deno.test("REST API: create, list, update, delete", async () => {
   assertEquals(pulled.body[0].deleted_at !== null, true, "the deletion reaches other devices");
 });
 
-Deno.test("device token: register, push, prune", async () => {
+Deno.test("device token: register, push only when something changed, prune", async () => {
   const user = await signUp();
-  await buy(user.jwt, "pro");
+  await buy(user.jwt);
   const { request } = await fixture("register-device-token");
   assertEquals((await rest(user.jwt, "POST", "rpc/register_device_token", request)).status, 204);
+  let reached = 0;
   const push = (status: number) =>
     send(
-      silentPush(deps((url) =>
-        url.pathname.endsWith(request.p_token)
-          ? reply(status === 410 ? { reason: "Unregistered", timestamp: Date.now() + 1000 } : undefined, status)
-          : url.hostname.endsWith("push.apple.com")
-          ? reply(undefined)
-          : undefined
-      )),
+      silentPush(deps((url) => {
+        if (url.pathname.endsWith(request.p_token)) {
+          reached++;
+          return reply(status === 410 ? { reason: "Unregistered", timestamp: Date.now() + 1000 } : undefined, status);
+        }
+        return url.hostname.endsWith("push.apple.com") ? reply(undefined) : undefined;
+      })),
       "",
       {},
       "POST",
       "",
       { "X-Cron-Secret": "cron" },
     );
-  const before = (await push(200)).body.sent;
-  assertEquals((await push(410)).body.pruned, 1);
-  assertEquals((await push(200)).body.sent, before - 1);
+  const change = () => rest(user.jwt, "POST", "commitments", { entity_name: "Acme", summary: "x", full_text: "x" });
+  await push(200);
+  assertEquals(reached, 1, "a device that was never pushed is woken once");
+  await push(200);
+  assertEquals(reached, 1, "nothing changed, so it is left alone");
+  assertEquals((await change()).status, 201);
+  assertEquals((await push(410)).body.pruned >= 1, true);
+  assertEquals(reached, 2, "a change wakes it");
+  await change();
+  await push(200);
+  assertEquals(reached, 2, "a pruned token is not pushed again");
 });
 
 Deno.test("delete account: gone everywhere, and the token stops working", async () => {

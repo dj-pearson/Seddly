@@ -6,7 +6,16 @@ import { adminClient, rpc } from "../_shared/supabase.ts";
 const PAGE_SIZE = 500;
 const PARALLEL = 25;
 
-/** POST with X-Cron-Secret: wakes every paid iOS device. Called by a scheduler. */
+/**
+ * How far before the run a push counts as having covered changes. Rows are
+ * stamped when written, not when committed, and the clocks may differ.
+ */
+const OVERLAP_MS = 60_000;
+
+/**
+ * POST with X-Cron-Secret: wakes the paid iOS devices that have something to
+ * pull (see list_push_targets). Called by a scheduler.
+ */
 export const createHandler = (deps: Deps) =>
   endpoint(deps, "send-silent-push", ["POST"], async (ctx) => {
     if (!await secretsMatch(ctx.req.headers.get("X-Cron-Secret") ?? "", requireEnv(deps, "CRON_SECRET"))) {
@@ -15,13 +24,16 @@ export const createHandler = (deps: Deps) =>
 
     const push = await createSender(deps, ctx.log);
     const supabase = adminClient(deps);
+    const startedAt = new Date(deps.now().getTime() - OVERLAP_MS).toISOString();
     const totals = { sent: 0, failed: 0, pruned: 0 };
+    const badTokens: string[] = [];
     let after: string | null = null;
     while (true) {
       const page: { token: string }[] = await rpc(supabase, "list_push_targets", {
         p_after: after,
         p_limit: PAGE_SIZE,
       });
+      const sent: string[] = [];
       for (let i = 0; i < page.length; i += PARALLEL) {
         await Promise.all(
           page.slice(i, i + PARALLEL).map(async ({ token }) => {
@@ -29,12 +41,31 @@ export const createHandler = (deps: Deps) =>
             if (result.outcome === "gone") {
               await rpc(supabase, "prune_device_token", { p_token: token, p_invalid_since: result.since });
               totals.pruned++;
-            } else totals[result.outcome]++;
+            } else if (result.outcome === "bad") {
+              badTokens.push(token);
+            } else {
+              if (result.outcome === "sent") sent.push(token);
+              totals[result.outcome]++;
+            }
           }),
         );
       }
+      if (sent.length > 0) await rpc(supabase, "mark_devices_pushed", { p_tokens: sent, p_at: startedAt });
       if (page.length < PAGE_SIZE) break;
       after = page[page.length - 1].token;
+    }
+
+    // APNs also answers BadDeviceToken when APNS_ENVIRONMENT does not match the
+    // app's build, and then for every device. Only a run that reached someone
+    // proves the setting right, so only then are these tokens dead.
+    if (totals.sent > 0) {
+      for (const token of badTokens) {
+        await rpc(supabase, "prune_device_token", { p_token: token, p_invalid_since: startedAt });
+        totals.pruned++;
+      }
+    } else {
+      totals.failed += badTokens.length;
+      if (badTokens.length > 0) ctx.log("warn", "bad_device_tokens_kept", { count: badTokens.length });
     }
 
     ctx.log(totals.failed > 0 ? "warn" : "info", "push_completed", totals);
@@ -43,7 +74,7 @@ export const createHandler = (deps: Deps) =>
     return json(totals);
   });
 
-type PushResult = { outcome: "sent" | "failed" } | { outcome: "gone"; since: string | null };
+type PushResult = { outcome: "sent" | "failed" | "bad" } | { outcome: "gone"; since: string | null };
 
 async function createSender(deps: Deps, log: Log): Promise<(token: string) => Promise<PushResult>> {
   const environment = deps.env("APNS_ENVIRONMENT")?.trim() || "production";
@@ -86,6 +117,7 @@ async function createSender(deps: Deps, log: Log): Promise<(token: string) => Pr
         : null;
       return { outcome: "gone", since };
     }
+    if (response.status === 400 && reason === "BadDeviceToken") return { outcome: "bad" };
     // Our credentials are wrong, so every other push will fail the same way.
     if (response.status === 403) throw new Error(`APNs rejected our credentials: ${reason}`);
     log("warn", "apns_rejected", { status: response.status, reason });
