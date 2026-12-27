@@ -63,7 +63,8 @@ enum UITestSupport {
     /// Rentals has a record worth a profile; the Brightline refund came from a
     /// shared message; two screenshots wait for review.
     private static let demo = [
-        Demo(name: "Northside Rentals", promise: "Fix the heater in unit 4B", dueInDays: -3, ageInDays: 9, category: .housing),
+        Demo(name: "Northside Rentals", promise: "Fix the heater in unit 4B", dueInDays: -3, ageInDays: 9, category: .housing,
+             notes: "Also reported it on the tenant portal."),
         Demo(name: "Northside Rentals", promise: "Send the lease renewal", dueInDays: 6, ageInDays: 2, category: .housing),
         Demo(name: "Northside Rentals", promise: "Repair the front door lock", status: .fulfilled, ageInDays: 34,
              category: .housing),

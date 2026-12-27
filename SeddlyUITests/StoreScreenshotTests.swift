@@ -35,12 +35,16 @@ final class StoreScreenshotTests: XCTestCase {
         open(row("Brightline Movers"))
         shoot("detail")
 
-        // From the oldest commitment, because the timeline highlights the row
-        // it was opened from, and that one is out of sight.
+        // On iPhone the timeline highlights the row the profile was opened
+        // from, so that is the oldest one, out of sight. On iPad it isn't.
         launch(demo)
         assertAppears(row("Fix the heater"))
-        search("gutters")
-        open(row("Clear the gutters"))
+        if isPad {
+            open(row("Fix the heater"))
+        } else {
+            search("gutters")
+            open(row("Clear the gutters"))
+        }
         let from = app.buttons.matching(NSPredicate(format: "label CONTAINS 'From' AND label CONTAINS 'Northside Rentals'"))
             .firstMatch
         assertAppears(from)
