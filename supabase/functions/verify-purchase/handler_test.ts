@@ -81,6 +81,14 @@ Deno.test("every contract response passes through unchanged", async () => {
   }
 });
 
+Deno.test("apple: a Family Sharing transaction is marked, the purchaser's own is not", async () => {
+  const shared = (await call(await apple({ inAppOwnershipType: "FAMILY_SHARED" }))).recorded[0];
+  assertEquals([shared.p_purchase_key, shared.p_state.family_shared], ["2000000000000001", true]);
+  for (const own of [{ inAppOwnershipType: "PURCHASED" }, {}]) {
+    assertEquals("family_shared" in (await call(await apple(own))).recorded[0].p_state, false);
+  }
+});
+
 Deno.test("apple: a refunded or upgraded transaction is not active", async () => {
   assertEquals((await call(await apple({ revocationDate: 1 }))).recorded[0].p_state.status, "revoked");
   assertEquals((await call(await apple({ isUpgraded: true }))).recorded[0].p_state.status, "expired");

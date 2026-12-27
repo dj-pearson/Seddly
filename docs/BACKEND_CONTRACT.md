@@ -31,6 +31,7 @@ Response 200: `{"tier": "free|pro|pro_plus", "status": "active|grace_period|expi
 
 - iOS sets `appAccountToken` (stable Keychain UUID) on purchase. Android signs in anonymously first, then sets `obfuscatedAccountId` to the Supabase user id.
 - A purchase belongs to one user at a time. A newer verified presentation moves it (reinstall, sign-in).
+- Apple Family Sharing (`inAppOwnershipType` `FAMILY_SHARED`): each family member who presents the shared transaction gets an entitlement of their own, and it never moves the purchaser's. Shared notifications update every member; the purchaser's own do not. Clients send the same request as for their own purchase.
 - `subscription-webhook` (Apple) and `play-rtdn-webhook` (Google) keep the state current.
 - SQL `has_entitlement(uid, min_tier)` is the only entitlement check; it considers tier, status and expiry.
 
@@ -85,5 +86,6 @@ PostgREST: `/rest/v1/commitments` and `/rest/v1/entities`.
 Fixtures for every shape above: `supabase/functions/_shared/fixtures/`. Client tests decode the same files.
 
 - `POST /rest/v1/rpc/register_device_token` `{"p_token": "...", "p_platform": "ios|android"}`. Only iOS receives silent pushes, so Android does not register.
+- `send-silent-push` wakes a device only when a synced row of its account changed or was purged since its last push, on its first run, after it changes account, and at least once a day. APNs `410 Unregistered` and `400 BadDeviceToken` remove the token; BadDeviceToken only in a run that reached some other device, so a wrong `APNS_ENVIRONMENT` removes nothing.
 - `DELETE /functions/v1/delete-account`: 200 `{"deleted": true}` only when every row and the auth user are gone; otherwise 500 and the client keeps local data.
   Optional body `{"apple_authorization_code": "..."}`: a fresh code from Sign in with Apple, needed to revoke the Apple token.

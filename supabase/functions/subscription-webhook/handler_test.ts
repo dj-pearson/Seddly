@@ -99,6 +99,13 @@ for (
   });
 }
 
+Deno.test("a Family Sharing notification is marked as such", async () => {
+  const { events } = await send("DID_RENEW", { transaction: { inAppOwnershipType: "FAMILY_SHARED" } });
+  assertEquals([events[0].p_purchase_key, events[0].p_state.family_shared], ["2000000000000001", true]);
+  const own = await send("DID_RENEW", { transaction: { inAppOwnershipType: "PURCHASED" } });
+  assertEquals("family_shared" in own.events[0].p_state, false);
+});
+
 Deno.test("TEST succeeds without a transaction", async () => {
   const { status, events } = await send("TEST", { transaction: null });
   assertEquals([status, events.length], [200, 0]);

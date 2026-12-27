@@ -154,6 +154,8 @@ export function applePurchase(deps: Deps, transaction: JsonObject, renewal?: Jso
       expires_at: expiresAt.toISOString(),
       environment,
       period_start: purchased.toISOString(),
+      // Anything but FAMILY_SHARED (PURCHASED, or missing in old data) is the purchaser's own.
+      ...(transaction.inAppOwnershipType === "FAMILY_SHARED" ? { family_shared: true as const } : {}),
     },
   };
 }

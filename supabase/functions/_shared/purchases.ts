@@ -9,6 +9,12 @@ export interface PurchaseState {
   environment: "production" | "sandbox";
   /** Start of the billing period. Later periods always win over earlier ones. */
   period_start: string;
+  /**
+   * Apple Family Sharing: the presenter benefits from someone else's purchase.
+   * The database gives each family member a row of their own and never moves
+   * the purchaser's.
+   */
+  family_shared?: true;
 }
 
 export interface VerifiedPurchase {
