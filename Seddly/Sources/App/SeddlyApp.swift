@@ -20,6 +20,7 @@ struct SeddlyApp: App {
             .environment(lock)
             .onOpenURL { services.links.open($0, in: services.context) }
             .modifier(AppAlerts(services: services, showsStoreProblem: $showsStoreProblem))
+            .preferredColorScheme(LaunchArguments.isDark ? .dark : nil)
         }
         .modelContainer(services.container)
     }

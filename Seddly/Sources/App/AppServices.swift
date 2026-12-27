@@ -143,6 +143,9 @@ final class AppServices {
         if LaunchArguments.hasSampleData {
             do { try UITestSupport.addSamples(in: context, store: store) } catch { fatalError("No sample data: \(error)") }
         }
+        if LaunchArguments.hasDemoData {
+            do { try UITestSupport.addDemoData(in: context, store: store) } catch { fatalError("No demo data: \(error)") }
+        }
         #endif
 
         subscription.start()

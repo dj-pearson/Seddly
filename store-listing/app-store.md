@@ -2,7 +2,8 @@
 
 The text to paste into App Store Connect. Each field is the fenced block under its heading. `node store-listing/check.mjs`
 checks the limits; CI runs it with the website build. Keep the description in line with what the app really does: screenshots
-are read on the device, and AI reading is optional, paid and asks first.
+are read on the device, and AI reading is optional, paid and asks first. The screenshots and how to make them again are in
+[screenshots.md](screenshots.md).
 
 ## Name (30)
 

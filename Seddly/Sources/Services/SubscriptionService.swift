@@ -114,6 +114,9 @@ final class SubscriptionService {
         self.sellsPaidPlans = sellsPaidPlans
         // Start from the last known tier, so a paying user never sees the free
         // version flash by while StoreKit answers.
+        #if DEBUG
+        if let tier = LaunchArguments.demoTier { AppGroupDefaults.lastKnownTier = tier }
+        #endif
         currentTier = AppGroupDefaults.lastKnownTier ?? .free
     }
 
@@ -150,6 +153,9 @@ final class SubscriptionService {
 
     /// Works offline: StoreKit answers from its signed local copy.
     func refresh() async {
+        #if DEBUG
+        if LaunchArguments.demoTier != nil { return }
+        #endif
         var records: [EntitlementRecord] = []
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result { records.append(await Self.record(transaction)) }
@@ -229,6 +235,13 @@ final class SubscriptionService {
             planLoad = .failed(Self.notSoldMessage)
             return
         }
+        #if DEBUG
+        if LaunchArguments.hasDemoPlans {
+            plans = UITestSupport.demoPlans
+            planLoad = .loaded
+            return
+        }
+        #endif
         guard planLoad != .loading else { return }
         planLoad = .loading
         do {
