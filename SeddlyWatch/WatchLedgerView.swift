@@ -8,6 +8,9 @@ struct WatchLedgerView: View {
     @Environment(WatchLedger.self) private var ledger
     @Environment(\.scenePhase) private var scenePhase
     @State private var filter = Filter.all
+    /// Asked about first: the phone closes the commitment at once, and the
+    /// watch can't reopen it.
+    @State private var fulfilling: WatchSnapshot.Item?
 
     private var items: [WatchSnapshot.Item] { ledger.snapshot?.items ?? [] }
 
@@ -56,6 +59,17 @@ struct WatchLedgerView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { ledger.requestSnapshot() }
         }
+        .confirmationDialog(
+            "Mark as fulfilled?",
+            isPresented: Binding(get: { fulfilling != nil }, set: { if !$0 { fulfilling = nil } }),
+            titleVisibility: .visible,
+            presenting: fulfilling
+        ) { item in
+            Button("Mark as fulfilled") { ledger.fulfill(item) }
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text(item.summary)
+        }
         .onOpenURL { url in
             // The complication links here with seddly-watch://ledger?filter=…
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
@@ -93,14 +107,16 @@ struct WatchLedgerView: View {
     }
 
     private func row(_ item: WatchSnapshot.Item, isOverdue: Bool) -> some View {
-        WatchCommitmentRow(item: item, isOverdue: isOverdue) { ledger.fulfill(item) }
+        WatchCommitmentRow(item: item, isOverdue: isOverdue) { fulfilling = item }
             .swipeActions(edge: .trailing) {
                 Button {
-                    ledger.fulfill(item)
+                    fulfilling = item
                 } label: {
                     Label("Fulfilled", systemImage: "checkmark.circle.fill")
                 }
-                .tint(Color.accentColor)
+                // The fill accent, which white text is readable on. The watch's
+                // accent colour is the lighter text accent.
+                .tint(Color(BrandPalette.accent))
             }
     }
 

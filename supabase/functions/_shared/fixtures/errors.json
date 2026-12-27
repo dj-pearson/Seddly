@@ -42,6 +42,12 @@
     }
   },
   {
+    "status": 422,
+    "body": {
+      "error": "model_output_invalid"
+    }
+  },
+  {
     "status": 502,
     "body": {
       "error": "ai_unavailable"

@@ -6,6 +6,8 @@ struct AICoachView: View {
     let onComplete: () -> Void
     @State private var step = Step.intro
     @State private var results: [CoachResult] = []
+    /// VoiceOver moves to the heading when the result is ready.
+    @AccessibilityFocusState private var isTitleFocused: Bool
 
     private enum Step { case intro, reading, done }
 
@@ -22,6 +24,7 @@ struct AICoachView: View {
                 Text(step == .done ? "What Seddly found" : "Try it on your screenshots")
                     .font(.title.bold())
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($isTitleFocused)
                 switch step {
                 case .intro:
                     Text("Seddly checks up to three recent screenshots on this device and shows you the result. Nothing is saved or sent.")
@@ -43,7 +46,10 @@ struct AICoachView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: SeddlySpacing.md) {
                 if step == .intro {
-                    Button("Show me") { Task { await read() } }
+                    Button("Show me") {
+                        SeddlyAnnouncement.post(String(localized: "Reading your screenshots…"))
+                        Task { await read() }
+                    }
                         .buttonStyle(.seddlyPrimary)
                     Button("Skip", action: onComplete)
                         .buttonStyle(.seddlySecondary)
@@ -94,6 +100,11 @@ struct AICoachView: View {
             results.append(Self.result(image: image, text: text, capturedAt: item.createdAt))
         }
         step = .done
+        let found = results.filter { $0.promise != nil }.count
+        SeddlyAnnouncement.post(results.isEmpty
+            ? String(localized: "There are no screenshots from the last 30 days on this device.")
+            : String(localized: "\(found) possible commitments found"), isImportant: true)
+        isTitleFocused = true
     }
 
     /// The same rules as the real scan.

@@ -92,6 +92,8 @@ final class SubscriptionService {
 
     /// Token attached to purchases. Injected so that a Keychain error surfaces.
     @ObservationIgnored private let accountToken: @Sendable () throws -> UUID
+    /// False in a Release build without a backend: nothing it would sell works.
+    @ObservationIgnored private let sellsPaidPlans: Bool
     @ObservationIgnored private var products: [String: Product] = [:]
     @ObservationIgnored private var updates: Task<Void, Never>?
     /// Runs whenever ownership may have changed: launch, purchase, renewal.
@@ -104,8 +106,12 @@ final class SubscriptionService {
         AppConstants.SubscriptionProductID.proPlusYearly,
     ]
 
-    init(accountToken: @escaping @Sendable () throws -> UUID = { try KeychainStore().appAccountToken() }) {
+    init(
+        accountToken: @escaping @Sendable () throws -> UUID = { try KeychainStore().appAccountToken() },
+        sellsPaidPlans: Bool = AppConfiguration.sellsPaidPlans()
+    ) {
         self.accountToken = accountToken
+        self.sellsPaidPlans = sellsPaidPlans
         // Start from the last known tier, so a paying user never sees the free
         // version flash by while StoreKit answers.
         currentTier = AppGroupDefaults.lastKnownTier ?? .free
@@ -122,8 +128,22 @@ final class SubscriptionService {
     }
 
     private func handleUpdate(_ result: VerificationResult<Transaction>) async {
-        if case .verified(let transaction) = result { await transaction.finish() }
+        await Self.finish(result)
         await refresh()
+    }
+
+    /// Finishes every transaction. One that fails verification unlocks
+    /// nothing, but left unfinished it would come back on every launch.
+    private static func finish(_ result: VerificationResult<Transaction>) async {
+        switch result {
+        case .verified(let transaction):
+            await transaction.finish()
+        case .unverified(let transaction, let error):
+            AppLogger.general.error(
+                "Unverified transaction \(transaction.id, privacy: .public) for \(transaction.productID, privacy: .public) finished without unlocking: \(error.localizedDescription, privacy: .public)"
+            )
+            await transaction.finish()
+        }
     }
 
     // MARK: - Ownership
@@ -132,7 +152,7 @@ final class SubscriptionService {
     func refresh() async {
         var records: [EntitlementRecord] = []
         for await result in Transaction.currentEntitlements {
-            if case .verified(let transaction) = result { records.append(Self.record(transaction)) }
+            if case .verified(let transaction) = result { records.append(await Self.record(transaction)) }
         }
         // A cancelled loop ends early. Without this, background time running out
         // would look like a subscription that ended.
@@ -141,16 +161,31 @@ final class SubscriptionService {
         entitlementsDidRefresh()
     }
 
-    /// `currentEntitlements` contains only what still grants access, including
-    /// billing grace periods, so an expiry date in the past does not count
-    /// against the user here.
-    private static func record(_ transaction: Transaction) -> EntitlementRecord {
-        EntitlementRecord(
+    /// An expiry date in the past still grants access during a billing grace
+    /// period. That is asked of the App Store only for such a transaction.
+    private static func record(_ transaction: Transaction, now: Date = .now) async -> EntitlementRecord {
+        var record = EntitlementRecord(
             productID: transaction.productID,
             expiresAt: transaction.expirationDate,
-            revokedAt: transaction.revocationDate,
-            isInGracePeriod: true
+            revokedAt: transaction.revocationDate
         )
+        if let expiresAt = transaction.expirationDate, expiresAt <= now {
+            record.isInGracePeriod = await isInGracePeriod(transaction)
+        }
+        return record
+    }
+
+    private static func isInGracePeriod(_ transaction: Transaction) async -> Bool {
+        guard let group = transaction.subscriptionGroupID else { return false }
+        do {
+            let statuses = try await Product.SubscriptionInfo.status(for: group)
+            return statuses.contains { $0.state == .inGracePeriod }
+        } catch {
+            // Offline. `currentEntitlements` lists only what still grants
+            // access, so the user keeps it until the App Store can be asked.
+            AppLogger.general.notice("Grace period unknown: \(error.localizedDescription, privacy: .public)")
+            return true
+        }
     }
 
     func apply(_ tier: SubscriptionTier) {
@@ -174,7 +209,7 @@ final class SubscriptionService {
         var owned: [(record: EntitlementRecord, jws: String)] = []
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result {
-                owned.append((Self.record(transaction), result.jwsRepresentation))
+                owned.append((await Self.record(transaction), result.jwsRepresentation))
             }
         }
         guard let best = EntitlementRules.best(owned.map(\.record)) else { return nil }
@@ -183,7 +218,17 @@ final class SubscriptionService {
 
     // MARK: - Plans
 
+    static let notSoldMessage = String(
+        localized: "Pro and Pro+ are not available in this build. Everything on the Free plan works as usual."
+    )
+
     func loadPlans() async {
+        guard sellsPaidPlans else {
+            AppLogger.general.fault("Paid plans hidden: this Release build has no backend configuration")
+            plans = []
+            planLoad = .failed(Self.notSoldMessage)
+            return
+        }
         guard planLoad != .loading else { return }
         planLoad = .loading
         do {
@@ -254,6 +299,7 @@ final class SubscriptionService {
     // MARK: - Buying
 
     func purchase(_ plan: SubscriptionPlan) async -> PurchaseOutcome {
+        guard sellsPaidPlans else { return .failed(Self.notSoldMessage) }
         guard let product = products[plan.id] else {
             return .failed(String(localized: "This plan isn't available right now. Reopen this screen and try again."))
         }
@@ -264,7 +310,10 @@ final class SubscriptionService {
                 await transaction.finish()
                 await refresh()
                 return .purchased(max(currentTier, EntitlementRules.tier(forProductID: transaction.productID)))
-            case .success(.unverified):
+            case .success(let result):
+                // Unverified: nothing is unlocked, but it is finished so it
+                // doesn't come back.
+                await Self.finish(result)
                 return .failed(
                     String(localized: "The App Store's receipt couldn't be verified, so nothing was unlocked. Tap Restore purchases, or contact Apple Support if you were charged.")
                 )

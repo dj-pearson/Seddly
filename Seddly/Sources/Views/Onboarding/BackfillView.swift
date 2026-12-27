@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// Checks screenshots taken before Seddly was installed.
@@ -7,6 +8,8 @@ struct BackfillView: View {
     @Environment(AppServices.self) private var services
     @State private var range = BackfillRange.thirtyDays
     @State private var step = Step.selection
+    /// VoiceOver moves to the heading when the check is done.
+    @AccessibilityFocusState private var isTitleFocused: Bool
 
     private enum Step: Equatable {
         case selection
@@ -47,6 +50,7 @@ struct BackfillView: View {
                 Text(title)
                     .font(.title.bold())
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($isTitleFocused)
                 content
             }
             .frame(maxWidth: 480, alignment: .leading)
@@ -153,7 +157,21 @@ struct BackfillView: View {
             return
         }
         step = .scanning
-        step = .complete(await services.processQueue())
+        let progress = await services.processQueue()
+        step = .complete(progress)
+        announce(progress)
+    }
+
+    private func announce(_ progress: ScreenshotProcessingService.Progress) {
+        var parts = [String(localized: "Done"), String(localized: "\(progress.done) screenshots checked")]
+        if progress.commitmentsFound > 0 {
+            parts.append(String(localized: "\(progress.commitmentsFound) possible commitments found"))
+        }
+        if progress.failed > 0 {
+            parts.append(String(localized: "\(progress.failed) screenshots couldn't be finished. You find them in the review queue."))
+        }
+        SeddlyAnnouncement.post(parts.joined(separator: ". "), isImportant: true)
+        isTitleFocused = true
     }
 }
 

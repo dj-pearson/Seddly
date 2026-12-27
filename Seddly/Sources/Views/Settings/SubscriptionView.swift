@@ -7,9 +7,12 @@ struct SubscriptionView: View {
     @Environment(SubscriptionService.self) private var subscription
     @State private var period: SubscriptionPlan.Period = .yearly
     @State private var tier: SubscriptionTier = .pro
-    @State private var isWorking = false
+    @State private var work: Work?
     @State private var showsManageSubscriptions = false
     @State private var result: String?
+
+    private enum Work { case purchasing, restoring }
+    private var isWorking: Bool { work != nil }
 
     private var selectedPlan: SubscriptionPlan? { subscription.plan(tier, period) }
     private var isCurrent: Bool { subscription.currentTier == tier }
@@ -102,8 +105,13 @@ struct SubscriptionView: View {
                     guard let selectedPlan else { return }
                     Task { await purchase(selectedPlan) }
                 } label: {
-                    if isWorking {
-                        ProgressView().tint(.white)
+                    if work == .purchasing {
+                        HStack(spacing: SeddlySpacing.md) {
+                            ProgressView()
+                                .tint(.white)
+                                .accessibilityHidden(true)
+                            Text("Purchasing…")
+                        }
                     } else if let trial = selectedPlan?.freeTrial {
                         Text("Try \(tier.displayName) free for \(trial)")
                     } else {
@@ -136,7 +144,9 @@ struct SubscriptionView: View {
 
     private var links: some View {
         VStack(alignment: .leading, spacing: SeddlySpacing.xs) {
-            Button("Restore purchases") { Task { await restore() } }
+            Button { Task { await restore() } } label: {
+                if work == .restoring { Text("Restoring purchases…") } else { Text("Restore purchases") }
+            }
                 .disabled(isWorking)
                 .frame(minHeight: SeddlySize.target)
             if subscription.currentTier > .free, !isCurrent {
@@ -144,6 +154,8 @@ struct SubscriptionView: View {
                     .frame(minHeight: SeddlySize.target)
             }
             Link("Terms of service", destination: AppConfiguration.termsURL)
+                .frame(minHeight: SeddlySize.target)
+            Link("Terms of Use (EULA)", destination: AppConfiguration.appleEULAURL)
                 .frame(minHeight: SeddlySize.target)
             Link("Privacy policy", destination: AppConfiguration.privacyPolicyURL)
                 .frame(minHeight: SeddlySize.target)
@@ -155,8 +167,8 @@ struct SubscriptionView: View {
     // MARK: - Buying
 
     private func purchase(_ plan: SubscriptionPlan) async {
-        isWorking = true
-        defer { isWorking = false }
+        work = .purchasing
+        defer { work = nil }
         let outcome = await subscription.purchase(plan)
         switch outcome {
         case .purchased: HapticsService.success()
@@ -167,8 +179,8 @@ struct SubscriptionView: View {
     }
 
     private func restore() async {
-        isWorking = true
-        defer { isWorking = false }
+        work = .restoring
+        defer { work = nil }
         result = await subscription.restore().message
     }
 }

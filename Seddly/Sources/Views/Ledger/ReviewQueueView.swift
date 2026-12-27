@@ -22,6 +22,18 @@ struct ReviewQueueView: View {
     )
     private var pendingReview: [LocalCommitment]
     @State private var searchText = ""
+    @State private var removing: ProcessingQueue?
+    @State private var lastDismissal: Dismissal?
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverRunning
+    @Environment(\.accessibilitySwitchControlEnabled) private var isSwitchControlRunning
+
+    /// How an item was before "Dismiss", so it can come back.
+    private struct Dismissal: Identifiable {
+        let id = UUID()
+        let commitment: LocalCommitment
+        let status: CommitmentStatus
+        let isHeldByPlan: Bool
+    }
 
     private var filteredReview: [LocalCommitment] {
         guard !searchText.isEmpty else { return pendingReview }
@@ -66,6 +78,40 @@ struct ReviewQueueView: View {
                 Text(errorMessage ?? "")
             }
             .sheet(isPresented: $showsPlans) { SubscriptionSheet() }
+            .confirmationDialog(
+                "Remove this screenshot from the queue?",
+                isPresented: Binding(read: { removing != nil }, write: { if !$0 { removing = nil } }),
+                titleVisibility: .visible,
+                presenting: removing
+            ) { item in
+                Button("Remove", role: .destructive) {
+                    attempt { try services.processing.discard(item, in: modelContext) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Seddly stops checking it and won't add it again. The screenshot stays in your photo library.")
+            }
+            .safeAreaInset(edge: .bottom) { undoBar }
+        }
+    }
+
+    @ViewBuilder
+    private var undoBar: some View {
+        if let lastDismissal {
+            let lifetime = LedgerNotice.undoLifetime(
+                isVoiceOverRunning: isVoiceOverRunning, isSwitchControlRunning: isSwitchControlRunning
+            )
+            NoticeBar(icon: "arrow.uturn.backward", text: String(localized: "Dismissed"), actionTitle: String(localized: "Undo")) {
+                SeddlyMotion.run { undoDismissal(lastDismissal) }
+            }
+            .padding(.horizontal, SeddlySpacing.xl)
+            .padding(.bottom, SeddlySpacing.md)
+            .task(id: lastDismissal.id) {
+                SeddlyAnnouncement.post(String(localized: "Dismissed"))
+                guard let lifetime else { return }
+                try? await Task.sleep(for: lifetime)
+                if !Task.isCancelled { SeddlyMotion.run { self.lastDismissal = nil } }
+            }
         }
     }
 
@@ -122,8 +168,21 @@ struct ReviewQueueView: View {
     }
 
     private func dismissItem(_ commitment: LocalCommitment) {
+        let before = Dismissal(commitment: commitment, status: commitment.status, isHeldByPlan: commitment.isHeldByPlan)
         services.store.finish([commitment], as: .dismissed)
         ClassifierFeedbackService.recordDismissal()
+        SeddlyMotion.run { lastDismissal = before }
+    }
+
+    /// Puts the item back in the queue, as it was.
+    private func undoDismissal(_ dismissal: Dismissal) {
+        lastDismissal = nil
+        guard dismissal.commitment.modelContext != nil else { return }
+        services.store.update(dismissal.commitment) {
+            $0.status = dismissal.status
+            $0.needsAIProcessing = true
+            $0.isHeldByPlan = dismissal.isHeldByPlan
+        }
     }
 
     /// Side by side, or stacked when the text is too large for that.
@@ -161,10 +220,8 @@ struct ReviewQueueView: View {
                         }
                         .buttonStyle(.seddlySecondary)
                     }
-                    Button("Remove") {
-                        attempt { try services.processing.discard(item, in: modelContext) }
-                    }
-                    .buttonStyle(.seddlySecondary)
+                    Button("Remove", role: .destructive) { removing = item }
+                        .buttonStyle(.seddlySecondary)
                 }
                 .padding(.vertical, SeddlySpacing.xs)
             }

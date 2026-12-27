@@ -359,8 +359,46 @@ final class CommitmentStore {
     /// Brings reminders, widgets and the watch in line with the store.
     func publish(_ context: ModelContext, change: Change) {
         reconcileReminders(in: context)
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadWidgetsIfChanged(in: context)
         didSave(context, change)
+    }
+
+    /// What the widget shows. The widget is reloaded only when this changes,
+    /// because iOS budgets reloads and most saves don't touch it.
+    struct WidgetSnapshot: Equatable, Sendable {
+        struct Item: Equatable, Sendable {
+            var id: UUID
+            var entityName: String
+            var summary: String
+            var deadline: Date?
+            var status: CommitmentStatus
+        }
+
+        var items: [Item]
+        var isLocked: Bool
+    }
+
+    @ObservationIgnored private var lastWidgetSnapshot: WidgetSnapshot?
+
+    static func widgetSnapshot(in context: ModelContext, isLocked: Bool = AppGroupDefaults.isAppLockOn) -> WidgetSnapshot {
+        WidgetSnapshot(
+            items: openCommitments(in: context).filter { !$0.isSnoozed }.map {
+                .init(id: $0.id, entityName: $0.entityName, summary: $0.summary, deadline: $0.deadline, status: $0.status)
+            },
+            isLocked: isLocked
+        )
+    }
+
+    /// Returns whether the widgets were asked to reload.
+    @discardableResult
+    func reloadWidgetsIfChanged(
+        in context: ModelContext, reload: () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
+    ) -> Bool {
+        let snapshot = Self.widgetSnapshot(in: context)
+        guard snapshot != lastWidgetSnapshot else { return false }
+        lastWidgetSnapshot = snapshot
+        reload()
+        return true
     }
 
     func reconcileReminders(in context: ModelContext) {

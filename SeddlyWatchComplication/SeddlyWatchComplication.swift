@@ -49,72 +49,16 @@ struct WatchComplicationProvider: TimelineProvider {
 
 struct WatchComplicationView: View {
     let entry: WatchComplicationEntry
-    @Environment(\.widgetFamily) private var family
 
     private var isOverdue: Bool { entry.overdueCount > 0 }
-    private var count: Int { isOverdue ? entry.overdueCount : entry.openCount }
-    private var tint: Color { isOverdue ? SeddlyColors.overdue : .primary }
 
     var body: some View {
-        content
-            .widgetURL(URL(string: "seddly-watch://ledger?filter=\(isOverdue ? "overdue" : "all")"))
-            .containerBackground(.clear, for: .widget)
-    }
-
-    private var countText: Text { isOverdue ? Text("\(count) overdue") : Text("\(count) open") }
-
-    @ViewBuilder
-    private var content: some View {
-        switch family {
-        case .accessoryRectangular: rectangular
-        case .accessoryCorner: corner
-        case .accessoryInline: countText
-        default: circular
-        }
-    }
-
-    private var circular: some View {
-        ZStack {
-            AccessoryWidgetBackground()
-            VStack(spacing: 0) {
-                Text(count, format: .number)
-                    .font(.title2.bold())
-                    .foregroundStyle(tint)
-                Text(isOverdue ? "overdue" : "open")
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .foregroundStyle(SeddlyColors.muted)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(countText)
-    }
-
-    private var rectangular: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                countText
-                    .font(.headline)
-                    .foregroundStyle(tint)
-                if let item = entry.mostUrgent {
-                    Text(item.entityName)
-                        .font(.caption)
-                    Text(item.summary)
-                        .font(.caption2)
-                        .foregroundStyle(SeddlyColors.muted)
-                }
-            }
-            .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var corner: some View {
-        Text(count, format: .number)
-            .font(.title.bold())
-            .foregroundStyle(tint)
-            .widgetLabel(isOverdue ? "overdue" : "open")
+        AccessoryCountView(
+            overdueCount: entry.overdueCount, openCount: entry.openCount,
+            urgentName: entry.mostUrgent?.entityName, urgentSummary: entry.mostUrgent?.summary
+        )
+        .widgetURL(URL(string: "seddly-watch://ledger?filter=\(isOverdue ? "overdue" : "all")"))
+        .containerBackground(.clear, for: .widget)
     }
 }
 

@@ -140,11 +140,13 @@ jobs:
       - name: Build the app and its tests
         run: |
           set -o pipefail
+          # Signed to run locally, so the App Group and Keychain entitlements apply as on a
+          # device. Unsigned, SwiftData stops the app and "Delete all data" cannot reach the Keychain.
           xcodebuild build-for-testing \
             -project Seddly.xcodeproj -scheme Seddly -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED_DATA" \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee "$LOGS/build-ios.log" | xcbeautify --renderer github-actions
 
       - name: Build the Watch app

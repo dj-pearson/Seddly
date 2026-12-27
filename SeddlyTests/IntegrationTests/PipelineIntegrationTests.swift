@@ -13,7 +13,7 @@ struct PipelineIntegrationTests {
         let service = ScreenshotProcessingService(
             store: CommitmentStore { nil },
             destination: "api.example.com",
-            extract: { _ in
+            extract: { _, _ in
                 Issue.record("The free plan must not send text")
                 return []
             },

@@ -13,6 +13,46 @@ struct LedgerViewModelTests {
         }
     }
 
+    @Test("Shake and ⌘Z undo the last change, like the bar")
+    func systemUndo() throws {
+        let context = try TestStore.context()
+        let commitment = LocalCommitment(entityName: "A", summary: "S", fullText: "S")
+        context.insert(commitment)
+        let vm = LedgerViewModel()
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        vm.undoManager = manager
+
+        manager.beginUndoGrouping()
+        vm.performUndoably("Dismissed", on: [commitment]) { vm.dismiss(commitment) }
+        manager.endUndoGrouping()
+        #expect(commitment.status == .dismissed)
+        #expect(manager.canUndo)
+        #expect(manager.undoActionName == "Dismissed")
+
+        manager.undo()
+        #expect(commitment.status == .pending)
+        #expect(vm.undo == nil)
+    }
+
+    @Test("Undoing with the bar leaves nothing for ⌘Z")
+    func barUndoClearsSystemUndo() throws {
+        let context = try TestStore.context()
+        let commitment = LocalCommitment(entityName: "A", summary: "S", fullText: "S")
+        context.insert(commitment)
+        let vm = LedgerViewModel()
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        vm.undoManager = manager
+
+        manager.beginUndoGrouping()
+        vm.performUndoably("Dismissed", on: [commitment]) { vm.dismiss(commitment) }
+        manager.endUndoGrouping()
+        vm.performUndo()
+        #expect(commitment.status == .pending)
+        #expect(!manager.canUndo)
+    }
+
     @Test("Sorts by deadline proximity")
     func sortByDeadline() {
         let vm = LedgerViewModel()

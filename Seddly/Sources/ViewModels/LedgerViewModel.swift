@@ -361,6 +361,10 @@ final class LedgerViewModel {
     /// Set after a change, until it is undone or replaced by the next one.
     private(set) var undo: Undo?
 
+    /// The window's undo manager, so that shaking the device or pressing ⌘Z
+    /// undoes the last change too. The view sets it.
+    @ObservationIgnored weak var undoManager: UndoManager?
+
     /// Runs `change` on `commitments` and offers to undo it.
     func performUndoably(_ message: String, on commitments: [LocalCommitment], change: () throws -> Void) rethrows {
         guard !commitments.isEmpty else { return }
@@ -371,11 +375,23 @@ final class LedgerViewModel {
             )
         }
         try change()
-        undo = Undo(message: message, before: before)
+        let undo = Undo(message: message, before: before)
+        self.undo = undo
+        // Only the last change can be undone, as with the bar.
+        undoManager?.removeAllActions(withTarget: self)
+        undoManager?.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated { model.restore(undo) }
+        }
+        undoManager?.setActionName(message)
     }
 
     func performUndo() {
         guard let undo else { return }
+        undoManager?.removeAllActions(withTarget: self)
+        restore(undo)
+    }
+
+    private func restore(_ undo: Undo) {
         for item in undo.before where item.commitment.modelContext != nil {
             store.update(item.commitment) {
                 $0.status = item.status
@@ -385,8 +401,9 @@ final class LedgerViewModel {
             }
         }
         cachedSortKey = nil
-        self.undo = nil
+        if self.undo?.id == undo.id { self.undo = nil }
     }
 
+    /// Hides the bar. Shake and ⌘Z can still undo the change.
     func forgetUndo() { undo = nil }
 }

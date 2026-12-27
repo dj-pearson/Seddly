@@ -16,12 +16,16 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, LocalizedError {
     case photoUnavailable = "photo_unavailable"
     /// The Keychain or the local store refused, not the network.
     case deviceError = "device_error"
+    /// 422 `model_output_invalid`: the AI answered, but not with anything
+    /// usable. Asking again gives the same answer, so this one is final.
+    case modelOutputInvalid = "model_output_invalid"
 
     /// The app may retry by itself. The rest wait for the user to act.
     var retriesAutomatically: Bool {
         switch self {
         case .offline, .rateLimited, .serviceUnavailable, .badResponse, .cancelled, .signedOut, .deviceError: true
-        case .subscriptionRequired, .invalidRequest, .notConfigured, .unreadableImage, .photoUnavailable: false
+        case .subscriptionRequired, .invalidRequest, .notConfigured, .unreadableImage, .photoUnavailable,
+             .modelOutputInvalid: false
         }
     }
 
@@ -41,6 +45,7 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, LocalizedError {
         case .unreadableImage: String(localized: "No readable text")
         case .photoUnavailable: String(localized: "The screenshot couldn't be loaded")
         case .deviceError: String(localized: "Your device couldn't save this")
+        case .modelOutputInvalid: String(localized: "Couldn't read this one")
         }
     }
 
@@ -58,12 +63,17 @@ enum ServiceFailure: String, Codable, Sendable, CaseIterable, LocalizedError {
         case .unreadableImage: String(localized: "Try a sharper screenshot, or add the commitment by hand.")
         case .photoUnavailable: String(localized: "Check that it is still in Photos and that Seddly has access to it.")
         case .deviceError: String(localized: "Unlock your device, make sure it has free storage, and try again.")
+        case .modelOutputInvalid: String(localized: "The AI couldn't make sense of this text. Add the commitment by hand, or save it without AI.")
         }
     }
 }
 
 enum RetryPolicy {
     static let maxAttemptsPerCall = 3
+    /// The statuses worth repeating within one call (docs/BACKEND_CONTRACT.md).
+    /// Every other 4xx is final, including 422 `model_output_invalid`; a 401
+    /// is handled by one token refresh instead.
+    static let retriedStatuses: Set<Int> = [429, 500, 502, 503, 504]
     /// After this many failed runs an item stops retrying by itself. It stays
     /// in the queue with its reason and a Retry button.
     static let maxAutomaticRuns = 8
@@ -75,9 +85,11 @@ enum RetryPolicy {
         case .invalidRequest, .notFound, .methodNotAllowed: return .invalidRequest
         case .rateLimited: return .rateLimited
         case .aiUnavailable, .internal: return .serviceUnavailable
+        case .modelOutputInvalid: return .modelOutputInvalid
         case nil: break
         }
         switch status {
+        case 422: return .modelOutputInvalid
         case 401: return .signedOut
         case 403: return .subscriptionRequired
         case 408, 429: return .rateLimited
@@ -98,16 +110,22 @@ enum RetryPolicy {
         }
     }
 
-    /// Seconds to wait inside one call before attempt `attempt + 1`, or nil to
-    /// give up and leave the item queued.
-    static func delay(afterAttempt attempt: Int, failure: ServiceFailure, retryAfter: TimeInterval?) -> TimeInterval? {
+    /// Seconds to wait inside one call before attempt `attempt + 1` after an
+    /// HTTP error, or nil to give up and leave the item to the queue.
+    static func delay(afterAttempt attempt: Int, status: Int, retryAfter: TimeInterval?) -> TimeInterval? {
+        guard attempt < maxAttemptsPerCall, retriedStatuses.contains(status) else { return nil }
+        let wait = retryAfter ?? (status == 429 ? pow(2, Double(attempt)) : pow(2, Double(attempt - 1)))
+        // Longer waits belong to the queue, not to a held connection.
+        return wait <= 20 ? wait : nil
+    }
+
+    /// The same after a request that got no answer. Only a dropped or refused
+    /// connection is repeated: no connection at all won't come back in a
+    /// second, and a timeout already waited long enough.
+    static func delay(afterAttempt attempt: Int, urlErrorCode code: URLError.Code) -> TimeInterval? {
         guard attempt < maxAttemptsPerCall else { return nil }
-        switch failure {
-        case .rateLimited:
-            let wait = retryAfter ?? pow(2, Double(attempt))
-            // Longer waits belong to the queue, not to a held connection.
-            return wait <= 20 ? wait : nil
-        case .serviceUnavailable, .badResponse:
+        switch code {
+        case .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
             return pow(2, Double(attempt - 1))
         default:
             return nil

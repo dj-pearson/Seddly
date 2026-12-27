@@ -42,9 +42,14 @@ final class ScreenshotProcessingService {
 
     private(set) var isRunning = false
     private(set) var progress = Progress()
+    /// True while the app runs on temporary storage. Nothing is scanned or
+    /// processed then: the rows would be lost and the scan cursor would move
+    /// past the screenshots for good.
+    @ObservationIgnored var isSuspended = false
 
-    /// Reads one item's text and returns what the server found.
-    typealias Extractor = @MainActor (String) async throws -> [ExtractedCommitment]
+    /// Reads one item's text and returns what the server found. The date is
+    /// when the screenshot was taken, so "tomorrow" means the day after it.
+    typealias Extractor = @MainActor (_ text: String, _ capturedAt: Date) async throws -> [ExtractedCommitment]
     /// Reads the text of a screenshot.
     typealias Reader = @Sendable (_ assetID: String, _ allowsDownload: Bool) async throws -> String
 
@@ -72,6 +77,7 @@ final class ScreenshotProcessingService {
     /// Queues screenshots taken since the last scan. The first scan starts with
     /// today's; older ones are only read when the user asks for a backfill.
     func scan(in context: ModelContext, now: Date = .now) async throws {
+        guard !isSuspended else { return }
         let cursor = AppGroupDefaults.scanCursor ?? Calendar.current.startOfDay(for: now)
         let items = await PhotoLibraryService.screenshots(since: cursor)
         let recorded = try await enqueue(items, in: context).recorded
@@ -80,6 +86,7 @@ final class ScreenshotProcessingService {
 
     /// Queues everything since `date`. Returns how many screenshots are new.
     func enqueueBackfill(since date: Date?, in context: ModelContext) async throws -> Int {
+        guard !isSuspended else { return 0 }
         let items = await PhotoLibraryService.screenshots(since: date)
         return try await enqueue(items, in: context).added
     }
@@ -121,7 +128,7 @@ final class ScreenshotProcessingService {
     func drain(
         in context: ModelContext, options: @autoclosure () -> Options, now: Date = .now
     ) async -> Progress {
-        guard !isRunning else { return progress }
+        guard !isRunning, !isSuspended else { return progress }
         isRunning = true
         defer { isRunning = false }
 
@@ -275,7 +282,7 @@ final class ScreenshotProcessingService {
     ) async throws -> Int {
         let found: [ExtractedCommitment]
         do {
-            found = try await extract(text)
+            found = try await extract(text, row.screenshotDate ?? row.createdAt)
         } catch {
             // An answer, even an error, means that the text left the device.
             if BackendError(wrapping: error).status != nil, Self.exists(row) {

@@ -5,6 +5,40 @@ import Foundation
 
 struct ExtractionRequest: Codable, Equatable, Sendable {
     var text: String
+    /// The day the screenshot was taken, `yyyy-MM-dd` in the user's time zone,
+    /// so that "tomorrow" and "Friday" are read from that day.
+    var referenceDate: String?
+    /// IANA identifier, such as "Europe/Berlin".
+    var timeZone: String?
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case referenceDate = "reference_date"
+        case timeZone = "time_zone"
+    }
+
+    init(text: String, referenceDate: String? = nil, timeZone: String? = nil) {
+        self.text = text
+        self.referenceDate = referenceDate
+        self.timeZone = timeZone
+    }
+
+    /// Dates the screenshot as the user's calendar shows it. The server
+    /// refuses a day before 2000 or more than two days ahead, so such a date
+    /// (a wrong clock or odd metadata) is left out and the server uses today.
+    init(text: String, capturedAt: Date, timeZone: TimeZone = .current, now: Date = .now) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let day = calendar.dateComponents([.year, .month, .day], from: capturedAt)
+        let latest = now.addingTimeInterval(2 * 86_400)
+        let isAccepted = (day.year ?? 0) >= 2000 && capturedAt <= latest
+        self.init(
+            text: text,
+            referenceDate: isAccepted
+                ? String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0) : nil,
+            timeZone: timeZone.identifier
+        )
+    }
 }
 
 struct ExtractedCommitment: Codable, Equatable, Sendable {
@@ -214,6 +248,8 @@ enum APIErrorCode: String, Codable, Sendable, CaseIterable {
     case aiUnavailable = "ai_unavailable"
     case notFound = "not_found"
     case methodNotAllowed = "method_not_allowed"
+    /// 422 from `extract-commitments`: the model's answer failed validation.
+    case modelOutputInvalid = "model_output_invalid"
     case `internal`
 
     private struct Body: Decodable { var error: String }

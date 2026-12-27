@@ -90,6 +90,7 @@ struct ContractTests {
         ("unauthorized", 401, ServiceFailure.signedOut), ("subscription_required", 403, .subscriptionRequired),
         ("invalid_request", 400, .invalidRequest), ("rate_limited", 429, .rateLimited),
         ("ai_unavailable", 502, .serviceUnavailable), ("internal", 500, .serviceUnavailable),
+        ("model_output_invalid", 422, .modelOutputInvalid),
     ])
     func errors(_ code: String, _ status: Int, _ expected: ServiceFailure) {
         let parsed = APIErrorCode(body: Data("{\"error\": \"\(code)\"}".utf8))
@@ -103,14 +104,51 @@ struct ContractTests {
 struct RetryPolicyTests {
     @Test("Waits as the server asks, within reason")
     func retryAfter() {
-        #expect(RetryPolicy.delay(afterAttempt: 1, failure: .rateLimited, retryAfter: 7) == 7)
-        #expect(RetryPolicy.delay(afterAttempt: 1, failure: .rateLimited, retryAfter: 60) == nil)
-        #expect(RetryPolicy.delay(afterAttempt: 1, failure: .serviceUnavailable, retryAfter: nil) == 1)
-        #expect(RetryPolicy.delay(afterAttempt: 2, failure: .serviceUnavailable, retryAfter: nil) == 2)
-        #expect(RetryPolicy.delay(afterAttempt: 3, failure: .serviceUnavailable, retryAfter: nil) == nil)
-        #expect(RetryPolicy.delay(afterAttempt: 1, failure: .subscriptionRequired, retryAfter: nil) == nil)
+        #expect(RetryPolicy.delay(afterAttempt: 1, status: 503, retryAfter: 7) == 7)
+        #expect(RetryPolicy.delay(afterAttempt: 1, status: 503, retryAfter: 60) == nil)
+        #expect(RetryPolicy.delay(afterAttempt: 1, status: 502, retryAfter: nil) == 1)
+        #expect(RetryPolicy.delay(afterAttempt: 2, status: 504, retryAfter: nil) == 2)
+        #expect(RetryPolicy.delay(afterAttempt: 3, status: 502, retryAfter: nil) == nil)
+        #expect(RetryPolicy.delay(afterAttempt: 1, status: 429, retryAfter: 7) == 7)
+        #expect(RetryPolicy.delay(afterAttempt: 1, status: 429, retryAfter: 60) == nil)
+        #expect(RetryPolicy.delay(afterAttempt: 1, status: 500, retryAfter: nil) == 1)
         #expect(RetryPolicy.retryAfter(header: " 12 ") == 12)
         #expect(RetryPolicy.retryAfter(header: "soon") == nil)
+    }
+
+    @Test("A final 4xx is never repeated", arguments: [400, 401, 403, 404, 405, 408, 409, 422, 501])
+    func noRetry(status: Int) {
+        #expect(RetryPolicy.delay(afterAttempt: 1, status: status, retryAfter: 1) == nil)
+    }
+
+    @Test("A screenshot date the server would refuse is left out")
+    func referenceDateBounds() throws {
+        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-18T12:00:00Z"))
+        let today = ExtractionRequest(text: "t", capturedAt: now, timeZone: berlin, now: now)
+        #expect(today.referenceDate == "2026-12-18")
+        #expect(today.timeZone == "Europe/Berlin")
+        let future = ExtractionRequest(text: "t", capturedAt: now.addingTimeInterval(5 * 86_400), timeZone: berlin, now: now)
+        #expect(future.referenceDate == nil)
+        let old = ExtractionRequest(text: "t", capturedAt: Date(timeIntervalSince1970: 0), timeZone: berlin, now: now)
+        #expect(old.referenceDate == nil)
+        #expect(old.timeZone == "Europe/Berlin")
+    }
+
+    @Test("Unreadable model output is final")
+    func modelOutputInvalid() {
+        #expect(RetryPolicy.failure(status: 422, code: .modelOutputInvalid) == .modelOutputInvalid)
+        #expect(!ServiceFailure.modelOutputInvalid.retriesAutomatically)
+        #expect(RetryPolicy.nextRun(afterRuns: 1, failure: .modelOutputInvalid, now: .now) == nil)
+        #expect(ServiceFailure.modelOutputInvalid.title != ServiceFailure.offline.title)
+    }
+
+    @Test("Only a dropped connection is repeated")
+    func networkRetry() {
+        #expect(RetryPolicy.delay(afterAttempt: 1, urlErrorCode: .networkConnectionLost) == 1)
+        #expect(RetryPolicy.delay(afterAttempt: 3, urlErrorCode: .networkConnectionLost) == nil)
+        #expect(RetryPolicy.delay(afterAttempt: 1, urlErrorCode: .notConnectedToInternet) == nil)
+        #expect(RetryPolicy.delay(afterAttempt: 1, urlErrorCode: .cancelled) == nil)
     }
 
     @Test("Queue items back off, then wait for the user")

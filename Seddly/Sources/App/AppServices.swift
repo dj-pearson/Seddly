@@ -11,10 +11,12 @@ import UIKit
 final class AppServices {
     static let shared = AppServices()
 
-    let container: ModelContainer
+    private(set) var container: ModelContainer
     /// Why the real store could not be opened. The app then runs on a
-    /// temporary one and says so.
-    let storeProblem: SharedModelContainer.StoreError?
+    /// temporary one and says so. Nothing that reads Photos, moves the scan
+    /// cursor or syncs runs until the real store opens, which is tried again
+    /// on every foreground pass.
+    private(set) var storeProblem: SharedModelContainer.StoreError?
 
     let store = CommitmentStore.shared
     let account: AccountService
@@ -53,19 +55,9 @@ final class AppServices {
         #if DEBUG
         if LaunchArguments.isUITesting { UITestSupport.resetSettings() }
         #endif
-        switch SharedModelContainer.shared {
-        case .success(let container):
-            self.container = container
-            storeProblem = nil
-        case .failure(let error):
-            storeProblem = error as? SharedModelContainer.StoreError ?? .cannotOpen(underlying: error)
-            do {
-                container = try SharedModelContainer.inMemory()
-            } catch {
-                // The schema itself is broken, which no user action can fix.
-                fatalError("No store could be created: \(error)")
-            }
-        }
+        let opened = Self.openStore(SharedModelContainer.openForApp())
+        container = opened.0
+        storeProblem = opened.1
 
         let configuration = LaunchArguments.isUITesting ? nil : AppConfiguration.backend
         let auth = AuthService(configuration: configuration, secrets: KeychainStore())
@@ -79,14 +71,54 @@ final class AppServices {
         processing = ScreenshotProcessingService(
             store: CommitmentStore.shared,
             destination: configuration?.functionsURL.host ?? "Seddly",
-            extract: { text in try await account.withEntitlement { try await $0.extractCommitments(from: text) } }
+            extract: { text, capturedAt in
+                try await account.withEntitlement { try await $0.extractCommitments(from: text, capturedAt: capturedAt) }
+            }
         )
+        processing.isSuspended = storeProblem != nil
+    }
+
+    /// The real store, or a temporary one and the reason.
+    static func openStore(
+        _ result: Result<ModelContainer, any Error>
+    ) -> (ModelContainer, SharedModelContainer.StoreError?) {
+        switch result {
+        case .success(let container):
+            return (container, nil)
+        case .failure(let error):
+            do {
+                return (
+                    try SharedModelContainer.inMemory(),
+                    error as? SharedModelContainer.StoreError ?? .cannotOpen(underlying: error)
+                )
+            } catch {
+                // The schema itself is broken, which no user action can fix.
+                fatalError("No store could be created: \(error)")
+            }
+        }
+    }
+
+    /// Tries the real store again. What was added to the temporary one is
+    /// lost, as the banner said.
+    private func retryOpeningStore() {
+        guard storeProblem != nil else { return }
+        let (container, problem) = Self.openStore(SharedModelContainer.openForApp())
+        guard problem == nil else {
+            AppLogger.general.error("Store still unavailable, staying on temporary storage")
+            return
+        }
+        AppLogger.general.notice("Store opened on retry")
+        self.container = container
+        storeProblem = nil
+        processing.isSuspended = false
+        updateSyncActivation()
     }
 
     /// Connects everything. Runs once, before the first screen appears.
     func launch() {
         guard !isLaunched else { return }
         isLaunched = true
+        AppConfiguration.reportMissingBackend()
 
         account.currentPurchase = { [subscription] in await subscription.currentPurchase() }
         account.identityDidChange = { [weak self] in
@@ -147,9 +179,13 @@ final class AppServices {
     func cancelForegroundPass() { pass?.cancel() }
 
     private func foregroundPass() async {
+        retryOpeningStore()
         store.adoptExtensionChanges(in: context)
         store.refreshTimeDependentState(in: context)
         updateSurfaces()
+        // On temporary storage, found screenshots and synced rows would be
+        // lost when the app closes, and the scan cursor would skip them.
+        guard storeProblem == nil else { return }
 
         await scanAndProcess(allowsNetwork: true)
         await syncNow()
@@ -163,6 +199,7 @@ final class AppServices {
     /// Returns how many commitments were added.
     @discardableResult
     private func scanAndProcess(allowsNetwork: Bool) async -> Int {
+        guard storeProblem == nil else { return 0 }
         if subscription.currentTier >= .pro, PhotoLibraryService.access().canRead {
             do {
                 try await processing.scan(in: context)
@@ -178,7 +215,7 @@ final class AppServices {
     /// Works through the queue, for example after the user tapped Retry.
     @discardableResult
     func processQueue(allowsNetwork: Bool = true) async -> ScreenshotProcessingService.Progress {
-        guard !processing.isRunning, !isDeleting else { return processing.progress }
+        guard !processing.isRunning, !isDeleting, storeProblem == nil else { return processing.progress }
         let result = await processing.drain(
             in: context, options: .current(tier: subscription.currentTier, allowsNetwork: allowsNetwork)
         )
@@ -189,11 +226,13 @@ final class AppServices {
     func clearFoundCount() { foundCount = 0 }
 
     func syncNow(isManual: Bool = false) async {
+        guard storeProblem == nil else { return }
         guard let userID = syncUserID else {
             if let deletionUserID { await sync.sendDeletions(userID: deletionUserID, in: context) }
             return
         }
         await sync.sync(userID: userID, in: context, isManual: isManual)
+        guard !Task.isCancelled else { return }
         // The server answers 403 until it has seen the purchase.
         if sync.state == .failed(.subscriptionRequired), (try? await account.presentCurrentPurchase()) != nil {
             await sync.sync(userID: userID, in: context, isManual: isManual)
@@ -203,6 +242,8 @@ final class AppServices {
     /// Background App Refresh. Stays on the device.
     func runBackgroundPass() async {
         guard !isDeleting else { return }
+        retryOpeningStore()
+        guard storeProblem == nil else { return }
         await subscription.refresh()
         store.adoptExtensionChanges(in: context)
         store.refreshTimeDependentState(in: context)
@@ -212,10 +253,28 @@ final class AppServices {
         updateSurfaces()
     }
 
-    /// Silent push: another device changed something.
-    func handleSyncPush() async -> Bool {
-        await account.load()
-        await syncNow()
+    /// iOS gives a silent push about 30 seconds before it suspends the app.
+    static let pushBudget: Duration = .seconds(25)
+
+    /// Silent push: another device changed something. Stops when the budget
+    /// runs out; what didn't finish syncs on the next pass.
+    func handleSyncPush(budget: Duration = pushBudget) async -> Bool {
+        guard storeProblem == nil, !isDeleting else { return false }
+        let work = Task {
+            await self.account.load()
+            guard !Task.isCancelled else { return }
+            await self.syncNow()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: budget)
+            guard !Task.isCancelled else { return }
+            AppLogger.sync.error("Push sync stopped: out of time")
+            work.cancel()
+            self.sync.cancelRunning()
+        }
+        await work.value
+        timer.cancel()
+        guard !work.isCancelled else { return false }
         if case .synced = sync.state { return true }
         return false
     }
@@ -240,6 +299,7 @@ final class AppServices {
             store.saveErrorMessage = message
         }
         updateSurfaces()
+        guard storeProblem == nil else { return }
         guard let userID = syncUserID else {
             if change == .local, let deletionUserID {
                 Task { await sync.sendDeletions(userID: deletionUserID, in: context) }
@@ -362,6 +422,9 @@ final class AppServices {
     /// server can't confirm, nothing is deleted here and the error is thrown.
     /// Returns a note for the user, or nil.
     func deleteEverything() async throws -> String? {
+        // It would empty the temporary store, delete the account and move the
+        // scan cursor, while the real ledger stays on the device.
+        if let storeProblem { throw storeProblem }
         isDeleting = true
         defer {
             isDeleting = false

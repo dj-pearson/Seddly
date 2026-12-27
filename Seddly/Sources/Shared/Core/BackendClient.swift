@@ -37,11 +37,14 @@ struct BackendClient: Sendable {
 
     // MARK: - Functions
 
-    func extractCommitments(from text: String) async throws -> [ExtractedCommitment] {
+    /// - Parameter capturedAt: when the screenshot was taken. Sent as a day in
+    ///   `timeZone`, so relative deadlines are read from that day.
+    func extractCommitments(
+        from text: String, capturedAt: Date = .now, timeZone: TimeZone = .current
+    ) async throws -> [ExtractedCommitment] {
         guard text.utf16.count <= Self.maxTextLength else { throw BackendError(.invalidRequest) }
-        let data = try await call(
-            .function("extract-commitments"), body: JSONEncoder().encode(ExtractionRequest(text: text)), timeout: 60
-        )
+        let request = ExtractionRequest(text: text, capturedAt: capturedAt, timeZone: timeZone)
+        let data = try await call(.function("extract-commitments"), body: JSONEncoder().encode(request), timeout: 60)
         return try decode(ExtractionResponse.self, data).commitments
     }
 
@@ -166,7 +169,16 @@ struct BackendClient: Sendable {
             try Task.checkCancellation()
             var request = original
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            let (data, response) = try await transport.send(request)
+            let data: Data
+            let response: HTTPURLResponse
+            do {
+                (data, response) = try await transport.send(request)
+            } catch let error as URLError {
+                guard let delay = RetryPolicy.delay(afterAttempt: attempt, urlErrorCode: error.code) else { throw error }
+                attempt += 1
+                try await sleep(delay)
+                continue
+            }
             let status = response.statusCode
             if (200..<300).contains(status) {
                 // Somebody else may have signed in while this was on its way.
@@ -182,7 +194,7 @@ struct BackendClient: Sendable {
 
             let failure = RetryPolicy.failure(status: status, code: APIErrorCode(body: data))
             let retryAfter = RetryPolicy.retryAfter(header: response.value(forHTTPHeaderField: "Retry-After"))
-            guard let delay = RetryPolicy.delay(afterAttempt: attempt, failure: failure, retryAfter: retryAfter) else {
+            guard let delay = RetryPolicy.delay(afterAttempt: attempt, status: status, retryAfter: retryAfter) else {
                 let taken = status == 409 ? try? JSONDecoder().decode(TakenID.self, from: data) : nil
                 throw BackendError(failure, retryAfter: retryAfter, status: status, takenID: taken?.id)
             }

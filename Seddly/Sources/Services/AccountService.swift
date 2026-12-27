@@ -248,7 +248,7 @@ private final class AppleReauthorization: NSObject {
     }
 }
 
-extension AppleReauthorization: @preconcurrency ASAuthorizationControllerDelegate {
+extension AppleReauthorization: ASAuthorizationControllerDelegate {
     func authorizationController(
         controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization
     ) {
@@ -266,7 +266,7 @@ extension AppleReauthorization: @preconcurrency ASAuthorizationControllerDelegat
     }
 }
 
-extension AppleReauthorization: @preconcurrency ASAuthorizationControllerPresentationContextProviding {
+extension AppleReauthorization: ASAuthorizationControllerPresentationContextProviding {
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
         let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
         return windows.first ?? ASPresentationAnchor()

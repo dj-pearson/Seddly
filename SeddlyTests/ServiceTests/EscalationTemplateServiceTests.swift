@@ -69,4 +69,18 @@ struct DisputePDFTests {
             #expect(document.page(at: index)?.string?.contains("Not legal advice") == true)
         }
     }
+
+    @Test("A summary that Claude wrote says so on every page")
+    func aiLabel() throws {
+        let text = Array(repeating: "They promised to fix the heater by Friday.", count: 400).joined(separator: " ")
+        let data = DisputePDF.data(for: DisputeSummary(entityName: "Acme", text: text, isWrittenByAI: true))
+        let document = try #require(PDFDocument(data: data))
+        for index in 0 ..< document.pageCount {
+            let page = document.page(at: index)?.string ?? ""
+            #expect(page.contains("Written by AI (Anthropic Claude)"))
+            #expect(!page.contains("factual timeline"))
+        }
+        let local = DisputeSummary(entityName: "Acme", text: "Fix the heater")
+        #expect(!DisputePDF.footer(for: local).contains("AI"))
+    }
 }

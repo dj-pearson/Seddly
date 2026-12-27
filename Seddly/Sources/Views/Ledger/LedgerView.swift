@@ -6,6 +6,7 @@ import SwiftUI
 struct LedgerView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.undoManager) private var undoManager
     @Environment(AppServices.self) private var services
     @Environment(SubscriptionService.self) private var subscription
     @Query(sort: \LocalCommitment.createdAt, order: .reverse) private var commitments: [LocalCommitment]
@@ -46,6 +47,7 @@ struct LedgerView: View {
                 // Clears the "New" tags for the next visit.
                 if phase == .background { lastViewed = Date.now.timeIntervalSinceReferenceDate }
             }
+            .onChange(of: undoManager, initial: true) { _, manager in viewModel.undoManager = manager }
     }
 
     @ViewBuilder
@@ -73,6 +75,7 @@ struct LedgerView: View {
             }
         }
         .searchable(text: $viewModel.searchText, prompt: "Search commitments")
+        .modifier(SearchShortcut())
         .toolbar { LedgerToolbar(flow: flow, viewModel: viewModel, isEmpty: commitments.isEmpty, onAdd: add) }
         .safeAreaInset(edge: .bottom) {
             LedgerNoticeSlot(
@@ -400,6 +403,7 @@ private struct LedgerToolbar: ToolbarContent {
                 Button("Done") { viewModel.clearSelection() }
             } else {
                 Button(action: onAdd) { Label("Add commitment", systemImage: "plus") }
+                    .keyboardShortcut("n", modifiers: .command)
                     .accessibilityIdentifier("ledger.add")
             }
         }
@@ -439,6 +443,34 @@ private struct LedgerToolbar: ToolbarContent {
         }
         .accessibilityValue(viewModel.hasActiveFilters ? Text("\(viewModel.activeFilterCount) active") : Text(verbatim: ""))
         .accessibilityIdentifier("ledger.filter")
+    }
+}
+
+/// ⌘F puts the cursor in the search field. It needs iOS 18 to move the focus.
+private struct SearchShortcut: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.modifier(FocusingSearchShortcut())
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 18, *)
+private struct FocusingSearchShortcut: ViewModifier {
+    @FocusState private var isSearching: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .searchFocused($isSearching)
+            .background {
+                // Invisible, but listed when ⌘ is held on a hardware keyboard.
+                Button("Search") { isSearching = true }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
     }
 }
 

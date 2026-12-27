@@ -149,7 +149,9 @@ struct EntityProfileView: View {
         isWriting = true
         defer { isWriting = false }
         do {
-            summary = DisputeSummary(entityName: entity.name, text: try await services.disputeSummary(for: entity))
+            summary = DisputeSummary(
+                entityName: entity.name, text: try await services.disputeSummary(for: entity), isWrittenByAI: true
+            )
         } catch {
             summary = localSummary(because: error.localizedDescription)
         }
@@ -162,4 +164,6 @@ struct DisputeSummary: Identifiable {
     let text: String
     /// Why this is the version made on the device, if AI was asked for.
     var problem: String?
+    /// Claude wrote it. Otherwise it was put together from the records.
+    var isWrittenByAI = false
 }

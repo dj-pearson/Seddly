@@ -38,6 +38,14 @@ struct FixtureTests {
     func extraction() throws {
         let request = try Self.json("extract-commitments", "request")
         #expect(Self.same(try Self.encoded(Self.decode(ExtractionRequest.self, request)), request))
+        let dated = try Self.json("extract-commitments", "request_with_dates")
+        let decoded = try Self.decode(ExtractionRequest.self, dated)
+        #expect(Self.same(try Self.encoded(decoded), dated))
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        // 18 December in Los Angeles, already the 19th in UTC.
+        let taken = try #require(ISO8601DateFormatter().date(from: "2026-12-19T05:00:00Z"))
+        let built = ExtractionRequest(text: decoded.text, capturedAt: taken, timeZone: losAngeles, now: taken)
+        #expect(built == decoded)
 
         let response = try Self.decode(ExtractionResponse.self, Self.json("extract-commitments", "response"))
         let first = try #require(response.commitments.first)

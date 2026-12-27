@@ -21,6 +21,8 @@ final class ManualEntryViewModel {
     /// What the form showed at first. Only what differs is written, because a
     /// sync may have changed the rest while the form was open.
     private var shown: Values?
+    /// The empty form, to tell whether a new one has been filled in.
+    private var blank: Values?
     private let locale: Locale
     /// The whole message, when the form was filled from copied text.
     private var pastedText: String?
@@ -31,7 +33,10 @@ final class ManualEntryViewModel {
     init(editing original: LocalCommitment? = nil, locale: Locale = .current) {
         self.original = original
         self.locale = locale
-        guard let original else { return }
+        guard let original else {
+            blank = values
+            return
+        }
         entityName = original.entityName
         summary = original.summary
         deadline = original.deadline
@@ -43,7 +48,7 @@ final class ManualEntryViewModel {
         shown = values
     }
 
-    private struct Values {
+    private struct Values: Equatable {
         var entityName: String
         var summary: String
         var deadline: Date?
@@ -69,6 +74,10 @@ final class ManualEntryViewModel {
     private func text(for amount: Decimal) -> String {
         amount.formatted(.number.grouping(.never).precision(.fractionLength(0...2)).locale(locale))
     }
+
+    /// True once something was typed or chosen, so closing the form would
+    /// lose it.
+    var hasChanges: Bool { values != (shown ?? blank) }
 
     // MARK: - Checking
 

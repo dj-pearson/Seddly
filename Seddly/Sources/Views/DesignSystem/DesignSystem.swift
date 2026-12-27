@@ -40,6 +40,20 @@ enum SeddlyMotion {
     }
 }
 
+// MARK: - Announcements
+
+@MainActor
+enum SeddlyAnnouncement {
+    /// Tells VoiceOver that something finished, without moving focus.
+    /// - Parameter isImportant: Speaks over other speech, also when focus
+    ///   moves at the same moment.
+    static func post(_ text: String, isImportant: Bool = false) {
+        var speech = AttributedString(text)
+        if isImportant { speech.accessibilitySpeechAnnouncementPriority = .high }
+        AccessibilityNotification.Announcement(speech).post()
+    }
+}
+
 // MARK: - Tag
 
 /// Small label on a pale background, for statuses.

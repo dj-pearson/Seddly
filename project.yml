@@ -106,6 +106,8 @@ targets:
       - path: Seddly/Sources/Models
       - path: Seddly/Resources/Localizable.xcstrings
       - path: Seddly/Sources/Intents/CommitmentStatusIntents.swift
+      # The Lock Screen families look like the watch complication.
+      - path: SeddlyWatchComplication/AccessoryCountView.swift
     settings:
       base:
         INFOPLIST_FILE: SeddlyWidget/Info.plist

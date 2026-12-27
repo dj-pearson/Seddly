@@ -20,6 +20,24 @@ final class SeddlyUITests: XCTestCase {
     }
 
     @MainActor
+    /// Taps until the field has the keyboard, then types. On a busy simulator
+    /// the first tap can land before the field is ready to take focus.
+    private func type(_ text: String, into field: XCUIElement) {
+        for _ in 0..<3 {
+            field.tap()
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+            _ = field.waitForExistence(timeout: 1)
+        }
+        field.typeText(text)
+    }
+
+    /// On iPad the tabs sit in a floating bar at the top, which isn't a tab bar
+    /// to XCUITest, so fall back to any button with that name.
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let inTabBar = app.tabBars.buttons[name]
+        return inTabBar.exists ? inTabBar : app.buttons[name].firstMatch
+    }
+
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }
@@ -58,11 +76,9 @@ final class SeddlyUITests: XCTestCase {
 
         let name = element("entry.name", in: app)
         assertAppears(name)
-        name.tap()
-        name.typeText("Harbor Repairs")
+        type("Harbor Repairs", into: name)
         let promise = element("entry.summary", in: app)
-        promise.tap()
-        promise.typeText("Refund the order")
+        type("Refund the order", into: promise)
         app.buttons["entry.save"].tap()
 
         assertAppears(row("Harbor Repairs", in: app), "The saved commitment should be in the ledger")
@@ -95,8 +111,7 @@ final class SeddlyUITests: XCTestCase {
         let search = app.searchFields.firstMatch
         if !search.exists { app.swipeDown() }
         assertAppears(search)
-        search.tap()
-        search.typeText("lease")
+        type("lease", into: search)
         assertAppears(row("Send the signed lease", in: app))
         XCTAssertFalse(row("Fix the heater", in: app).exists)
         XCTAssertEqual(element("ledger.results", in: app).label, "Showing 1 of 3")
@@ -134,7 +149,7 @@ final class SeddlyUITests: XCTestCase {
     func testDeletingAllDataEmptiesTheLedger() {
         let app = launch(samples: true)
         assertAppears(row("Fix the heater", in: app))
-        app.tabBars.buttons["Settings"].tap()
+        tab("Settings", in: app).tap()
         // AI analysis comes with Pro, so its switches must not appear here.
         assertAppears(element("settings.subscription", in: app))
         XCTAssertFalse(element("settings.sendWithoutAsking", in: app).exists)
@@ -145,7 +160,7 @@ final class SeddlyUITests: XCTestCase {
         app.alerts.buttons["Delete everything"].tap()
         assertAppears(app.alerts["Everything is deleted"])
         app.alerts.buttons["OK"].tap()
-        app.tabBars.buttons["Ledger"].tap()
+        tab("Ledger", in: app).tap()
         assertAppears(element("ledger.empty.add", in: app))
     }
 

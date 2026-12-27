@@ -24,6 +24,19 @@ struct SubscriptionServiceTests {
         #expect(Outcome.cancelled.message == nil)
     }
 
+    @Test("Without a backend the paid plans are hidden and can't be bought")
+    func notSold() async {
+        let service = SubscriptionService(accountToken: { UUID() }, sellsPaidPlans: false)
+        await service.loadPlans()
+        #expect(service.planLoad == .failed(SubscriptionService.notSoldMessage))
+        #expect(service.plans.isEmpty)
+        let plan = SubscriptionPlan(
+            id: AppConstants.SubscriptionProductID.proMonthly, tier: .pro, period: .monthly, price: 4.99,
+            displayPrice: "$4.99", monthlyEquivalent: nil, freeTrial: nil
+        )
+        #expect(await service.purchase(plan) == .failed(SubscriptionService.notSoldMessage))
+    }
+
     @Test("Terms name the price, the period and the trial")
     func renewalTerms() {
         let plan = SubscriptionPlan(

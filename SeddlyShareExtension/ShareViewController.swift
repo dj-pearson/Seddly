@@ -1,4 +1,3 @@
-import ImageIO
 import SwiftData
 import SwiftUI
 import UIKit
@@ -38,6 +37,8 @@ final class ShareViewController: UIViewController {
     private let detailLabel = UILabel()
     private let doneButton = UIButton(configuration: .borderedProminent())
     private let retryButton = UIButton(configuration: .bordered())
+    private let cancelButton = UIButton(configuration: .bordered())
+    private let scrollView = UIScrollView()
 
     private var total = Outcome()
     private var work: Task<Void, Never>?
@@ -61,6 +62,12 @@ final class ShareViewController: UIViewController {
             show(.failed(String(localized: "Seddly reads images, and this item doesn't contain one.")))
             return
         }
+        // A store the app hasn't created or updated yet is left to the app,
+        // before any image is read.
+        if case .failure(let error) = SharedModelContainer.shared {
+            show(.failed(error.localizedDescription))
+            return
+        }
         work = Task { await process(providers) }
     }
 
@@ -73,6 +80,7 @@ final class ShareViewController: UIViewController {
             show(.working(done: index, total: providers.count))
             do {
                 let text = try await text(of: provider)
+                if Task.isCancelled { return }
                 if text.isEmpty {
                     total.unreadable += 1
                 } else {
@@ -87,39 +95,34 @@ final class ShareViewController: UIViewController {
         }
         show(.finished(total))
         guard total.remaining.isEmpty, total.unreadable == 0, total.held == 0 else { return }
+        // A VoiceOver user may still be listening to the result: they close it.
+        guard !UIAccessibility.isVoiceOverRunning else { return }
         try? await Task.sleep(for: .seconds(2))
-        if !Task.isCancelled { close() }
+        if !Task.isCancelled, !UIAccessibility.isVoiceOverRunning { close() }
     }
 
     private func text(of provider: NSItemProvider) async throws -> String {
-        let data = try await imageData(of: provider)
-        guard let image = await Self.downsampled(data) else { throw ServiceFailure.unreadableImage }
+        let image = try await thumbnail(of: provider)
         return try await TextRecognizer.text(in: image)
     }
 
-    private func imageData(of provider: NSItemProvider) async throws -> Data {
+    /// Reads the image from a file instead of loading it into memory, which an
+    /// extension has little of. Only the downsampled bitmap is decoded.
+    private func thumbnail(of provider: NSItemProvider) async throws -> UIImage {
         try await withCheckedThrowingContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { @Sendable data, error in
-                if let data {
-                    continuation.resume(returning: data)
-                } else {
+            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { @Sendable url, error in
+                guard let url else {
                     continuation.resume(throwing: error ?? ServiceFailure.unreadableImage)
+                    return
+                }
+                // The file is removed when this returns, so it is read here.
+                if let image = autoreleasepool(invoking: { TextRecognizer.downsampledImage(at: url) }) {
+                    continuation.resume(returning: image)
+                } else {
+                    continuation.resume(throwing: ServiceFailure.unreadableImage)
                 }
             }
         }
-    }
-
-    /// At most 3000 pixels on the longer side: a full iPhone screenshot stays
-    /// sharp, and a huge photo never gets decoded at full size.
-    nonisolated private static func downsampled(_ data: Data) async -> UIImage? {
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 3_000,
-        ]
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: image)
     }
 
     private func save(_ item: Item) throws {
@@ -176,8 +179,6 @@ final class ShareViewController: UIViewController {
             label.textAlignment = .center
             label.adjustsFontForContentSizeCategory = true
         }
-        spinner.accessibilityLabel = String(localized: "Saving")
-
         doneButton.setTitle(String(localized: "Done"), for: .normal)
         doneButton.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
         retryButton.setTitle(String(localized: "Try again"), for: .normal)
@@ -185,18 +186,42 @@ final class ShareViewController: UIViewController {
             guard let self else { return }
             self.start(with: self.total.remaining.isEmpty ? self.sharedProviders() : self.total.remaining)
         }, for: .touchUpInside)
+        cancelButton.setTitle(String(localized: "Cancel"), for: .normal)
+        cancelButton.addAction(UIAction { [weak self] _ in self?.cancel() }, for: .touchUpInside)
+        for button in [doneButton, retryButton, cancelButton] {
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.configuration?.titleLineBreakMode = .byWordWrapping
+        }
 
-        let stack = UIStackView(arrangedSubviews: [spinner, titleLabel, detailLabel, retryButton, doneButton])
+        let stack = UIStackView(arrangedSubviews: [spinner, titleLabel, detailLabel, retryButton, doneButton, cancelButton])
         stack.axis = .vertical
         stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        // Scrolls at the largest text sizes, so the buttons stay reachable.
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.alwaysBounceVertical = false
+        view.addSubview(scrollView)
+        scrollView.addSubview(stack)
+        let content = scrollView.contentLayoutGuide
+        let frame = scrollView.frameLayoutGuide
+        // Centred while it fits, taller than the screen when it doesn't.
+        let fillsScreen = content.heightAnchor.constraint(equalTo: frame.heightAnchor)
+        fillsScreen.priority = .defaultLow
         NSLayoutConstraint.activate([
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            content.widthAnchor.constraint(equalTo: frame.widthAnchor),
+            content.heightAnchor.constraint(greaterThanOrEqualTo: frame.heightAnchor),
+            fillsScreen,
+            stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            stack.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor, constant: 16),
             stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor, constant: -16),
             doneButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            cancelButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
         ])
     }
 
@@ -208,8 +233,11 @@ final class ShareViewController: UIViewController {
                 ? String(localized: "Reading your image…")
                 : String(localized: "Reading \((done + 1).formatted()) of \(count.formatted())…")
             detailLabel.text = nil
+            // The spinner says what the title says.
+            spinner.accessibilityLabel = titleLabel.text
             doneButton.isHidden = true
             retryButton.isHidden = true
+            cancelButton.isHidden = false
         case .finished(let result):
             spinner.stopAnimating()
             titleLabel.text = result.saved + result.queued + result.held > 0
@@ -217,6 +245,7 @@ final class ShareViewController: UIViewController {
             detailLabel.text = Self.details(result)
             doneButton.isHidden = false
             retryButton.isHidden = result.remaining.isEmpty
+            cancelButton.isHidden = true
             UIAccessibility.post(notification: .screenChanged, argument: titleLabel)
         case .failed(let reason):
             spinner.stopAnimating()
@@ -224,6 +253,8 @@ final class ShareViewController: UIViewController {
             detailLabel.text = reason
             doneButton.isHidden = false
             retryButton.isHidden = true
+            cancelButton.isHidden = true
+            UIAccessibility.post(notification: .screenChanged, argument: titleLabel)
         }
     }
 
@@ -247,5 +278,11 @@ final class ShareViewController: UIViewController {
     private func close() {
         work?.cancel()
         extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    /// Stops after the current image. What was saved before stays saved.
+    private func cancel() {
+        work?.cancel()
+        extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
     }
 }

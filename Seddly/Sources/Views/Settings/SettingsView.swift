@@ -328,11 +328,13 @@ private struct DeleteSection: View {
             Button(role: .destructive) {
                 isConfirming = true
             } label: {
-                LabeledContent {
-                    if isDeleting { ProgressView() }
-                } label: {
+                // A plain HStack: inside LabeledContent the row became static
+                // text, and lost its button trait and identifier.
+                HStack {
                     Text(hasAccount ? "Delete account and all data" : "Delete all data")
                         .foregroundStyle(SeddlyColors.overdue)
+                    Spacer()
+                    if isDeleting { ProgressView() }
                 }
             }
             .disabled(isDeleting)

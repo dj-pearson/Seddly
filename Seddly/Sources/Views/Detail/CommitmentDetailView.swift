@@ -336,6 +336,10 @@ struct CommitmentDetailView: View {
             try await ReminderScheduler.scheduleCustom(
                 for: commitment.id, title: commitment.entityName, body: commitment.summary, at: date
             )
+        } catch let error as ReminderScheduler.CustomReminderError {
+            // Trying the same again wouldn't help.
+            problem = Problem(message: error.localizedDescription)
+            return
         } catch {
             problem = Problem(message: String(localized: "The reminder wasn't set: \(error.localizedDescription) Try again."))
             return

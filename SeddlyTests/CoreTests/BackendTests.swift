@@ -280,7 +280,14 @@ struct BackendTests {
     @Test("Failures are typed and retried only when that can help", arguments: [
         (403, "subscription_required", ServiceFailure.subscriptionRequired, 1),
         (400, "invalid_request", .invalidRequest, 1),
+        (422, "model_output_invalid", .modelOutputInvalid, 1),
+        (404, "not_found", .invalidRequest, 1),
+        (405, "method_not_allowed", .invalidRequest, 1),
+        (429, "rate_limited", .rateLimited, 3),
+        (500, "internal", .serviceUnavailable, 3),
         (502, "ai_unavailable", .serviceUnavailable, 3),
+        (503, "ai_unavailable", .serviceUnavailable, 3),
+        (504, "internal", .serviceUnavailable, 3),
     ])
     func failures(status: Int, code: String, expected: ServiceFailure, calls: Int) async throws {
         let transport = FakeTransport { request, _ in
@@ -297,6 +304,39 @@ struct BackendTests {
             #expect(error.status == status)
         }
         #expect(await transport.requests.count == calls + 1)
+    }
+
+    @Test("A dropped connection is tried again, no connection is not", arguments: [
+        (URLError.Code.networkConnectionLost, 3, ServiceFailure.offline),
+        (.notConnectedToInternet, 1, .offline),
+        (.timedOut, 1, .serviceUnavailable),
+    ])
+    func networkErrors(code: URLError.Code, calls: Int, expected: ServiceFailure) async throws {
+        let transport = FakeTransport { request, _ in
+            guard request.url?.path == "/auth/v1/signup" else { throw URLError(code) }
+            return (200, Self.token("a", refresh: "r"), [:])
+        }
+        let client = client(transport)
+        try await client.auth.ensureSession()
+        await #expect(throws: BackendError(expected)) { try await client.extractCommitments(from: "hello") }
+        #expect(await transport.requests.count == calls + 1)
+    }
+
+    @Test("The extraction request names the screenshot's day and time zone")
+    func extractionDates() async throws {
+        let transport = FakeTransport { request, _ in
+            request.url?.path == "/auth/v1/signup"
+                ? (200, Self.token("a", refresh: "r"), [:]) : (200, #"{"commitments": [], "rejected": []}"#, [:])
+        }
+        let client = client(transport)
+        try await client.auth.ensureSession()
+        // 23:30 UTC on 1 March is already 2 March in Tokyo.
+        let taken = try #require(ISO8601DateFormatter().date(from: "2026-03-01T23:30:00Z"))
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        _ = try await client.extractCommitments(from: "hello", capturedAt: taken, timeZone: tokyo)
+        let body = try #require(await transport.requests.last?.httpBody)
+        let sent = try JSONDecoder().decode([String: String].self, from: body)
+        #expect(sent == ["text": "hello", "reference_date": "2026-03-02", "time_zone": "Asia/Tokyo"])
     }
 
     @Test("Account deletion needs the server's confirmation", arguments: [true, false])

@@ -6,6 +6,36 @@ import Testing
 @MainActor
 @Suite("ManualEntryViewModel Tests")
 struct ManualEntryViewModelTests {
+    @Test("A new form has changes once something is typed or chosen")
+    func newFormChanges() {
+        let vm = ManualEntryViewModel()
+        #expect(!vm.hasChanges)
+        vm.entityName = "Landlord"
+        #expect(vm.hasChanges)
+        vm.entityName = "  "
+        #expect(!vm.hasChanges)
+        vm.hasDeadline = true
+        #expect(vm.hasChanges)
+        vm.hasDeadline = false
+        vm.category = .housing
+        #expect(vm.hasChanges)
+    }
+
+    @Test("An edited form has changes only where it differs")
+    func editChanges() {
+        let original = LocalCommitment(
+            entityName: "Landlord", summary: "Fix the AC", fullText: "Fix the AC", deadline: TestStore.days(3)
+        )
+        let vm = ManualEntryViewModel(editing: original)
+        #expect(!vm.hasChanges)
+        vm.summary = "Fix the AC and the heater"
+        #expect(vm.hasChanges)
+        vm.summary = "Fix the AC"
+        #expect(!vm.hasChanges)
+        vm.notes = "Called twice"
+        #expect(vm.hasChanges)
+    }
+
     @Test("Validation requires entity name and summary")
     func validation() {
         let vm = ManualEntryViewModel()

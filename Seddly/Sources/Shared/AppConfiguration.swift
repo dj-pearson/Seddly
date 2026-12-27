@@ -13,7 +13,36 @@ enum AppConfiguration {
         return BackendConfiguration(url: url, anonKey: key, functionsURL: functions)
     }()
 
+    static var isReleaseBuild: Bool {
+        #if DEBUG
+        false
+        #else
+        true
+        #endif
+    }
+
+    /// Pro and Pro+ are sold only when the AI and sync they pay for can work.
+    /// Debug builds keep selling, for StoreKit testing without a backend.
+    static func sellsPaidPlans(isRelease: Bool = isReleaseBuild, backend: BackendConfiguration? = backend) -> Bool {
+        !isRelease || backend != nil
+    }
+
+    /// Says loudly, once at launch, that this build can't deliver paid plans.
+    static func reportMissingBackend() {
+        guard !sellsPaidPlans() else { return }
+        AppLogger.general.fault(
+            "Release build without SUPABASE_URL/SUPABASE_KEY: Pro and Pro+ are hidden. Fill in Seddly/Config/Release.xcconfig."
+        )
+    }
+
     static let termsURL = website("/terms")
+    /// Apple's standard licence, which applies to subscriptions bought in the app.
+    static let appleEULAURL: URL = {
+        guard let url = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") else {
+            preconditionFailure("Not a valid address")
+        }
+        return url
+    }()
     /// What leaves the device, in plain words.
     static let privacyURL = website("/privacy")
     static let privacyPolicyURL = website("/privacy/legal")

@@ -29,6 +29,8 @@
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
 
+    <!-- One window only: AppLock covers just the first scene, and DeepLinkRouter
+         hands each link to a single ledger. Both need per-scene state first. -->
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>
@@ -55,7 +57,7 @@
     </array>
 
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Seddly reads your Screenshots album to find promises and deadlines. It doesn't read your other photos.</string>
+    <string>Seddly looks only at your Screenshots album, to find the promises and deadlines in it.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Seddly adds the deadlines you choose to your calendar, and changes or removes them when you do.</string>
     <key>NSFaceIDUsageDescription</key>

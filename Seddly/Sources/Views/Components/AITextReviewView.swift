@@ -5,12 +5,18 @@ struct AITextReviewView: View {
     /// Called with the text to send, or nil to save it without AI.
     let onFinish: (String?) -> Void
     @State private var text: String
+    @State private var isConfirmingDiscard = false
     @Environment(\.dismiss) private var dismiss
+    private let originalText: String
 
     init(text: String, onFinish: @escaping (String?) -> Void) {
         self.onFinish = onFinish
+        originalText = text
         _text = State(initialValue: text)
     }
+
+    /// "Later" keeps the screenshot's text as it was, not the edits.
+    private var hasChanges: Bool { text != originalText }
 
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -49,9 +55,18 @@ struct AITextReviewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Later") { dismiss() }
+                    Button("Later") {
+                        if hasChanges { isConfirmingDiscard = true } else { dismiss() }
+                    }
+                    .confirmationDialog("Discard changes?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
+                        Button("Discard changes", role: .destructive) { dismiss() }
+                        Button("Keep editing", role: .cancel) {}
+                    } message: {
+                        Text("Your edits are lost. You can review the text again later.")
+                    }
                 }
             }
+            .interactiveDismissDisabled(hasChanges)
         }
     }
 }

@@ -117,6 +117,13 @@ final class SyncCoordinator {
 
     func resume() { isPaused = false }
 
+    /// Stops the sync that is running, as `pause` does, without pausing the
+    /// next one. Unsent rows stay pending.
+    func cancelRunning() {
+        scheduled?.cancel()
+        running?.cancel()
+    }
+
     /// Ends syncing after a sign-out. Whose rows these are is remembered: if
     /// the same user returns, sync continues, and `prepare` handles another.
     func stop() {

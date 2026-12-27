@@ -18,10 +18,15 @@ struct DisputeSummaryView: View {
                     Text("Dispute summary: \(summary.entityName)")
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
+                    if summary.isWrittenByAI {
+                        Label("Written by AI (Anthropic Claude). Check it before you rely on it.", systemImage: "sparkles")
+                            .font(.subheadline)
+                            .foregroundStyle(SeddlyColors.muted)
+                    }
                     Text(summary.text)
                         .textSelection(.enabled)
                     Divider()
-                    Text(DisputePDF.footer)
+                    Text(DisputePDF.footer(for: summary))
                         .font(.footnote)
                         .foregroundStyle(SeddlyColors.muted)
                     if let problem { FormMessage(text: problem) }
@@ -29,7 +34,8 @@ struct DisputeSummaryView: View {
                         ShareLink(item: pdf) { Text("Share PDF") }
                             .buttonStyle(.seddlyPrimary)
                     }
-                    ShareLink(item: summary.text) { Text("Share as text") }
+                    // The label travels with the text.
+                    ShareLink(item: summary.text + "\n\n" + DisputePDF.footer(for: summary)) { Text("Share as text") }
                         .buttonStyle(.seddlySecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

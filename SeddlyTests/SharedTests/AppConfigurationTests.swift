@@ -16,6 +16,14 @@ struct AppConfigurationTests {
         #expect(!AppConfiguration.isPlaceholder(value))
     }
 
+    @Test("A Release build without a backend doesn't sell paid plans")
+    func paidPlans() {
+        let backend = BackendConfiguration(url: URL(string: "https://abcdefgh.supabase.co")!, anonKey: "key")
+        #expect(!AppConfiguration.sellsPaidPlans(isRelease: true, backend: nil))
+        #expect(AppConfiguration.sellsPaidPlans(isRelease: true, backend: backend))
+        #expect(AppConfiguration.sellsPaidPlans(isRelease: false, backend: nil))
+    }
+
     @Test("Legal pages are on the website over HTTPS")
     func legalPages() {
         #expect(AppConfiguration.termsURL.absoluteString == "https://seddly.com/terms")

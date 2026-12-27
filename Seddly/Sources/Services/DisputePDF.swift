@@ -2,7 +2,13 @@ import UIKit
 
 /// Lays out a dispute summary on US Letter pages.
 enum DisputePDF {
-    static let footer = String(localized: "A factual timeline of recorded commitments. Not legal advice.")
+    /// Under every page, and under the summary in the app. A summary that
+    /// Claude wrote says so, because it can get things wrong.
+    static func footer(for summary: DisputeSummary) -> String {
+        summary.isWrittenByAI
+            ? String(localized: "Written by AI (Anthropic Claude). Check it before you rely on it. Not legal advice.")
+            : String(localized: "A factual timeline of recorded commitments. Not legal advice.")
+    }
 
     private static let page = CGRect(x: 0, y: 0, width: 612, height: 792)
     private static let margin: CGFloat = 54
@@ -34,7 +40,8 @@ enum DisputePDF {
         UIGraphicsPDFRenderer(bounds: page).pdfData { context in
             let width = page.width - margin * 2
             let bottom = page.height - margin - 24
-            var y = beginPage(context)
+            let note = footer(for: summary)
+            var y = beginPage(context, footer: note)
 
             let title = String(localized: "Dispute summary: \(summary.entityName)")
             y += draw(title, font: .boldSystemFont(ofSize: 20), color: Ink.text, y: y, width: width) + 4
@@ -47,7 +54,7 @@ enum DisputePDF {
             for piece in summary.text.components(separatedBy: "\n").flatMap(pieces) {
                 let font = UIFont.systemFont(ofSize: 11)
                 let height = piece.isEmpty ? 8 : self.height(of: piece, font: font, width: width)
-                if y + height > bottom { y = beginPage(context) }
+                if y + height > bottom { y = beginPage(context, footer: note) }
                 if !piece.isEmpty { draw(piece, font: font, color: Ink.text, y: y, width: width) }
                 y += height + 3
             }
@@ -71,7 +78,7 @@ enum DisputePDF {
     }
 
     /// Returns where the text starts.
-    private static func beginPage(_ context: UIGraphicsPDFRendererContext) -> CGFloat {
+    private static func beginPage(_ context: UIGraphicsPDFRendererContext, footer: String) -> CGFloat {
         context.beginPage()
         let y = page.height - margin
         line(at: y - 8)

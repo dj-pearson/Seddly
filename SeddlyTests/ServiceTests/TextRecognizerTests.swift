@@ -27,6 +27,25 @@ struct TextRecognizerTests {
         #expect(try await TextRecognizer.text(in: Self.image("")).isEmpty)
     }
 
+    @Test("Large image files are decoded downsampled")
+    func downsamples() throws {
+        let size = CGSize(width: 4_000, height: 1_000)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        try data.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let image = try #require(TextRecognizer.downsampledImage(at: url))
+        let cgImage = try #require(image.cgImage)
+        #expect(max(cgImage.width, cgImage.height) == TextRecognizer.maxPixelSize)
+        #expect(TextRecognizer.downsampledImage(at: url.appendingPathExtension("missing")) == nil)
+    }
+
     @Test("Many images at once all finish")
     func parallel() async throws {
         let count = try await withThrowingTaskGroup(of: Bool.self) { group in

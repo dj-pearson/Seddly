@@ -101,9 +101,13 @@ struct SeddlyWidgetEntryView: View {
         if entry.isAvailable {
             switch family {
             case .systemMedium: medium
-            case .systemLarge: large
+            case .systemLarge: large(rows: 4)
+            case .systemExtraLarge: large(rows: 5)
+            case .accessoryCircular, .accessoryRectangular, .accessoryInline: accessory
             default: small
             }
+        } else if family == .accessoryInline {
+            Text("Open Seddly")
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: "exclamationmark.triangle")
@@ -114,16 +118,35 @@ struct SeddlyWidgetEntryView: View {
         }
     }
 
+    /// The Lock Screen, as on the watch.
+    private var accessory: some View {
+        let urgent = entry.topCommitments.first { $0.isOverdue } ?? entry.topCommitments.first
+        return AccessoryCountView(
+            overdueCount: entry.overdueCount, openCount: entry.openCount,
+            urgentName: urgent?.entityName, urgentSummary: urgent?.summary
+        )
+        .widgetURL(urgent?.url)
+    }
+
     private var small: some View {
         VStack(alignment: .leading, spacing: 0) {
             name
             Spacer(minLength: 0)
-            count
-            if let next = entry.topCommitments.first {
-                Text(next.entityName)
-                    .font(.footnote)
-                    .foregroundStyle(SeddlyColors.muted)
-                    .lineLimit(1)
+            if entry.openCount == 0 {
+                Image(systemName: "checkmark.circle")
+                    .font(.title2)
+                    .foregroundStyle(SeddlyColors.fulfilled)
+                    .widgetAccentable()
+                    .accessibilityHidden(true)
+                nothingOpen
+            } else {
+                count
+                if let next = entry.topCommitments.first {
+                    Text(next.entityName)
+                        .font(.footnote)
+                        .foregroundStyle(SeddlyColors.muted)
+                        .lineLimit(1)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,7 +170,7 @@ struct SeddlyWidgetEntryView: View {
         }
     }
 
-    private var large: some View {
+    private func large(rows: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 name
@@ -155,7 +178,7 @@ struct SeddlyWidgetEntryView: View {
                 count
             }
             if entry.topCommitments.isEmpty { nothingOpen }
-            ForEach(entry.topCommitments.prefix(4)) { commitment in
+            ForEach(entry.topCommitments.prefix(rows)) { commitment in
                 Divider()
                 HStack(spacing: 8) {
                     CommitmentLink(url: commitment.url) { WidgetRow(commitment: commitment) }
@@ -163,6 +186,7 @@ struct SeddlyWidgetEntryView: View {
                         Image(systemName: "checkmark.circle")
                             .font(.title2)
                             .foregroundStyle(SeddlyColors.fulfilled)
+                            .widgetAccentable()
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -178,12 +202,14 @@ struct SeddlyWidgetEntryView: View {
         Text(verbatim: "Seddly")
             .font(.footnote.weight(.semibold))
             .foregroundStyle(SeddlyColors.accentText)
+            .widgetAccentable()
     }
 
     private var count: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(entry.overdueCount > 0 ? entry.overdueCount : entry.openCount, format: .number)
                 .font(.title.bold())
+                .widgetAccentable()
             Text(entry.overdueCount > 0 ? "overdue" : "open")
                 .font(.footnote)
         }
@@ -244,7 +270,10 @@ struct SeddlyWidget: Widget {
         }
         .configurationDisplayName("Commitments")
         .description("See open and overdue commitments at a glance.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies([
+            .systemSmall, .systemMedium, .systemLarge, .systemExtraLarge,
+            .accessoryCircular, .accessoryRectangular, .accessoryInline,
+        ])
     }
 }
 
@@ -261,3 +290,5 @@ struct SeddlyWidgetBundle: WidgetBundle {
 #Preview(as: .systemSmall) { SeddlyWidget() } timeline: { SeddlyWidgetEntry.example }
 #Preview(as: .systemMedium) { SeddlyWidget() } timeline: { SeddlyWidgetEntry.example }
 #Preview(as: .systemLarge) { SeddlyWidget() } timeline: { SeddlyWidgetEntry.example }
+#Preview(as: .accessoryRectangular) { SeddlyWidget() } timeline: { SeddlyWidgetEntry.example }
+#Preview(as: .systemSmall) { SeddlyWidget() } timeline: { SeddlyWidgetEntry(date: .now) }

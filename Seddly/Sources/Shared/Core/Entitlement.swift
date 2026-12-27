@@ -17,9 +17,9 @@ enum SubscriptionTier: String, Codable, Comparable, Sendable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .free: "Free"
-        case .pro: "Pro"
-        case .proPlus: "Pro+"
+        case .free: String(localized: "Free")
+        case .pro: String(localized: "Pro")
+        case .proPlus: String(localized: "Pro+")
         }
     }
 

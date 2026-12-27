@@ -36,3 +36,31 @@ enum LedgerNotice: Equatable, Sendable {
         return nil
     }
 }
+
+// MARK: - Assistive technologies
+
+extension LedgerNotice {
+    /// What VoiceOver says when the notice changes. Only work that starts or
+    /// finishes is spoken; the rest is there to be found.
+    static func announcement(from old: LedgerNotice?, to new: LedgerNotice?) -> String? {
+        guard old != new else { return nil }
+        switch new {
+        case .processing:
+            return String(localized: "Reading screenshots…")
+        case .found(let count):
+            return String(localized: "Found \(count) new commitments")
+        case .review(let count) where old == .processing:
+            return String(localized: "\(count) items to review")
+        case .approveTexts(let count) where old == .processing:
+            return String(localized: "\(count) texts wait for your OK before AI analysis")
+        default:
+            return old == .processing ? String(localized: "Finished reading screenshots") : nil
+        }
+    }
+
+    /// How long the undo bar stays. Nil keeps it until the next change, for
+    /// people who need longer to reach it with VoiceOver or Switch Control.
+    static func undoLifetime(isVoiceOverRunning: Bool, isSwitchControlRunning: Bool) -> Duration? {
+        isVoiceOverRunning || isSwitchControlRunning ? nil : .seconds(10)
+    }
+}

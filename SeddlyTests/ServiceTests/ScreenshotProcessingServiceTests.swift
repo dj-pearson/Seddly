@@ -10,11 +10,13 @@ struct ScreenshotProcessingServiceTests {
     @MainActor
     private final class FakeAI {
         var sent: [String] = []
+        var dates: [Date] = []
         var failure: BackendError?
         var answer: [ExtractedCommitment] = []
 
-        func extract(_ text: String) throws -> [ExtractedCommitment] {
+        func extract(_ text: String, capturedAt: Date = .now) throws -> [ExtractedCommitment] {
             sent.append(text)
+            dates.append(capturedAt)
             if let failure { throw failure }
             return answer
         }
@@ -31,7 +33,7 @@ struct ScreenshotProcessingServiceTests {
         let fake = fakeAI
         service = ScreenshotProcessingService(
             store: CommitmentStore { nil }, destination: "api.example.com",
-            extract: { try fake.extract($0) },
+            extract: { text, capturedAt in try fake.extract(text, capturedAt: capturedAt) },
             read: { id, _ in
                 if id == "deleted" { throw BackendError(.photoUnavailable) }
                 return id == "menu" ? "Settings Menu Options" : Self.promise
@@ -161,6 +163,53 @@ struct ScreenshotProcessingServiceTests {
         #expect(row.processingStatus == .pending)
         #expect(row.extractedText != nil)
         #expect(fakeAI.sent.isEmpty)
+    }
+
+    @Test("On temporary storage nothing is processed and the scan cursor stays")
+    func suspended() async throws {
+        let saved = AppGroupDefaults.scanCursor
+        defer { AppGroupDefaults.scanCursor = saved }
+        let cursor = Date(timeIntervalSince1970: 1_700_000_000)
+        AppGroupDefaults.scanCursor = cursor
+
+        let row = try queue("chat")
+        service.isSuspended = true
+        try await service.scan(in: context)
+        #expect(AppGroupDefaults.scanCursor == cursor)
+        #expect(try await service.enqueueBackfill(since: nil, in: context) == 0)
+        let progress = await service.drain(in: context, options: free)
+        #expect(progress.total == 0)
+        #expect(row.processingStatus == .pending)
+
+        service.isSuspended = false
+        await service.drain(in: context, options: free)
+        #expect(row.processingStatus == .completed)
+    }
+
+    @Test("The AI is told when the screenshot was taken")
+    func referenceDate() async throws {
+        let taken = Date(timeIntervalSince1970: 1_750_000_000)
+        let row = ProcessingQueue(screenshotAssetID: "chat", screenshotDate: taken)
+        context.insert(row)
+        try context.save()
+        await service.drain(in: context, options: proAuto)
+        #expect(fakeAI.dates == [taken])
+    }
+
+    @Test("Unreadable model output is final for that item and doesn't stop the rest")
+    func modelOutputInvalid() async throws {
+        fakeAI.failure = BackendError(.modelOutputInvalid, status: 422)
+        let first = try queue("first")
+        let second = try queue("second")
+        let progress = await service.drain(in: context, options: proAuto)
+        #expect(fakeAI.sent.count == 2)
+        #expect(progress.failed == 2)
+        for row in [first, second] {
+            #expect(row.failure == .modelOutputInvalid)
+            #expect(row.nextAttemptAt == nil)
+        }
+        await service.drain(in: context, options: proAuto)
+        #expect(fakeAI.sent.count == 2)
     }
 
     @Test("A discarded item is remembered")

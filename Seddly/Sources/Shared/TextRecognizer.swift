@@ -31,6 +31,26 @@ enum TextRecognizer {
             .joined(separator: "\n")
     }
 
+    /// Longest side of an image that is read: a full iPhone screenshot stays
+    /// sharp, and a huge photo never gets decoded at full size.
+    static let maxPixelSize = 3_000
+
+    /// Decodes only a downsampled copy of the image file, so its full size is
+    /// never in memory. Used by the Share Extension, which has little.
+    static func downsampledImage(at url: URL, maxPixelSize: Int = maxPixelSize) -> UIImage? {
+        // Don't keep the full image around once the thumbnail is made.
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
+    }
+
     private static func orientation(_ value: UIImage.Orientation) -> CGImagePropertyOrientation {
         switch value {
         case .up: .up

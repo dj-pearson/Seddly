@@ -13,6 +13,10 @@ struct ManualEntryView: View {
     @State private var isChoosingTemplate = false
     @State private var hasAttemptedSave = false
     @State private var saveError: String?
+    @State private var isConfirmingDiscard = false
+    /// Explains reminders before the system asks, for people who skipped
+    /// onboarding.
+    @State private var isExplainingReminders = false
 
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var attachedImage: UIImage?
@@ -59,13 +63,22 @@ struct ManualEntryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        if viewModel.hasChanges { isConfirmingDiscard = true } else { dismiss() }
+                    }
+                    .confirmationDialog("Discard changes?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
+                        Button("Discard changes", role: .destructive) { dismiss() }
+                        Button("Keep editing", role: .cancel) {}
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
+                        .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("entry.save")
                 }
             }
+            // Swiping the sheet down would lose what was typed.
+            .interactiveDismissDisabled(viewModel.hasChanges)
             .onChange(of: pickedPhoto) { _, item in
                 if let item { Task { await attach(item) } }
             }
@@ -75,6 +88,17 @@ struct ManualEntryView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(saveError ?? "")
+            }
+            .alert("Get reminders before deadlines?", isPresented: $isExplainingReminders) {
+                Button("Continue") {
+                    Task {
+                        await services.prepareReminders()
+                        dismiss()
+                    }
+                }
+                Button("Not now", role: .cancel) { dismiss() }
+            } message: {
+                Text("Seddly reminds you the day before a deadline. iOS asks next whether to allow notifications.")
             }
             .sheet(isPresented: $isChoosingTemplate) {
                 TemplatePickerView { template in
@@ -243,8 +267,15 @@ struct ManualEntryView: View {
             return
         }
         // The first deadline is the moment when reminders become useful.
-        if viewModel.hasDeadline { Task { await services.prepareReminders() } }
-        dismiss()
+        guard viewModel.hasDeadline else { return dismiss() }
+        Task {
+            if await ReminderScheduler.permission() == .notAsked, !LaunchArguments.isUITesting {
+                isExplainingReminders = true
+            } else {
+                await services.prepareReminders()
+                dismiss()
+            }
+        }
     }
 }
 

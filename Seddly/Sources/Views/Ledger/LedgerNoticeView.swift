@@ -7,6 +7,13 @@ struct LedgerNoticeSlot: View {
     let visible: [LocalCommitment]
     let onAct: (LedgerNotice) -> Void
     let onBulkEdit: () -> Void
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverRunning
+    @Environment(\.accessibilitySwitchControlEnabled) private var isSwitchControlRunning
+
+    /// Nil keeps the undo bar until the next change.
+    private var undoLifetime: Duration? {
+        LedgerNotice.undoLifetime(isVoiceOverRunning: isVoiceOverRunning, isSwitchControlRunning: isSwitchControlRunning)
+    }
 
     var body: some View {
         Group {
@@ -17,8 +24,11 @@ struct LedgerNoticeSlot: View {
                     SeddlyMotion.run { viewModel.performUndo() }
                 }
                 .task(id: undo.id) {
-                    UIAccessibility.post(notification: .announcement, argument: undo.message)
-                    try? await Task.sleep(for: .seconds(10))
+                    SeddlyAnnouncement.post(undo.message)
+                }
+                .task(id: UndoTimer(id: undo.id, lifetime: undoLifetime)) {
+                    guard let lifetime = undoLifetime else { return }
+                    try? await Task.sleep(for: lifetime)
                     if !Task.isCancelled { SeddlyMotion.run { viewModel.forgetUndo() } }
                 }
             } else if let notice {
@@ -27,6 +37,17 @@ struct LedgerNoticeSlot: View {
         }
         .padding(.horizontal, SeddlySpacing.xl)
         .padding(.bottom, SeddlySpacing.md)
+        .onChange(of: notice) { old, new in
+            if let text = LedgerNotice.announcement(from: old, to: new) {
+                SeddlyAnnouncement.post(text)
+            }
+        }
+    }
+
+    /// Restarts the countdown when VoiceOver or Switch Control is turned on or off.
+    private struct UndoTimer: Equatable {
+        let id: UUID
+        let lifetime: Duration?
     }
 
     @ViewBuilder
@@ -58,15 +79,23 @@ struct LedgerNoticeSlot: View {
     }
 }
 
-private struct NoticeBar: View {
+struct NoticeBar: View {
     /// Nil shows that work is going on.
     let icon: String?
     let text: String
     var actionTitle: String?
     var action: () -> Void = {}
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// At the accessibility sizes the text gets the whole width.
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SeddlySpacing.md))
+            : AnyLayout(HStackLayout(spacing: SeddlySpacing.lg))
+    }
 
     var body: some View {
-        HStack(spacing: SeddlySpacing.lg) {
+        layout {
             if let icon {
                 Image(systemName: icon)
                     .foregroundStyle(SeddlyColors.accentText)
@@ -87,7 +116,7 @@ private struct NoticeBar: View {
             }
         }
         .padding(.horizontal, SeddlySpacing.xl)
-        .padding(.vertical, SeddlySpacing.xs)
+        .padding(.vertical, typeSize.isAccessibilitySize ? SeddlySpacing.lg : SeddlySpacing.xs)
         .frame(minHeight: SeddlySize.target)
         .noticeBackground()
         .accessibilityElement(children: .contain)
@@ -99,29 +128,43 @@ private struct BulkActionBar: View {
     let viewModel: LedgerViewModel
     let visible: [LocalCommitment]
     let onMore: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var count: Int { viewModel.selectedCommitments.count }
+    private var isStacked: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        HStack {
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+        layout {
             Button("Select all") { viewModel.selectAll(viewModel.sortedCommitments(visible)) }
-            Spacer()
+                .frame(minHeight: SeddlySize.target)
+            gap
             Button("Fulfilled") { finish(as: .fulfilled) }
+                .frame(minHeight: SeddlySize.target)
                 .disabled(count < 1)
-            Spacer()
+            gap
             Button("Dismiss") { finish(as: .dismissed) }
+                .frame(minHeight: SeddlySize.target)
                 .disabled(count < 1)
-            Spacer()
+            gap
             Button("More", action: onMore)
+                .frame(minHeight: SeddlySize.target)
                 .disabled(count < 1)
         }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(SeddlyColors.accentText)
-        .frame(minHeight: SeddlySize.target)
+        .frame(maxWidth: isStacked ? .infinity : nil, minHeight: SeddlySize.target, alignment: .leading)
         .padding(.horizontal, SeddlySpacing.xl)
+        .padding(.vertical, isStacked ? SeddlySpacing.md : 0)
         .noticeBackground()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Actions for \(count) selected items")
+    }
+
+    /// Spreads the buttons out in a row. A stack needs no gaps.
+    @ViewBuilder private var gap: some View {
+        if !isStacked { Spacer() }
     }
 
     private func finish(as status: CommitmentStatus) {
@@ -135,7 +178,7 @@ private struct BulkActionBar: View {
     }
 }
 
-private extension View {
+extension View {
     func noticeBackground() -> some View {
         background(.regularMaterial, in: RoundedRectangle(cornerRadius: SeddlyRadius.medium))
             .overlay(RoundedRectangle(cornerRadius: SeddlyRadius.medium).strokeBorder(Color(.separator), lineWidth: 0.5))

@@ -46,9 +46,10 @@ struct AppGroupConsistencyTests {
     /// Walk up from the compiled test bundle's source file to the repo root.
     /// Swift Testing runs with the project working dir, but depending on how
     /// xcodebuild is invoked (`test`, `test-without-building`, CI) the cwd
-    /// can differ. `#file` is the stable anchor.
+    /// can differ. `#filePath` is the stable anchor (in Swift 6 `#file` is only
+    /// "Module/File.swift").
     private static func repoRoot() -> URL {
-        URL(fileURLWithPath: #file)
+        URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()   // SharedTests
             .deletingLastPathComponent()   // SeddlyTests
             .deletingLastPathComponent()   // repo root
