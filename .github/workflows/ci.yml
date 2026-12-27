@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# The oldest Xcode major version CI and releases accept; the newest release
+# Xcode at or above it is used. release.yml has the same value and the same
+# selection script; change both together.
+env:
+  XCODE_MAJOR: '26'
+
 concurrency:
   group: ios-ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -77,23 +83,37 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select the newest Xcode, 16.3 or later
+      - name: Select Xcode ${{ env.XCODE_MAJOR }} or later
         run: |
+          # The newest release Xcode whose major version is XCODE_MAJOR or later (the
+          # App Store takes uploads only from Xcode 26 on). Betas and release candidates
+          # are skipped: by name, and by a build number ending in a lower-case letter
+          # (17A5241e). ci.yml and release.yml use the same rule.
           best_version="" best_path=""
           for app in /Applications/Xcode*.app "$HOME"/Applications/Xcode*.app; do
             [ -d "$app" ] || continue
-            version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/version.plist" 2>/dev/null) || continue
-            echo "Found Xcode $version at $app"
+            case "$(basename "$app" | tr '[:upper:]' '[:lower:]')" in
+              *beta*|*release_candidate*|*_rc*) echo "Skipping $app (prerelease)"; continue ;;
+            esac
+            plist="$app/Contents/version.plist"
+            version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null) || continue
+            build=$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$plist" 2>/dev/null) || continue
+            if [[ "$build" =~ [a-z]$ ]]; then
+              echo "Skipping $app (Xcode $version, prerelease build $build)"
+              continue
+            fi
+            echo "Found Xcode $version ($build) at $app"
+            [ "${version%%.*}" -ge "$XCODE_MAJOR" ] 2>/dev/null || continue
             if [ -z "$best_version" ] || [ "$(printf '%s\n%s\n' "$best_version" "$version" | sort -V | tail -1)" = "$version" ]; then
               best_version=$version best_path=$app
             fi
           done
-          if [ -z "$best_version" ] || [ "$(printf '16.3\n%s\n' "$best_version" | sort -V | head -1)" != "16.3" ]; then
-            echo "::error title=Xcode 16.3 or later is required::Newest Xcode on $(hostname -s) is '${best_version:-none}'. Install a newer one in /Applications, open it once to accept the license, then run this again."
+          if [ -z "$best_path" ]; then
+            echo "::error title=Xcode $XCODE_MAJOR or later is required::No release Xcode $XCODE_MAJOR or later in /Applications on $(hostname -s). Install one, open it once to accept the license, then run this again. XCODE_MAJOR is set in both ci.yml and release.yml."
             exit 1
           fi
-          # DEVELOPER_DIR applies to this job only. xcode-select would need sudo
-          # and would change the machine for everything else on it.
+          # DEVELOPER_DIR applies to this job only. xcode-select would need sudo and
+          # would change the machine for everything else on it.
           echo "DEVELOPER_DIR=$best_path/Contents/Developer" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$best_path/Contents/Developer" xcodebuild -version
 

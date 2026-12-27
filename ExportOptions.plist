@@ -1,28 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Read by release.yml, which sets teamID from the IOS_TEAM_ID secret. Signing is
+  automatic: with the App Store Connect API key, Xcode fetches an App Store
+  profile for each of the five bundle IDs and signs with the team's Apple
+  Distribution certificate. The workflow exports the IPA here, checks it, and
+  uploads it in a separate step unless the run is a dry run.
+-->
 <plist version="1.0">
 <dict>
     <key>method</key>
     <string>app-store-connect</string>
+    <key>destination</key>
+    <string>export</string>
     <key>signingStyle</key>
-    <string>manual</string>
+    <string>automatic</string>
     <key>teamID</key>
-    <string>${APPLE_TEAM_ID}</string>
+    <string>SET_BY_RELEASE_WORKFLOW</string>
     <key>uploadSymbols</key>
     <true/>
-    <key>provisioningProfiles</key>
-    <dict>
-        <key>com.pearsonmedia.Seddly</key>
-        <string>Seddly_AppStore</string>
-        <key>com.pearsonmedia.Seddly.ShareExtension</key>
-        <string>SeddlyShareExt_AppStore</string>
-        <key>com.pearsonmedia.Seddly.Widget</key>
-        <string>SeddlyWidget_AppStore</string>
-        <key>com.pearsonmedia.Seddly.watchkitapp</key>
-        <string>SeddlyWatch_AppStore</string>
-        <key>com.pearsonmedia.Seddly.watchkitapp.complication</key>
-        <string>SeddlyWatchComplication_AppStore</string>
-    </dict>
+    <key>manageAppVersionAndBuildNumber</key>
+    <false/>
 </dict>
 </plist>
