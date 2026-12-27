@@ -1714,6 +1714,113 @@
       "priority": 13.95,
       "passes": false,
       "notes": "Competitive rationale (draft's citations, not re-fetched): CaptainShot runs on iPhone, iPad and Mac; Bump is phone-only. Lowest priority because it depends on LEAP-001 identity and a sync path, and the desktop segment is best reached after LEAP-013 gives freelancers a tier. Size: L. Success metric: Mac installs and share of paid users active on two devices."
+    },
+    {
+      "id": "US-257",
+      "title": "Make the iOS release pipeline able to archive and upload",
+      "category": "Release",
+      "description": "Release signing was Manual with no profiles, the version never changed, CI and release used different Xcodes, and secret names didn't match the repo.",
+      "acceptanceCriteria": [
+        "Release archives with automatic signing through the App Store Connect key",
+        "MARKETING_VERSION comes from the tag",
+        "CI and release pick Xcode by the same rule",
+        "Missing secrets are named before the build",
+        "upload=false is a dry run"
+      ],
+      "priority": 31,
+      "passes": true,
+      "notes": "Done 2026-12-27 (App Store readiness audit). release.yml/ci.yml/project.yml/ExportOptions.plist, landed 85a495f; actionlint clean. Not yet archived for real: owner adds SUPABASE_URL, SUPABASE_ANON_KEY, RUNNER_MACOS, then runs release with upload=false."
+    },
+    {
+      "id": "US-258",
+      "title": "Deploy the website from develop and write the App Store listing",
+      "category": "Launch",
+      "description": "seddly.com never deployed (workflow ran only on main) and the listing draft broke the keyword limit and overclaimed AI.",
+      "acceptanceCriteria": [
+        "deploy-website.yml deploys from develop",
+        "store-listing/app-store.md within all length limits, checked by store-listing/check.mjs",
+        "Terms carry the Standard EULA; owner facts fail a launch build while empty"
+      ],
+      "priority": 32,
+      "passes": true,
+      "notes": "Done 2026-12-27 (App Store readiness audit). Landed fba24a1; npm run build and check pass. Owner: Cloudflare Pages project and domain, APPLE_TEAM_ID variable, legal facts in website/src/config.ts, age rating decision."
+    },
+    {
+      "id": "US-259",
+      "title": "Harden the AI edge functions, silent push and Family Sharing",
+      "category": "Backend",
+      "description": "The model id was hard-coded, deadlines used the server's UTC today, bad model output was retried and cost quota, push woke every device on a cron, and family members took Pro+ from the purchaser.",
+      "acceptanceCriteria": [
+        "ANTHROPIC_MODEL env with a check script",
+        "reference_date and time_zone in the request",
+        "422 model_output_invalid is final and refunds quota",
+        "Push only on change; dead tokens removed",
+        "Family-shared rows never move the purchaser's"
+      ],
+      "priority": 33,
+      "passes": true,
+      "notes": "Done 2026-12-27 (App Store readiness audit). Landed c8ab9d6; deno 146 tests and 170 SQL checks pass. Migrations 20261222000005_family_sharing.sql and 20261222000006_push_on_change.sql unapplied. Owner: confirm claude-sonnet-5-6 with supabase/scripts/check-anthropic-model.sh."
+    },
+    {
+      "id": "US-260",
+      "title": "Never lose screenshots or data when the store or extension misbehaves",
+      "category": "Stability",
+      "description": "An in-memory fallback advanced the scan cursor, failed opens were cached, any process could migrate, and the share extension loaded whole images.",
+      "acceptanceCriteria": [
+        "No scan, sync or cursor move on temporary storage; retried on foreground",
+        "Only the app migrates; extensions show Open Seddly",
+        "Share extension downsamples via file URL",
+        "Missing App Group is a recoverable error, not a SwiftData trap"
+      ],
+      "priority": 34,
+      "passes": true,
+      "notes": "Done 2026-12-27 (App Store readiness audit). Landed 9d013bf; 268 unit + 8 UI tests pass on iPhone 17 and iPad Pro 13 (ad hoc signed)."
+    },
+    {
+      "id": "US-261",
+      "title": "Accessibility and UX pass for App Store quality",
+      "category": "Accessibility",
+      "description": "VoiceOver missed async results, forms could be swiped away, bars broke at AX sizes, no Lock Screen widgets, unlabelled AI output.",
+      "acceptanceCriteria": [
+        "Announcements for reading/found/backfill",
+        "Discard guard on ManualEntry and AI text review",
+        "Undo bar waits for VoiceOver; UndoManager",
+        "AX-size stacking",
+        "Accessory widget families",
+        "AI-written dispute summaries labelled"
+      ],
+      "priority": 35,
+      "passes": true,
+      "notes": "Done 2026-12-27 (App Store readiness audit). Landed 9d013bf with tests (AccessibilityRulesTests etc.)."
+    },
+    {
+      "id": "US-262",
+      "title": "Automated App Store screenshots",
+      "category": "Launch",
+      "description": "No screenshots existed although iPad is supported.",
+      "acceptanceCriteria": [
+        "StoreScreenshotTests behind TEST_RUNNER_SEDDLY_SCREENSHOTS=1",
+        "scripts/export-screenshots.sh iphone|ipad",
+        "6 shots each at 1320x2868 and 2064x2752 committed"
+      ],
+      "priority": 36,
+      "passes": true,
+      "notes": "Done 2026-12-27 (App Store readiness audit). Landed 1cc899c; sizes verified by the script, images reviewed."
+    },
+    {
+      "id": "US-263",
+      "title": "Polish what the screenshots showed",
+      "category": "UX",
+      "description": "Seen in the store screenshots.",
+      "acceptanceCriteria": [
+        "iPad selected ledger row stays readable (red/grey text on the blue selection fails contrast)",
+        "The review bar doesn't cover the last row (safe-area inset)",
+        "Ledger header doesn't count items awaiting review as pending",
+        "The review sheet's third item isn't cut off on iPad"
+      ],
+      "priority": 37,
+      "passes": false,
+      "notes": "Open 2026-12-27, from the screenshot review."
     }
   ]
 }
