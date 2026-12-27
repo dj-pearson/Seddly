@@ -88,4 +88,4 @@ favicon and social image from `website/brand/mark.mjs`.
   exported it.
 - **Sync is not end-to-end encrypted.** An administrator of the database could read a synced ledger. The privacy page says
   this directly.
-- **iOS CI runs on the owner's Mac,** and releases run on a GitHub-hosted Mac with Xcode 26, which the App Store requires.
+- **iOS CI runs on the owner's Mac,** and releases run there too (or on a GitHub-hosted macos-26 when `RUNNER_MACOS` is not set), with Xcode 26 or later, which the App Store requires.

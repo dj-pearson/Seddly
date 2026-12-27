@@ -38,7 +38,7 @@ None of these needs a secret or an account.
 # iOS logic, on macOS or Linux (Swift 6.1)
 swift test
 
-# iOS app (macOS, Xcode 16.3 or later)
+# iOS app (macOS, Xcode 26 or later)
 brew install xcodegen
 cp Seddly/Config/Debug.xcconfig.sample Seddly/Config/Debug.xcconfig
 cp Seddly/Config/Release.xcconfig.sample Seddly/Config/Release.xcconfig

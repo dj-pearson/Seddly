@@ -15,7 +15,7 @@ of everything to do before launch, with every secret. This file explains the ste
 
 ### iOS
 
-You need a Mac with Xcode 16.3 or later, and XcodeGen.
+You need a Mac with Xcode 26 or later, and XcodeGen.
 
 ```bash
 brew install xcodegen
@@ -190,25 +190,21 @@ Everything here is at <https://developer.apple.com/account> unless stated.
 |---|---|
 | Apple Push Notifications service | Supabase: `APNS_KEY_ID`, `APNS_PRIVATE_KEY` |
 | Sign in with Apple, primary App ID `com.pearsonmedia.Seddly` | Supabase: `APPLE_SIGN_IN_KEY_ID`, `APPLE_SIGN_IN_PRIVATE_KEY` |
-| App Store Connect > Users and Access > Integrations > Team Keys, role App Manager | GitHub: `APP_STORE_CONNECT_*` |
+| App Store Connect > Users and Access > Integrations > Team Keys, role Admin (or App Manager with access to cloud-managed distribution certificates) | GitHub: `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID`, `IOS_ASC_KEY_BASE64` |
 
-### Certificate and profiles
+### Certificate
 
-1. In Xcode, Settings > Accounts > Manage Certificates, add an **Apple Distribution** certificate.
-2. In Keychain Access, export it with its private key as `.p12` and set a password.
-3. **Profiles > +**, type **App Store Connect**, one per App ID. The names must match `ExportOptions.plist`:
+Releases sign automatically. With the App Store Connect API key, Xcode creates or fetches an App Store profile for each of
+the five App IDs, so there are no profiles to make or upload. If you change an App ID's capabilities, the next release
+fetches a new profile by itself.
 
-   | App ID ends in | Profile name | GitHub secret |
-   |---|---|---|
-   | `Seddly` | `Seddly_AppStore` | `PROVISIONING_PROFILE_APP` |
-   | `ShareExtension` | `SeddlyShareExt_AppStore` | `PROVISIONING_PROFILE_SHARE_EXT` |
-   | `Widget` | `SeddlyWidget_AppStore` | `PROVISIONING_PROFILE_WIDGET` |
-   | `watchkitapp` | `SeddlyWatch_AppStore` | `PROVISIONING_PROFILE_WATCH` |
-   | `watchkitapp.complication` | `SeddlyWatchComplication_AppStore` | `PROVISIONING_PROFILE_WATCH_COMPLICATION` |
-
-4. Copy each file as base64: `base64 -i Seddly_AppStore.mobileprovision | pbcopy`. Do the same for the `.p12`.
-
-If you change an App ID's capabilities, its profile becomes invalid. Create it again and update the secret.
+1. In Xcode, Settings > Accounts > Manage Certificates, add an **Apple Development** certificate. The archive is signed with
+   it; the export then re-signs for the App Store.
+2. In Keychain Access, export it with its private key as `.p12` and set a password. These are `IOS_DEV_CERT_BASE64`
+   (`base64 -i Seddly.p12 | tr -d '\n'`) and `IOS_DEV_CERT_PASSWORD`.
+3. The export signs with a cloud-managed Apple Distribution certificate, so the API key needs the **Admin** role, or
+   **App Manager** with "Access to Cloud Managed Distribution Certificate". If you would rather keep your own Apple
+   Distribution certificate, export it into the same `.p12` with the development one; Xcode then uses that one.
 
 ### App Store Connect
 
@@ -287,11 +283,41 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
-`release.yml` runs the tests, archives with Xcode 26 and uploads to TestFlight. The build number is the workflow's run number.
-The version is `MARKETING_VERSION` in `project.yml`: raise it, commit, then tag.
+`release.yml` runs the tests, archives with the newest release Xcode at or above `XCODE_MAJOR` (26), exports the IPA and
+uploads it to TestFlight. It runs on the Mac named by `RUNNER_MACOS`, or on GitHub's `macos-26` if that variable is empty.
 
-`aps-environment` comes from `APS_ENVIRONMENT` in `project.yml`: `development` in Debug, `production` in Release. Do not write
-a fixed value in the entitlements file, or pushes stop working in one of the two.
+- **Version:** the tag without its `v`, so `v1.0.1` builds 1.0.1. A manual run takes the `version` input, then the tag it
+  was started from, then `MARKETING_VERSION` in `project.yml`.
+- **Build number:** the workflow's run number, or the `build_number` input. A re-run adds the attempt (`42.2`), so every
+  upload has its own number.
+- **Dry run:** Actions > iOS release > Run workflow, with **upload** off. It archives, signs, exports and checks the IPA,
+  and uploads nothing.
+
+Before building, the workflow stops with an error naming every missing secret. It also fails if `Release.xcconfig` holds a
+placeholder or a URL without its host, if the built app's `Info.plist` lacks the real Supabase values, if a target is not
+signed for distribution, or if the exported app's `aps-environment` is not `production`.
+
+`aps-environment` comes from `APS_ENVIRONMENT` in `project.yml`, which is `development`. The export re-signs with the App
+Store profile, which sets `production`. Do not write a fixed value in the entitlements file.
+
+**Secrets** (Settings > Secrets and variables > Actions, at repository level or in the `production` environment):
+
+| Secret | Value |
+|---|---|
+| `IOS_TEAM_ID` | The 10-character Team ID, Apple Developer > Membership |
+| `IOS_ASC_KEY_ID` | The App Store Connect API key's ID (section 3, Keys) |
+| `IOS_ASC_ISSUER_ID` | The issuer ID shown above the list of keys |
+| `IOS_ASC_KEY_BASE64` | The `.p8` file in base64: `base64 -i AuthKey_XXXXXXXXXX.p8 \| tr -d '\n'` |
+| `IOS_DEV_CERT_BASE64` | The `.p12` from section 3, Certificate, in base64 |
+| `IOS_DEV_CERT_PASSWORD` | Its password |
+| `SUPABASE_URL` | `https://<project-ref>.supabase.co`, no path. The AI endpoint is derived from it |
+| `SUPABASE_ANON_KEY` | The project's anon key |
+
+**Variables:**
+
+| Variable | Value |
+|---|---|
+| `RUNNER_MACOS` | The self-hosted Mac's runner label. Empty: CI skips iOS and releases use GitHub's `macos-26` |
 
 ### Android
 
@@ -323,10 +349,12 @@ Console. The version name is `versionName` in `android/app/build.gradle.kts`.
 | Symptom | Cause |
 |---|---|
 | iOS job waits and never starts | The Mac is off, the runner is stopped, or `RUNNER_MACOS` is not its label |
-| "Xcode 16.3 or later is required" | Install a newer Xcode in `/Applications` and open it once |
+| "Xcode 26 or later is required" | Install a release Xcode 26 or later in `/Applications` and open it once. Betas are skipped |
+| Release stops at "Missing secrets" | Add the secrets it names. See section 5 |
+| Archive or export fails with "No profiles" or "No signing certificate" | The API key lacks the Admin role, or an App ID or its capabilities are missing. See section 3 |
 | "No iPhone simulator" | Xcode > Settings > Components |
 | `Invalid config file` from XcodeGen | Copy both `.sample` files in `Seddly/Config/` |
-| Profile "doesn't include the … capability" | The App ID changed. Create the profile again |
+| Profile "doesn't include the … capability" | Turn that capability on for the App ID in section 3, then run the release again |
 | Purchase works but the plan stays Free | Anonymous sign-in is off, or `APPLE_ALLOWED_ENVIRONMENTS` lacks `Sandbox`, or `PLAY_ALLOW_TEST_PURCHASES` is not `true`. The `verify-purchase` log says which |
 | No products in the paywall | The paid apps agreement is not active, or an ID differs |
 | Google sign-in fails only in the store build | The Android OAuth client for the app signing key is missing |

@@ -4,13 +4,13 @@
 Native iOS app (Swift/SwiftUI) that extracts commitments from screenshots using on-device OCR + AI.
 
 ## Tech Stack
-- **Language:** Swift 6 language mode (`SWIFT_VERSION = 6.0`), built with Xcode 16.3 / Swift compiler 6.1
+- **Language:** Swift 6 language mode (`SWIFT_VERSION = 6.0`), built with Xcode 26 or later (Swift 6.2 compiler or newer). CI and releases pick the newest release Xcode at or above `XCODE_MAJOR` in `ci.yml` and `release.yml`. `Seddly/Sources/Shared/Core` is also built on Linux with Swift 6.1 (`swift-core-tests.yml`), so it must not use Swift 6.2-only features
 - **UI:** SwiftUI, iOS 17+ minimum
 - **Architecture:** MVVM with `@Observable` and Swift Concurrency
 - **Storage:** SwiftData with App Group shared container
 - **AI:** Claude Sonnet API via Supabase Edge Functions
 - **Subscriptions:** StoreKit 2
-- **CI/CD:** GitHub Actions with XcodeGen, native xcodebuild, Apple-Actions
+- **CI/CD:** GitHub Actions with XcodeGen and native xcodebuild. Releases sign automatically with the App Store Connect API key; secrets are listed in SETUP.md section 5
 
 ## Project Structure
 ```
@@ -46,7 +46,7 @@ xcodebuild test -project Seddly.xcodeproj -scheme Seddly \
 ## Conventions
 - Use Swift Testing (`@Test`, `#expect`) for unit tests, not XCTest
 - All enums stored in SwiftData use raw String values with computed property wrappers
-- Actor isolation: Swift 6.1 (Xcode 16.3) has no default isolation, so code is `nonisolated` unless marked. Annotate UI, view models and SwiftData services `@MainActor`; `@concurrent` does not exist before Swift 6.2. Only `Sendable` values cross actors.
+- Actor isolation: the targets do not set `SWIFT_DEFAULT_ACTOR_ISOLATION`, so code is `nonisolated` unless marked, even with the Xcode 26 compiler. Annotate UI, view models and SwiftData services `@MainActor`. Do not use `@concurrent` in `Shared/Core`, because the Linux build there is Swift 6.1. Only `Sendable` values cross actors.
 - Services that do I/O are `actor` types; pure logic services are `struct`
 - Privacy-first: screenshots never leave device. Only filtered OCR text sent to AI.
 - Free tier = fully on-device, no account required

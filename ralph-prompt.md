@@ -86,4 +86,4 @@ Replace `US-XXX` with the actual story ID you completed.
 - **Commit granularly.** One commit per story. Include all files for that story.
 - **Security stories are highest priority.** If a security story is next, do not defer it.
 - **Website and backend stories** should follow existing patterns in the codebase.
-- **Test stories** must produce tests that would actually pass if run on a macOS machine with Xcode 16.3.
+- **Test stories** must produce tests that would actually pass if run on a macOS machine with Xcode 26.

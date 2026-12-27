@@ -32,13 +32,13 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 - [ ] Settings > Advanced Security: turn on private vulnerability reporting, Dependabot alerts and secret scanning push
       protection.
 - [ ] Settings > Environments: create `production` (iOS), `android-production` and `website`. Add yourself as a required
-      reviewer on the first two. Limit `production` to tags `v*`, and the other two to `main`.
+      reviewer on the first two. Limit `production` to tags `v*` (start dry runs from a tag too), and the other two to `main`.
 - [ ] Settings > Rules: require a pull request and passing checks before merging to `main`.
 
 ## 4. The Mac that runs iOS CI
 
-- [ ] Install Xcode 16.3 or later in `/Applications` and open it once to accept the license. Xcode 26 is best, because the App
-      Store requires it.
+- [ ] Install a release Xcode 26 or later in `/Applications` and open it once to accept the license. The App Store requires
+      26, and CI skips betas.
 - [ ] Xcode > Settings > Components: install an iOS simulator and the watchOS platform.
 - [ ] Install Homebrew, or run `brew install xcodegen xcbeautify` yourself.
 - [ ] Check that the runner is online, and that the variable `RUNNER_MACOS` equals its label.
@@ -82,7 +82,7 @@ Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to functions it
 ## 6. Apple
 
 - [ ] Join the Apple Developer Program. (How: section 3)
-- [ ] Register the App Group, five App IDs, three keys, the distribution certificate and five provisioning profiles.
+- [ ] Register the App Group, five App IDs and three keys, and export an Apple Development `.p12`. Releases sign automatically, so there are no profiles to make.
 - [ ] App Store Connect > Business: accept the Paid Apps agreement and add tax and bank details. Products do not load without
       this.
 - [ ] Create the app and the four subscriptions, in one group with Pro+ above Pro.
@@ -101,18 +101,16 @@ Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to functions it
 
 ## 8. GitHub secrets and variables
 
-Settings > Secrets and variables > Actions. Put the iOS secrets in the `production` environment, the Android ones in
-`android-production`, and the rest at repository level.
+Settings > Secrets and variables > Actions. The iOS secrets can stay at repository level, where they are now, or move to the
+`production` environment. Put the Android ones in `android-production`, and the rest at repository level.
 
 | Secret | Used by |
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` (both environments) | iOS and Android release |
-| `AI_EXTRACTION_ENDPOINT` | iOS release: `<SUPABASE_URL>/functions/v1/extract-commitments` |
-| `APPLE_TEAM_ID` | iOS release |
-| `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD` | iOS release. The first is base64 |
-| `PROVISIONING_PROFILE_APP`, `PROVISIONING_PROFILE_SHARE_EXT`, `PROVISIONING_PROFILE_WIDGET`, `PROVISIONING_PROFILE_WATCH`, `PROVISIONING_PROFILE_WATCH_COMPLICATION` | iOS release. Each is base64 |
-| `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID` | iOS release |
-| `APP_STORE_CONNECT_API_PRIVATE_KEY` | iOS release. The text of the `.p8` file, **not** base64 |
+| `IOS_TEAM_ID` | iOS release. The 10-character Team ID |
+| `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID` | iOS release. App Store Connect API key, role Admin |
+| `IOS_ASC_KEY_BASE64` | iOS release. The `.p8` file in base64 |
+| `IOS_DEV_CERT_BASE64`, `IOS_DEV_CERT_PASSWORD` | iOS release. The Apple Development `.p12` in base64, and its password |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Android release. The first is base64 |
 | `ANDROID_PLAY_SERVICE_ACCOUNT_JSON` | Android release. The JSON text |
 | `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` | Backend deploy, at repository level |
@@ -120,7 +118,7 @@ Settings > Secrets and variables > Actions. Put the iOS secrets in the `producti
 
 | Variable | Set it when | Effect |
 |---|---|---|
-| `RUNNER_MACOS` | Now | Runs iOS CI on the self-hosted Mac |
+| `RUNNER_MACOS` | Now | Runs iOS CI and releases on the self-hosted Mac. Releases use GitHub's `macos-26` without it |
 | `GOOGLE_WEB_CLIENT_ID` | Google sign-in exists | Android release needs it |
 | `ANDROID_RELEASE_ENABLED` = `true` | The first bundle was uploaded by hand | Uploads each `main` build to internal testing |
 | `ANDROID_RELEASE_STATUS` = `draft` | Before Google's first review | Google accepts only drafts until then. Delete it afterwards |
@@ -175,4 +173,4 @@ Use a store test account and a phone that has never had Seddly on it.
 
 - [ ] Look at function error logs, Anthropic spending, failed store notifications, and crashes in App Store Connect and Play
       Console. There is no crash reporting library, so the store consoles are the only source.
-- [ ] Merge Dependabot updates. Renew the certificate and profiles once a year, before they expire.
+- [ ] Merge Dependabot updates. Renew the development certificate in `IOS_DEV_CERT_BASE64` once a year, before it expires.
