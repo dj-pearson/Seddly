@@ -26,6 +26,7 @@ export type ErrorCode =
   | "method_not_allowed"
   | "rate_limited"
   | "ai_unavailable"
+  | "model_output_invalid"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -36,6 +37,9 @@ const STATUS: Record<ErrorCode, number> = {
   method_not_allowed: 405,
   rate_limited: 429,
   ai_unavailable: 502,
+  // The model answered, but not usably. Sending the same text again is not
+  // expected to help, so this is a 4xx: clients treat it as final.
+  model_output_invalid: 422,
   internal: 500,
 };
 

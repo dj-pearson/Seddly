@@ -91,6 +91,7 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 | Function secret | Value |
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic Console > API keys |
+| `ANTHROPIC_MODEL` | Optional model id. Defaults to `claude-sonnet-5-6`, which has not been confirmed to exist. Check an id first with `ANTHROPIC_API_KEY=... supabase/scripts/check-anthropic-model.sh <id>`, which calls `GET https://api.anthropic.com/v1/models/<id>` and lists `GET /v1/models` if it is missing. An unknown id makes every AI call fail with `ai_unavailable` and an `ai_configuration_error` log line |
 | `APPLE_TEAM_ID` | Apple Developer > Membership |
 | `APPLE_SIGN_IN_KEY_ID`, `APPLE_SIGN_IN_PRIVATE_KEY` | A key with Sign in with Apple. Used to revoke Apple's grant when an account is deleted |
 | `APPLE_SIGN_IN_CLIENT_ID` | Optional. Defaults to the app's bundle ID |

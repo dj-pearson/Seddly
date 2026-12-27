@@ -1,4 +1,4 @@
-import { AiUnreachable, askClaude, promptData } from "../_shared/anthropic.ts";
+import { askClaude, promptData, refundsQuota } from "../_shared/anthropic.ts";
 import { type Deps, endpoint, invalid, isObject, json, readJson } from "../_shared/http.ts";
 import {
   adminClient,
@@ -76,7 +76,7 @@ export const createHandler = (deps: Deps) =>
       ctx.log("info", "summary_completed", { userId: user.id, commitments: input.commitments.length });
       return json({ summary: summary.trim() });
     } catch (error) {
-      if (error instanceof AiUnreachable) {
+      if (refundsQuota(error)) {
         await rpc(supabase, "refund_rate_limit", {
           p_user_id: user.id,
           p_action: DAILY_ACTION,

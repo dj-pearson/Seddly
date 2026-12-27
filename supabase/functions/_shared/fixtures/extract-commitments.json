@@ -2,6 +2,11 @@
   "request": {
     "text": "Landlord: I'll fix the heater by Friday. Rent <b is $1,200, maybe we can lower it next year."
   },
+  "request_with_dates": {
+    "text": "Landlord: I'll fix the heater by Friday. Rent <b is $1,200, maybe we can lower it next year.",
+    "reference_date": "2026-12-18",
+    "time_zone": "America/Los_Angeles"
+  },
   "response": {
     "commitments": [
       {

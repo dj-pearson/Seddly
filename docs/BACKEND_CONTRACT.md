@@ -36,7 +36,11 @@ Response 200: `{"tier": "free|pro|pro_plus", "status": "active|grace_period|expi
 
 ## AI
 
-`POST /functions/v1/extract-commitments`, Pro and above. Request `{"text": "..."}`.
+`POST /functions/v1/extract-commitments`, Pro and above. Request `{"text": "...", "reference_date": "yyyy-MM-dd", "time_zone": "Europe/Berlin"}`.
+
+- `reference_date` (optional): the screenshot's date in the user's local calendar. Relative deadlines ("Friday", "tomorrow") resolve against it. Rejected if more than two days after the server's UTC date, or before 2000.
+- `time_zone` (optional): the device's IANA time zone identifier (`TimeZone.current.identifier`). Without `reference_date`, today's date in this zone is used.
+- Both missing or `null`: today's date in UTC, as before. An invalid value is a 400 `invalid_request` with `fields.reference_date` or `fields.time_zone`.
 
 Response 200:
 
@@ -48,10 +52,11 @@ Response 200:
 
 Errors, all functions: JSON `{"error": "<code>"}` where code is one of
 `unauthorized` 401, `subscription_required` 403, `invalid_request` 400, `rate_limited` 429 (with `Retry-After`),
-`ai_unavailable` 502, `internal` 500, `not_found` 404, `method_not_allowed` 405. `invalid_request` may add `fields`. A 200 with no commitments means the model found none; a failure is never a 200.
+`ai_unavailable` 502, `model_output_invalid` 422, `internal` 500, `not_found` 404, `method_not_allowed` 405. `invalid_request` may add `fields`. A 200 with no commitments means the model found none; a failure is never a 200.
 Commitments in the response also carry `made_to` and `category`. Dispute requests send `source` as `share_sheet` (snake case), ISO dates and at most 100 items.
 Client timeouts: at least 60 s for extract, 130 s for dispute.
 Clients keep the item queued and retry on 401 (after one refresh), 429, 5xx and network errors.
+`model_output_invalid` 422 means the model answered but unusably (invalid output, refusal, truncation): it is final, like any other 4xx. Do not retry it automatically; offer to save the item without AI. `ai_unavailable` 502 is the AI service being unreachable or misconfigured, and is retried.
 
 ## Sync (Pro+)
 

@@ -108,8 +108,23 @@ for (const [name, body] of invalidBodies) {
   });
 }
 
-Deno.test("a truncated timeline is a failure, not a document", async () => {
-  assertEquals((await call(undefined, { stop: "max_tokens" })).status, 502);
+Deno.test("a truncated timeline is a final 422, not a document, and still counts", async () => {
+  const { status, body, rpcs } = await call(undefined, { stop: "max_tokens" });
+  assertEquals([status, body, rpcs.length], [422, { error: "model_output_invalid" }, 3]);
+});
+
+Deno.test("a schema or model failure is a final 422 and returns the daily unit", async () => {
+  const { status, body, rpcs } = await call(undefined, { stop: "schema_enforcement_failed" });
+  assertEquals([status, body, rpcs.at(-1)?.p_action], [
+    422,
+    { error: "model_output_invalid" },
+    "generate-dispute-summary:day",
+  ]);
+});
+
+Deno.test("an unknown model is a 502 that returns the daily unit", async () => {
+  const { status, rpcs } = await call(undefined, { status: 404 });
+  assertEquals([status, rpcs.at(-1)?.p_action], [502, "generate-dispute-summary:day"]);
 });
 
 Deno.test("an outage returns the daily unit", async () => {
