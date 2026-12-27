@@ -1,7 +1,9 @@
 ---
 import Legal from '../components/Legal.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { COMPANY, EMAIL } from '../config';
+import { COMPANY, EMAIL, OWNER } from '../config';
+
+const EULA = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 ---
 
 <BaseLayout
@@ -114,7 +116,24 @@ import { COMPANY, EMAIL } from '../config';
       terms against you as third-party beneficiaries for the iPhone app.
     </p>
 
-    <h2>13. Contact</h2>
-    <p>{COMPANY}, <a href={`mailto:${EMAIL.legal}`}>{EMAIL.legal}</a></p>
+    <h2 id="eula">13. End User License Agreement</h2>
+    <p>
+      For the iPhone, iPad and Apple Watch app, Apple's
+      <a href={EULA}>Standard Licensed Application End User License Agreement</a> applies. These terms apply as well.
+    </p>
+
+    {
+      OWNER.governingLaw && (
+        <>
+          <h2 id="law">14. Governing law</h2>
+          <p>{OWNER.governingLaw}</p>
+        </>
+      )
+    }
+
+    <h2 id="contact">{OWNER.governingLaw ? 15 : 14}. Contact</h2>
+    <p>
+      {COMPANY}, {OWNER.postalAddress && <>{OWNER.postalAddress}, </>}<a href={`mailto:${EMAIL.legal}`}>{EMAIL.legal}</a>
+    </p>
   </Legal>
 </BaseLayout>

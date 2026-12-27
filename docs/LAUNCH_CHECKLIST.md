@@ -12,6 +12,16 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 - [ ] **Legal text.** Have a lawyer review the [terms](../website/src/pages/terms.astro) and
       [privacy policy](../website/src/pages/privacy/legal.astro). They leave out governing law, postal address, the company's
       state of registration, and any EU or UK representative, because those are yours to decide.
+- [ ] **OWNER: governing law and postal address.** Fill in `OWNER.governingLaw` and `OWNER.postalAddress` in
+      [website/src/config.ts](../website/src/config.ts), worded by your lawyer. The terms show them once set. Until then every
+      build warns, and a launch build (`APP_STORE_ID` or `PLAY_STORE_LIVE` set, or `OWNER_FACTS_REQUIRED=true`) **fails**.
+- [ ] **OWNER: age rating against the terms.** The terms say users must be 13 or older, and Google Play's target audience is
+      13 and over, but the suggested App Store answers in [store-listing/app-store.md](../store-listing/app-store.md) give
+      4+. Decide one: raise the App Store rating to 13+ if App Store Connect lets you choose a higher rating than the
+      questionnaire gives, or change section 4 of the terms to match the rating. Have the lawyer confirm.
+- [ ] **License agreement.** The terms (section 13) say Apple's Standard EULA applies to the iPhone app. In App Store
+      Connect, leave App Information > License Agreement as the standard one. If you ever add a custom EULA, change the
+      terms too.
 - [ ] **Processor agreements.** Accept the data processing terms of Supabase, Anthropic and Cloudflare. The policy relies on
       them.
 - [ ] **Free trials.** `Seddly.storekit` gives all four paid plans a one-week trial. Create them in App Store
@@ -20,6 +30,20 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 ## 2. Domain and email
 
 - [ ] Own `seddly.com` and add it to Cloudflare. (How: section 6)
+- [ ] **OWNER: make seddly.com load.** Today the zone has Cloudflare name servers but no A/AAAA records, so nothing
+      answers. Pages adds the record itself when you attach the domain:
+  1. Cloudflare dashboard > Workers & Pages > Create > Pages > **Upload assets** (Direct Upload, not Git). Name the project
+     exactly `seddly` and set its production branch to `main`. The workflow deploys with `--project-name=seddly
+     --branch=main`, which publishes to production whichever Git branch ran it.
+  2. My Profile > API Tokens > Create Token > Custom: permission **Account > Cloudflare Pages > Edit**, limited to your
+     account. Copy the token.
+  3. Copy the **Account ID** from the right side of the account's overview page.
+  4. GitHub > Settings > Environments > `website` > Environment secrets: add `CLOUDFLARE_API_TOKEN` (step 2) and
+     `CLOUDFLARE_ACCOUNT_ID` (step 3). Repository-level secrets work too.
+  5. GitHub > Actions > **Website** > Run workflow on `develop`. Wait for both jobs to be green.
+  6. Pages project `seddly` > Custom domains > Set up a domain: add `seddly.com`, then `www.seddly.com`. Because the zone is
+     on the same Cloudflare account, Pages creates the CNAME records. Wait until both say Active.
+  7. Check `dig +short seddly.com` returns addresses, and `https://seddly.com/` loads.
 - [ ] Create the mailboxes `support@`, `privacy@` and `legal@seddly.com`, send each one a message, and check that it arrives.
       The website, the policies and account deletion depend on them.
 
@@ -32,7 +56,9 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 - [ ] Settings > Advanced Security: turn on private vulnerability reporting, Dependabot alerts and secret scanning push
       protection.
 - [ ] Settings > Environments: create `production` (iOS), `android-production` and `website`. Add yourself as a required
-      reviewer on the first two. Limit `production` to tags `v*` (start dry runs from a tag too), and the other two to `main`.
+      reviewer on the first two. Limit `production` to tags `v*` (start dry runs from a tag too) and `android-production` to `main`. Limit `website` to the branches `develop` **and**
+      `main`: the site deploys from both (work lands on develop; main gets releases), and a deploy from any other branch is
+      refused by the environment rule.
 - [ ] Settings > Rules: require a pull request and passing checks before merging to `main`.
 
 ## 4. The Mac that runs iOS CI
@@ -122,7 +148,7 @@ Settings > Secrets and variables > Actions. The iOS secrets can stay at reposito
 | `GOOGLE_WEB_CLIENT_ID` | Google sign-in exists | Android release needs it |
 | `ANDROID_RELEASE_ENABLED` = `true` | The first bundle was uploaded by hand | Uploads each `main` build to internal testing |
 | `ANDROID_RELEASE_STATUS` = `draft` | Before Google's first review | Google accepts only drafts until then. Delete it afterwards |
-| `APPLE_TEAM_ID` | Now | Website publishes the file that lets links open the iPhone app |
+| `APPLE_TEAM_ID` | Now | Website publishes the file that lets links open the iPhone app. Without it every **Website** run warns, and the file is left out |
 | `ANDROID_CERT_SHA256` | Play App Signing is on | The same for Android. Use the app signing key **and** the upload key, separated by a comma |
 | `APP_STORE_ID` | The app is live in the App Store | Website shows the App Store link |
 | `PLAY_STORE_LIVE` = `true` | The app is live on Google Play | Website shows the Play link |
@@ -130,7 +156,7 @@ Settings > Secrets and variables > Actions. The iOS secrets can stay at reposito
 ## 9. First deployments
 
 - [ ] Backend: **Deploy Supabase** is green, and calling a function without a token returns 401.
-- [ ] Website: create the Pages project `seddly`, run **Website**, then connect the domain. Check `https://seddly.com/`,
+- [ ] Website: create the Pages project `seddly`, run **Website** on `develop`, then connect the domain (section 2). Check `https://seddly.com/`,
       `/privacy/legal/`, `/delete-account/` and `/.well-known/apple-app-site-association`.
 - [ ] iOS: push the tag `v1.0.0` and wait for the build in TestFlight.
 - [ ] Android: upload the bundle to internal testing.
@@ -153,6 +179,8 @@ Use a store test account and a phone that has never had Seddly on it.
 ## 11. Store listings
 
 - [ ] Screenshots from the real apps, for each size the stores ask for.
+- [ ] App Store text, keywords, category, age rating, privacy answers and review notes: paste them from
+      [store-listing/app-store.md](../store-listing/app-store.md). `node store-listing/check.mjs` checks the limits.
 - [ ] Privacy policy `https://seddly.com/privacy/legal/`, support `https://seddly.com/support/`, and terms.
 - [ ] App Store privacy answers, from [PrivacyInfo.xcprivacy](../Seddly/Resources/PrivacyInfo.xcprivacy).
 - [ ] Play Data safety form, from [DATA_SAFETY.md](../android/DATA_SAFETY.md), plus the photo permission declaration, content

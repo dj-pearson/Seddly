@@ -29,6 +29,31 @@ export const STORES = {
 
 export const RELEASED = Boolean(STORES.ios || STORES.android);
 
+/**
+ * OWNER: legal facts only the owner can supply. They are shown in the terms of
+ * use once set, and left out until then. Never guess them.
+ *
+ * - governingLaw: the law and courts that govern the terms, as the lawyer
+ *   words it, for example "the laws of the State of …".
+ * - postalAddress: Pearson Media LLC's postal address for legal notices.
+ *
+ * A production build (the apps are live, so APP_STORE_ID or PLAY_STORE_LIVE is
+ * set, or OWNER_FACTS_REQUIRED=true) fails while any of them is empty.
+ */
+export const OWNER = {
+  governingLaw: '',
+  postalAddress: '',
+};
+
+const missingOwnerFacts = Object.entries(OWNER)
+  .filter(([, value]) => !value.trim())
+  .map(([key]) => key);
+if (missingOwnerFacts.length > 0) {
+  const message = `OWNER facts not set in website/src/config.ts: ${missingOwnerFacts.join(', ')}. See docs/LAUNCH_CHECKLIST.md section 1.`;
+  if (RELEASED || process.env.OWNER_FACTS_REQUIRED === 'true') throw new Error(message);
+  console.warn(process.env.GITHUB_ACTIONS ? `::warning title=Terms incomplete::${message}` : `Warning: ${message}`);
+}
+
 const query = (fields: Record<string, string>) =>
   Object.entries(fields)
     .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)

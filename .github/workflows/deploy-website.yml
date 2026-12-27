@@ -3,9 +3,9 @@ name: Website
 on:
   push:
     branches: ['**']
-    paths: ['website/**', '.github/workflows/deploy-website.yml']
+    paths: ['website/**', 'store-listing/**', '.github/workflows/deploy-website.yml']
   pull_request:
-    paths: ['website/**', '.github/workflows/deploy-website.yml']
+    paths: ['website/**', 'store-listing/**', '.github/workflows/deploy-website.yml']
   workflow_dispatch:
 
 permissions:
@@ -35,6 +35,16 @@ jobs:
           cache: npm
           cache-dependency-path: website/package-lock.json
 
+      - name: Warn about missing link ids
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_TEAM_ID" ]; then
+            msg="The repository variable APPLE_TEAM_ID is not set, so /.well-known/apple-app-site-association is NOT published and seddly.com/c/ links will not open the iPhone app. Set it (Settings > Secrets and variables > Actions > Variables) and run Website again. See docs/LAUNCH_CHECKLIST.md section 8."
+            echo "::warning title=APPLE_TEAM_ID missing: no apple-app-site-association::$msg"
+            { echo "## Warning: apple-app-site-association left out"; echo; echo "$msg"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - run: npm ci
 
       - name: Audit dependencies
@@ -52,6 +62,9 @@ jobs:
       - name: Check links and pages
         run: npm run check
 
+      - name: Check the App Store listing limits
+        run: node ../store-listing/check.mjs
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: website
@@ -64,7 +77,14 @@ jobs:
   deploy:
     name: Deploy
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Work lands on develop, and main receives releases. Both publish the live
+    # site. They share one queue so two deploys never overlap.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    concurrency:
+      group: website-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -93,11 +113,14 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: 4.176.2
+          # --branch=main is the Pages project's production branch, whichever
+          # Git branch this run is from.
           command: pages deploy dist --project-name=seddly --branch=main
 
       - name: Check the deployment
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
           check() { # $1 path, $2 expected status
             status=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors "$DEPLOYMENT_URL$1")
@@ -109,6 +132,11 @@ jobs:
           check /delete-account/ 200
           check /c/00000000-0000-0000-0000-000000000000 200
           check /no-such-page/ 404
+          if [ -n "$APPLE_TEAM_ID" ]; then
+            check /.well-known/apple-app-site-association 200
+          else
+            echo "::warning title=APPLE_TEAM_ID missing::Deployed without apple-app-site-association. Links to seddly.com/c/ will not open the iPhone app."
+          fi
           headers=$(curl -sI "$DEPLOYMENT_URL/")
           grep -qi '^content-security-policy:' <<< "$headers" \
             || { echo "::error::The security headers are missing"; exit 1; }
