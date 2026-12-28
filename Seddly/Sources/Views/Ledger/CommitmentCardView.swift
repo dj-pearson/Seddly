@@ -4,6 +4,8 @@ import SwiftUI
 struct CommitmentCardView: View {
     let commitment: LocalCommitment
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Increased on a selected row in an iPad column, which has the accent fill.
+    @Environment(\.backgroundProminence) private var prominence
     @AppStorage(AppGroupDefaults.Key.lastViewed, store: AppGroupDefaults.store) private var lastViewed = 0.0
 
     /// Found by the app since the ledger was last looked at. An overdue item
@@ -33,11 +35,11 @@ struct CommitmentCardView: View {
                 line {
                     Text(DeadlineText.text(for: commitment.deadline, status: commitment.status))
                         .fontWeight(commitment.isOverdue ? .semibold : nil)
-                        .foregroundStyle(commitment.isOverdue ? SeddlyColors.overdue : SeddlyColors.muted)
+                        .foregroundStyle(supporting(commitment.isOverdue ? SeddlyColors.overdue : SeddlyColors.muted))
                 } trailing: {
                     Text(detail)
                         .monospacedDigit()
-                        .foregroundStyle(SeddlyColors.muted)
+                        .foregroundStyle(supporting(SeddlyColors.muted))
                 }
                 .font(.footnote)
             }
@@ -46,6 +48,12 @@ struct CommitmentCardView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("ledger.row")
+    }
+
+    /// The status colours fall to about 2:1 on the selection's accent fill, so a
+    /// selected row uses the system's foreground there, which is white.
+    private func supporting(_ color: Color) -> AnyShapeStyle {
+        prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(color)
     }
 
     /// Stored statuses are brought up to date when the app opens; this also

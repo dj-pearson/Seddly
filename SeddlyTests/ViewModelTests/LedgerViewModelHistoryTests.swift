@@ -97,4 +97,29 @@ struct LedgerViewModelHistoryTests {
         #expect(disputed.status == .disputed)
         #expect(vm.undo == nil)
     }
+
+    @Test("The ledger header counts accepted open commitments, not items waiting for review")
+    func summaryCounts() {
+        func make(_ status: CommitmentStatus, daysLate: Int? = nil, review: Bool = false) -> LocalCommitment {
+            LocalCommitment(
+                entityName: "Entity", summary: "Item", fullText: "test",
+                deadline: daysLate.map { Calendar.current.date(byAdding: .day, value: -$0, to: .now) ?? .now },
+                status: status, needsAIProcessing: review
+            )
+        }
+        let snoozed = make(.pending)
+        snoozed.snoozedUntil = Calendar.current.date(byAdding: .day, value: 3, to: .now)
+        let commitments = [
+            make(.pending), make(.pending), make(.disputed), make(.overdue, daysLate: 3),
+            make(.pending, review: true), make(.pending, review: true), make(.overdue, daysLate: 2, review: true),
+            make(.fulfilled), make(.dismissed), snoozed,
+        ]
+
+        let counts = LedgerViewModel.summaryCounts(commitments)
+        #expect(counts.overdue == 1)
+        // Disputed, finished and snoozed items aren't counted either.
+        #expect(counts.pending == 2)
+        let onlyReview = LedgerViewModel.summaryCounts([make(.pending, review: true)])
+        #expect(onlyReview.overdue == 0 && onlyReview.pending == 0)
+    }
 }

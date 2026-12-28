@@ -93,6 +93,7 @@ struct ReviewQueueView: View {
             }
             .safeAreaInset(edge: .bottom) { undoBar }
         }
+        .modifier(ReviewSheetSizing())
     }
 
     @ViewBuilder
@@ -243,6 +244,18 @@ struct ReviewQueueView: View {
         } catch {
             isPlanFull = false
             errorMessage = String(localized: "\(error.localizedDescription) Try again.")
+        }
+    }
+}
+
+/// On iPad a form sheet showed two items and cut the third in half. A page
+/// sheet uses nearly the full height; on iPhone the sheet is full height anyway.
+private struct ReviewSheetSizing: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.presentationSizing(.page)
+        } else {
+            content.presentationDetents([.large])
         }
     }
 }

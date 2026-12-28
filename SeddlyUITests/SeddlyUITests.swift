@@ -105,6 +105,25 @@ final class SeddlyUITests: XCTestCase {
     }
 
     @MainActor
+    func testLastRowScrollsClearOfTheReviewBar() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--demo-data", "--demo-tier", "proPlus", "-hasCompletedOnboarding", "YES"]
+        app.launch()
+        let notice = element("ledger.notice", in: app)
+        assertAppears(notice)
+        let list = element("ledger.list", in: app)
+        assertAppears(list)
+        for _ in 0..<4 { list.swipeUp(velocity: .fast) }
+
+        // At the end of the list nothing is below the last row, which stops
+        // short of the bar (and of the tab bar under it).
+        let rows = app.descendants(matching: .any).matching(identifier: "ledger.row").allElementsBoundByIndex
+        let last = rows.filter(\.exists).map(\.frame).max { $0.maxY < $1.maxY }
+        guard let last else { return XCTFail("No rows") }
+        XCTAssertLessThanOrEqual(last.maxY + 8, notice.frame.minY, "The review bar covers the last row")
+    }
+
+    @MainActor
     func testSearchNarrowsTheLedger() {
         let app = launch(samples: true)
         assertAppears(row("Fix the heater", in: app))

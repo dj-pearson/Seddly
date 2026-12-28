@@ -264,6 +264,15 @@ final class LedgerViewModel {
         commitments.filter { HistoryRules.isShown(status: $0.status, createdAt: $0.createdAt, tier: tier) }
     }
 
+    /// The "1 overdue · 2 pending" under the title: open commitments that are
+    /// awake and accepted. Items still waiting for review aren't promises yet;
+    /// the review notice counts those.
+    static func summaryCounts(_ commitments: [LocalCommitment]) -> (overdue: Int, pending: Int) {
+        let open = commitments.filter { $0.isOpen && !$0.isSnoozed && !$0.needsAIProcessing }
+        let overdue = open.filter(\.isOverdue).count
+        return (overdue, open.count - overdue)
+    }
+
     @ObservationIgnored private let store = CommitmentStore.shared
 
     func fulfill(_ commitment: LocalCommitment) {

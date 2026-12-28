@@ -233,6 +233,9 @@ private struct LedgerList: View {
             }
         }
         .listStyle(.plain)
+        // The notice bar floats over the list. Its inset lets the last row scroll
+        // up to it; this margin leaves a gap, so the row doesn't look cut off.
+        .contentMargins(.bottom, SeddlySpacing.xl, for: .scrollContent)
         .refreshable { await services.runForegroundPass() }
         .accessibilityIdentifier("ledger.list")
     }
@@ -373,14 +376,13 @@ private struct LedgerSummary: View {
     let commitments: [LocalCommitment]
 
     var body: some View {
-        let open = commitments.filter { $0.isOpen && !$0.isSnoozed }
-        let overdue = open.filter(\.isOverdue).count
+        let counts = LedgerViewModel.summaryCounts(commitments)
         HStack(spacing: SeddlySpacing.md) {
-            Text("\(overdue) overdue")
-                .foregroundStyle(overdue > 0 ? SeddlyColors.overdue : SeddlyColors.muted)
+            Text("\(counts.overdue) overdue")
+                .foregroundStyle(counts.overdue > 0 ? SeddlyColors.overdue : SeddlyColors.muted)
             Text(verbatim: "·")
                 .accessibilityHidden(true)
-            Text("\(open.count - overdue) pending")
+            Text("\(counts.pending) pending")
         }
         .font(.subheadline.weight(.medium))
         .foregroundStyle(SeddlyColors.muted)
