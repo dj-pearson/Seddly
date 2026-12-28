@@ -74,10 +74,11 @@ Put each secret straight where it belongs. Never send one by chat or email, and 
 
 ## 5. Supabase and Anthropic
 
-- [ ] Understand this first: once the three `SUPABASE_` deploy secrets are in GitHub, **every backend change merged to `main`
+- [ ] Understand this first: once the four `SUPABASE_` deploy secrets are in GitHub, **every backend change merged to `main`
       goes live with no prompt**, database migrations included.
 - [ ] Create the Supabase project. Turn on the `pg_cron` and `pg_net` extensions before the first migration. (How: section 2)
-- [ ] Add `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` and `SUPABASE_DB_PASSWORD` to GitHub, and run **Deploy Supabase**.
+- [ ] Add `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD` and `SUPABASE_DB_URL` (the session pooler
+      connection string, port 5432) to GitHub, and run **Deploy Supabase**. (How: section 2)
 - [ ] Turn on **anonymous sign-ins**. Without this no Pro purchase can be verified.
 - [ ] Turn on the Apple and Google sign-in providers. Deploying never changes sign-in settings; they are set by hand.
 - [ ] Set up a custom SMTP sender only if you later add email sign-in. Nothing uses it today.
@@ -141,6 +142,7 @@ Settings > Secrets and variables > Actions. The iOS secrets can stay at reposito
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Android release. The first is base64 |
 | `ANDROID_PLAY_SERVICE_ACCOUNT_JSON` | Android release. The JSON text |
 | `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` | Backend deploy, at repository level |
+| `SUPABASE_DB_URL` | Backend deploy, at repository level. Session pooler connection string with the password; the migration runner uses it |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Website deploy |
 
 | Variable | Set it when | Effect |

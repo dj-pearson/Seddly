@@ -70,8 +70,30 @@ You need Deno 2 and PostgreSQL 16.
 ```bash
 deno lint --config supabase/functions/deno.json supabase/functions/
 deno test --config supabase/functions/deno.json supabase/functions/
-supabase/tests/run.sh      # applies every migration to a throwaway database, then tests it
+supabase/tests/run.sh      # applies every migration to a throwaway database, twice, then tests it
 ```
+
+#### Migrations
+
+`scripts/apply-migrations.sh` applies `supabase/migrations/*.sql` in name order. Each file runs in one transaction together
+with its row in `public.schema_migrations` (file name, SHA-256, time, role), so only files the ledger does not list run, and
+a failure rolls back that file and stops the run. A run refuses to start if a file that was applied has changed since, and
+an advisory lock makes a second run wait and then skip what the first applied. It connects with `DATABASE_URL` or the
+`PG*` variables.
+
+```bash
+scripts/migrate-push.sh "$DATABASE_URL"          # lists what is pending, then applies it
+scripts/apply-migrations.sh --dry-run            # what would run
+scripts/apply-migrations.sh --status             # the ledger, and what is pending or changed
+scripts/apply-migrations.sh --verify-idempotent  # every applied file again, rolled back; fails on an error or a change
+scripts/apply-migrations.sh --baseline           # records every file WITHOUT running it, for a database migrated before
+```
+
+Every migration must be safe to run twice: `IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP ... IF EXISTS` before each
+`CREATE POLICY` and `CREATE TRIGGER`, a `DO` block that checks the catalog before `ADD CONSTRAINT`, and
+`ON CONFLICT DO NOTHING` for seed rows. An object has one definition: when a later file replaces a function, policy or index,
+take it out of the earlier file, or re-running that file would bring the old one back. `supabase/tests/run.sh` and CI check
+all of this. Never edit a migration that has been applied anywhere; add a new one.
 
 ### Website
 
@@ -87,21 +109,26 @@ npm run brand                      # redraws icons after a change to brand/mark.
 
 ## 2. Supabase
 
-> **Merging to `main` deploys the backend.** Once the three GitHub secrets in step 2 exist, every change to `supabase/` that
+> **Merging to `main` deploys the backend.** Once the four GitHub secrets in step 2 exist, every change to `supabase/` that
 > reaches `main` is checked, then its migrations and all functions go live. Nobody is asked to confirm. Before that, the
 > deploy job fails and names the missing secrets.
 
 1. Create a project at <https://supabase.com/dashboard>. Choose the region closest to most users, and save the database
    password. Under **Integrations** (or **Database > Extensions**), turn on `pg_cron` and `pg_net` **before** the first
    migration. The migrations then schedule the daily retention job themselves.
-2. Add three repository secrets in GitHub: `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and `SUPABASE_ACCESS_TOKEN` from
-   **Account > Access Tokens**. To deploy, run **Deploy Supabase** from the Actions tab on `main`. To do the same by hand,
-   use the [Supabase CLI](https://supabase.com/docs/guides/cli) version that `deploy-supabase.yml` names:
+2. Add four repository secrets in GitHub: `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` from
+   **Account > Access Tokens**, and `SUPABASE_DB_URL`. For `SUPABASE_DB_URL`, open **Connect** in the project dashboard and
+   copy the **Session pooler** connection string (port 5432, user `postgres.<project-ref>`), with the database password in
+   place of `[YOUR-PASSWORD]`; percent-encode any `@`, `:`, `/` or `#` in the password. Not the transaction pooler on 6543:
+   the migration runner needs one session for its lock and transactions. Not the direct connection either: it is IPv6
+   only, and GitHub's runners are not. To deploy, run **Deploy Supabase** from the Actions tab on `main`. To do the same by
+   hand, with `psql` and the [Supabase CLI](https://supabase.com/docs/guides/cli) version that `deploy-supabase.yml` names:
 
    ```bash
+   SUPABASE_DB_URL='postgresql://postgres.<project-ref>:<password>@<pooler-host>:5432/postgres' \
+     scripts/migrate-push.sh SUPABASE_DB_URL
    supabase login
    supabase link --project-ref <project-ref>
-   supabase db push --remote
    supabase functions deploy --use-api
    ```
 
@@ -158,7 +185,8 @@ curl -i -X POST https://<project-ref>.supabase.co/functions/v1/extract-commitmen
 - Set `FUNCTIONS_VERIFY_JWT=false`. Each function checks its own callers, and Apple, Google and the scheduler have no
   Supabase token.
 - Set `ENABLE_ANONYMOUS_USERS=true`, and set up the Apple and Google providers in the environment.
-- Apply migrations with `supabase db push --remote=<database-url>`.
+- Create the `anon`, `authenticated` and `service_role` roles and the `auth` schema first; the Supabase stack does this
+  when it starts. Then apply migrations with `scripts/migrate-push.sh <database-url>`.
 - Copy `supabase/functions/` into the functions volume and restart the functions container. Put the function secrets in that
   container's environment.
 - Change the processor list in the privacy policy, because Supabase no longer holds the data.
@@ -328,7 +356,8 @@ Console. The version name is `versionName` in `android/app/build.gradle.kts`.
 
 - **Website:** Cloudflare Pages > Deployments > Rollback.
 - **Functions:** revert the commit. The deploy workflow restores the earlier code.
-- **Database:** migrations only go forward. Write a new one that undoes the change.
+- **Database:** migrations only go forward. Write a new one that undoes the change. `scripts/apply-migrations.sh --status`
+  shows what has been applied.
 - **Apps:** a store cannot go back to an older build. Halt the rollout and release a fixed one with a higher number.
 
 ## 6. Website and domain
