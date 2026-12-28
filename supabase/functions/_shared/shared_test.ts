@@ -16,6 +16,7 @@ Deno.test("every error matches the contract fixture", async () => {
     method_not_allowed: new HttpError("method_not_allowed", "x"),
     rate_limited: new HttpError("rate_limited", "x", { retryAfterSeconds: 42 }),
     ai_unavailable: new HttpError("ai_unavailable", "x"),
+    model_output_invalid: new HttpError("model_output_invalid", "x"),
     internal: new Error("secret detail"),
   };
   await captureLogs(async () => {

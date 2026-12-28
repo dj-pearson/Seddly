@@ -115,7 +115,10 @@ enum SharedModelContainer {
             switch self {
             case .cannotOpen:
                 String(
-                    localized: "Your data has not been deleted. Free up some storage, restart your device and open Seddly again. If this keeps happening, contact support@seddly.com before reinstalling."
+                    localized: """
+                    Your data has not been deleted. Free up some storage, restart your device and open Seddly \
+                    again. If this keeps happening, contact support@seddly.com before reinstalling.
+                    """
                 )
             case .needsApp, .noAppGroup:
                 nil
