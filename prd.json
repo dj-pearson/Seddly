@@ -1819,8 +1819,8 @@
         "The review sheet's third item isn't cut off on iPad"
       ],
       "priority": 37,
-      "passes": false,
-      "notes": "Open 2026-12-27, from the screenshot review."
+      "passes": true,
+      "notes": "Open 2026-12-27, from the screenshot review. Done 2026-12-27. The selected iPad ledger row draws all its text in the new BrandPalette.selectedText (white on the light selection, black on the pale dark-mode one), because the selection is the app tint accentText and the overdue and muted colours fell to 1.0-2.3:1 on it, and the system white to 2.1:1 in dark mode; selectedText is 6.4:1 and 10:1 (CommitmentCardView, LedgerView; AccessibilityRulesTests). The ledger header counts only accepted open, awake commitments, not items awaiting review (LedgerViewModel.summaryCounts; LedgerViewModelHistoryTests). The ledger list keeps a bottom content margin under the review bar's safe-area inset (UI test testLastRowScrollsClearOfTheReviewBar on iPhone and iPad). The review sheet uses page sizing, or the large detent before iOS 18, so iPad shows all three items (ReviewQueueView). Verified with the full suite on LL iPhone and LL iPad and with regenerated store screenshots."
     }
   ]
 }
