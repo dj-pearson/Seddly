@@ -7,11 +7,15 @@ on:
       - 'supabase/**'
       - '.github/workflows/backend-ci.yml'
       - '.github/workflows/deploy-supabase.yml'
+      - 'scripts/apply-migrations.sh'
+      - 'scripts/migrate-push.sh'
   pull_request:
     paths:
       - 'supabase/**'
       - '.github/workflows/backend-ci.yml'
       - '.github/workflows/deploy-supabase.yml'
+      - 'scripts/apply-migrations.sh'
+      - 'scripts/migrate-push.sh'
   # The deploy workflow runs these same checks on main before it deploys.
   workflow_call:
 
@@ -76,6 +80,9 @@ jobs:
           version: 3.7.0
       - name: Check that the Supabase CLI accepts config.toml and the migrations
         run: supabase db push --dry-run
+      # Applies every migration with scripts/apply-migrations.sh, checks that a second
+      # run applies nothing and that every file runs again without error or change,
+      # then runs the SQL and function tests.
       - name: Test migrations, row-level security and functions on Postgres
         run: supabase/tests/run.sh
         env:

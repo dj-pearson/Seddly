@@ -32,11 +32,26 @@ url="${TEST_DATABASE_URL%/*}/$db"
 run() { PGOPTIONS='-c client_min_messages=notice' psql "$url" -v ON_ERROR_STOP=1 -qAtX "$@"; }
 
 run -f tests/database/00_auth_stub.sql
-# One transaction per file, as the Supabase CLI applies them.
+# As the deploy applies them: one transaction per file, with a ledger of what ran.
+migrate() { DATABASE_URL="$url" ../scripts/apply-migrations.sh "$@"; }
+migrate
+
+echo "test migrations are idempotent"
+again="$(migrate)"
+case "$again" in
+  "Up to date:"*) ;;
+  *) echo "FAILED: a second run applied something: $again" >&2; exit 1 ;;
+esac
+echo "ok - a second run applies nothing"
+# Each file again, rolled back, compared with the database before it.
+migrate --verify-idempotent >/dev/null || { migrate --verify-idempotent; exit 1; }
+echo "ok - every migration runs again without changing schema or data"
+# And for real, so the tests below run on a database that had every file twice.
 for f in migrations/*.sql; do
-  echo "migrate $(basename "$f")"
-  run --single-transaction -f "$f"
+  PGOPTIONS='-c client_min_messages=error' psql "$url" -v ON_ERROR_STOP=1 -qAtX --single-transaction -f "$f" >/dev/null \
+    || { echo "FAILED: re-running $(basename "$f") directly" >&2; exit 1; }
 done
+echo "ok - every migration runs again directly"
 
 run -f tests/database/01_helpers.sql
 for f in tests/database/*_test.sql; do

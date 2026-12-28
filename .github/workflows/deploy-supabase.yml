@@ -7,6 +7,8 @@ on:
       - 'supabase/**'
       - '.github/workflows/backend-ci.yml'
       - '.github/workflows/deploy-supabase.yml'
+      - 'scripts/apply-migrations.sh'
+      - 'scripts/migrate-push.sh'
   workflow_dispatch:
 
 permissions:
@@ -31,6 +33,8 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      # Session pooler connection string, for the migration runner. See SETUP.md section 2.
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
       - name: Check that the deploy secrets are set
         run: |
@@ -38,6 +42,7 @@ jobs:
           [ -n "$SUPABASE_ACCESS_TOKEN" ] || missing+=(SUPABASE_ACCESS_TOKEN)
           [ -n "$SUPABASE_DB_PASSWORD" ] || missing+=(SUPABASE_DB_PASSWORD)
           [ -n "$PROJECT_REF" ] || missing+=(SUPABASE_PROJECT_REF)
+          [ -n "$SUPABASE_DB_URL" ] || missing+=(SUPABASE_DB_URL)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Nothing was deployed. Add these repository secrets under Settings > Secrets and variables > Actions, then re-run: ${missing[*]}"
             exit 1
@@ -55,9 +60,13 @@ jobs:
       - name: Link the project
         run: supabase link --project-ref "$PROJECT_REF"
 
-      # The functions call SQL that these create, so they must land first.
-      - name: Apply migrations
-        run: supabase db push --remote --yes
+      # The functions call SQL that these create, so they must land first. Applies
+      # only the files public.schema_migrations does not list, each in its own
+      # transaction, and stops if an applied file has changed.
+      - name: Install psql
+        run: command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client; }
+      - name: Apply new migrations
+        run: scripts/migrate-push.sh SUPABASE_DB_URL
 
       - name: Deploy functions
         run: supabase functions deploy --use-api --yes
