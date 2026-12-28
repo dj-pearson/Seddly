@@ -1,5 +1,5 @@
 -- Privacy audit log table (Pro+ sync)
-CREATE TABLE privacy_audit_log (
+CREATE TABLE IF NOT EXISTS privacy_audit_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     timestamp TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -10,11 +10,11 @@ CREATE TABLE privacy_audit_log (
     commitment_id UUID REFERENCES commitments(id) ON DELETE SET NULL
 );
 
-CREATE INDEX idx_privacy_audit_user_id ON privacy_audit_log(user_id);
-CREATE INDEX idx_privacy_audit_event_type ON privacy_audit_log(user_id, event_type);
+-- (user_id) alone is covered by the composite indexes; see 20261222000002_sync.
+CREATE INDEX IF NOT EXISTS idx_privacy_audit_event_type ON privacy_audit_log(user_id, event_type);
 
 -- Custom workflows table (Pro+ sync)
-CREATE TABLE custom_workflows (
+CREATE TABLE IF NOT EXISTS custom_workflows (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
@@ -23,14 +23,7 @@ CREATE TABLE custom_workflows (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_workflows_user_id ON custom_workflows(user_id);
-
--- Row Level Security
+-- Row Level Security. The policies are in 20261222000003_privacy (privacy_audit_log)
+-- and 20261222000002_sync (custom_workflows).
 ALTER TABLE privacy_audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE custom_workflows ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "privacy_audit_own_data" ON privacy_audit_log
-    FOR ALL USING (auth.uid() = user_id);
-
-CREATE POLICY "workflows_own_data" ON custom_workflows
-    FOR ALL USING (auth.uid() = user_id);

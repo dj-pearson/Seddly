@@ -1,8 +1,12 @@
 -- Seddly Initial Database Schema
 -- Only used by Pro+ tier for cloud sync and by Edge Functions
+--
+-- Every migration can run again without error or effect. Statements whose
+-- objects a later migration drops or replaces live only where the final form is
+-- created, so re-running this file cannot bring an old policy, index or trigger back.
 
 -- Users table (Pro+ accounts only — free/Pro users have no server-side account)
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     apple_user_id TEXT UNIQUE NOT NULL,
     apple_transaction_id TEXT,
@@ -16,7 +20,7 @@ CREATE TABLE users (
 );
 
 -- Commitments table (Pro+ sync only)
-CREATE TABLE commitments (
+CREATE TABLE IF NOT EXISTS commitments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     entity_name TEXT NOT NULL,
@@ -35,7 +39,7 @@ CREATE TABLE commitments (
 );
 
 -- Entities table (Pro+ sync only)
-CREATE TABLE entities (
+CREATE TABLE IF NOT EXISTS entities (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
@@ -45,7 +49,7 @@ CREATE TABLE entities (
 );
 
 -- Processing log (analytics — all tiers via anonymous device ID)
-CREATE TABLE processing_log (
+CREATE TABLE IF NOT EXISTS processing_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     device_id TEXT NOT NULL,
     screenshots_processed INT NOT NULL DEFAULT 0,
@@ -55,14 +59,10 @@ CREATE TABLE processing_log (
     processed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Indexes
-CREATE INDEX idx_commitments_user_id ON commitments(user_id);
-CREATE INDEX idx_commitments_status ON commitments(user_id, status);
-CREATE INDEX idx_commitments_deadline ON commitments(user_id, deadline) WHERE deadline IS NOT NULL;
-CREATE INDEX idx_entities_user_id ON entities(user_id);
-CREATE INDEX idx_users_apple_user_id ON users(apple_user_id);
-CREATE INDEX idx_users_apple_transaction_id ON users(apple_transaction_id);
-CREATE INDEX idx_users_subscription ON users(subscription_tier, subscription_status);
+-- Indexes. The per-user and subscription indexes this file used to create are
+-- covered or made obsolete by 20261222000001_entitlements and 20261222000002_sync.
+CREATE INDEX IF NOT EXISTS idx_commitments_status ON commitments(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_commitments_deadline ON commitments(user_id, deadline) WHERE deadline IS NOT NULL;
 
 -- Row Level Security
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
@@ -70,19 +70,8 @@ ALTER TABLE commitments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE entities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE processing_log ENABLE ROW LEVEL SECURITY;
 
--- Users can only read/write their own data
-CREATE POLICY "users_own_data" ON users
-    FOR ALL USING (auth.uid() = id);
-
-CREATE POLICY "commitments_own_data" ON commitments
-    FOR ALL USING (auth.uid() = user_id);
-
-CREATE POLICY "entities_own_data" ON entities
-    FOR ALL USING (auth.uid() = user_id);
-
--- Processing log is write-only from Edge Functions (service role), no user reads
-CREATE POLICY "processing_log_service_insert" ON processing_log
-    FOR INSERT WITH CHECK (true);
+-- Policies: see 20261222000000_identity (users), 20261222000002_sync (commitments,
+-- entities) and 20260401000000_security_hardening (processing_log).
 
 -- Updated_at trigger
 CREATE OR REPLACE FUNCTION update_updated_at()
@@ -93,14 +82,10 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS users_updated_at ON users;
 CREATE TRIGGER users_updated_at BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-
-CREATE TRIGGER commitments_updated_at BEFORE UPDATE ON commitments
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-
-CREATE TRIGGER entities_updated_at BEFORE UPDATE ON entities
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+-- commitments and entities are stamped by stamp_synced_row (20261222000002_sync).
 
 -- pg_cron job for silent push (runs twice daily at 8am and 8pm UTC)
 -- Note: This requires pg_cron extension enabled on your Supabase instance

@@ -19,10 +19,7 @@ CREATE INDEX IF NOT EXISTS idx_commitments_user_entity_created
 CREATE INDEX IF NOT EXISTS idx_auth_events_user_type_created
     ON auth_events(user_id, event_type, created_at DESC);
 
--- 5. Subscription expiry check: used by cron jobs to find expiring subscriptions
-CREATE INDEX IF NOT EXISTS idx_users_subscription_expires
-    ON users(subscription_status, subscription_expires_at)
-    WHERE subscription_tier != 'free';
+-- 5. (Subscription expiry moved off users with 20261222000001_entitlements.)
 
 -- 6. Soft-deleted records cleanup: used by hard_delete_expired_records()
 CREATE INDEX IF NOT EXISTS idx_commitments_deleted_at

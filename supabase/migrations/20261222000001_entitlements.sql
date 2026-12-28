@@ -6,12 +6,12 @@ DROP INDEX IF EXISTS public.idx_users_subscription;
 DROP INDEX IF EXISTS public.idx_users_subscription_expires;
 DROP INDEX IF EXISTS public.idx_users_apple_transaction_id;
 ALTER TABLE public.users
-    DROP COLUMN subscription_tier,
-    DROP COLUMN subscription_status,
-    DROP COLUMN subscription_expires_at,
-    DROP COLUMN apple_transaction_id;
+    DROP COLUMN IF EXISTS subscription_tier,
+    DROP COLUMN IF EXISTS subscription_status,
+    DROP COLUMN IF EXISTS subscription_expires_at,
+    DROP COLUMN IF EXISTS apple_transaction_id;
 
-CREATE TABLE public.subscriptions (
+CREATE TABLE IF NOT EXISTS public.subscriptions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     platform TEXT NOT NULL CHECK (platform IN ('apple', 'google')),
     -- Apple originalTransactionId, or Google purchase token.
@@ -35,13 +35,14 @@ CREATE TABLE public.subscriptions (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (platform, purchase_key)
 );
-CREATE INDEX idx_subscriptions_user ON public.subscriptions(user_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON public.subscriptions(user_id);
+DROP TRIGGER IF EXISTS subscriptions_updated_at ON public.subscriptions;
 CREATE TRIGGER subscriptions_updated_at BEFORE UPDATE ON public.subscriptions
     FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 -- Every store notification, once. 'unmatched' rows wait for the purchase to be
 -- presented by a client and are then replayed.
-CREATE TABLE public.subscription_events (
+CREATE TABLE IF NOT EXISTS public.subscription_events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     platform TEXT NOT NULL CHECK (platform IN ('apple', 'google')),
     event_id TEXT NOT NULL,
@@ -53,21 +54,21 @@ CREATE TABLE public.subscription_events (
     received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (platform, event_id)
 );
-CREATE INDEX idx_subscription_events_purchase ON public.subscription_events(platform, purchase_key);
-CREATE INDEX idx_subscription_events_received ON public.subscription_events(received_at);
+CREATE INDEX IF NOT EXISTS idx_subscription_events_purchase ON public.subscription_events(platform, purchase_key);
+CREATE INDEX IF NOT EXISTS idx_subscription_events_received ON public.subscription_events(received_at);
 
 -- What is left of a purchase when its account is gone. Without it, someone could
 -- get a refund, delete the account, and present the signed transaction from
 -- before the refund again. Holds no user id, and the store's identifier only as
 -- a hash. Kept until every proof of the purchase has expired.
-CREATE TABLE public.purchase_records (
+CREATE TABLE IF NOT EXISTS public.purchase_records (
     purchase_hash TEXT PRIMARY KEY,
     state JSONB NOT NULL,
     period_start TIMESTAMPTZ NOT NULL,
     signed_at TIMESTAMPTZ NOT NULL,
     keep_until TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX idx_purchase_records_keep_until ON public.purchase_records(keep_until);
+CREATE INDEX IF NOT EXISTS idx_purchase_records_keep_until ON public.purchase_records(keep_until);
 ALTER TABLE public.purchase_records ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.purchase_records FROM anon, authenticated;
 GRANT ALL ON public.purchase_records TO service_role;
@@ -81,14 +82,14 @@ GRANT ALL ON public.subscriptions, public.subscription_events TO service_role;
 -- Reading entitlements
 -- ---------------------------------------------------------------------------
 
-CREATE FUNCTION public.tier_rank(p_tier TEXT)
+CREATE OR REPLACE FUNCTION public.tier_rank(p_tier TEXT)
 RETURNS INT
 LANGUAGE sql IMMUTABLE
 SET search_path = ''
 AS $$ SELECT CASE p_tier WHEN 'pro_plus' THEN 2 WHEN 'pro' THEN 1 WHEN 'free' THEN 0 END $$;
 
 -- The best live purchase, or 'free' with the status of the most recent lapsed one.
-CREATE FUNCTION public.get_entitlement(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.get_entitlement(p_user_id UUID)
 RETURNS TABLE (tier TEXT, status TEXT, expires_at TIMESTAMPTZ)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
@@ -115,7 +116,7 @@ $$;
 
 -- The only entitlement check. Callable by clients because row level security
 -- policies use it; a signed-in caller gets false for anyone but themselves.
-CREATE FUNCTION public.has_entitlement(uid UUID, min_tier TEXT)
+CREATE OR REPLACE FUNCTION public.has_entitlement(uid UUID, min_tier TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = ''
@@ -138,14 +139,14 @@ $$;
 -- Remembering purchases without their owner
 -- ---------------------------------------------------------------------------
 
-CREATE FUNCTION public.purchase_hash(p_platform TEXT, p_purchase_key TEXT)
+CREATE OR REPLACE FUNCTION public.purchase_hash(p_platform TEXT, p_purchase_key TEXT)
 RETURNS TEXT
 LANGUAGE sql IMMUTABLE
 SET search_path = ''
 AS $$ SELECT encode(sha256(convert_to(p_platform || ':' || p_purchase_key, 'UTF8')), 'hex') $$;
 
 -- Keeps the newest state, by the same order as apply_subscription_state.
-CREATE FUNCTION public.remember_purchase(
+CREATE OR REPLACE FUNCTION public.remember_purchase(
     p_platform TEXT, p_purchase_key TEXT, p_state JSONB, p_signed_at TIMESTAMPTZ, p_keep_until TIMESTAMPTZ
 ) RETURNS void
 LANGUAGE sql SECURITY DEFINER
@@ -164,27 +165,9 @@ AS $$
         keep_until = GREATEST(r.keep_until, EXCLUDED.keep_until);
 $$;
 
--- A trigger, so that it also covers the cascade from auth.users and accounts
--- deleted in the dashboard. Store events name the purchase, so they go too.
-CREATE FUNCTION public.remember_deleted_subscription()
-RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-    PERFORM public.remember_purchase(
-        OLD.platform, OLD.purchase_key,
-        jsonb_build_object(
-            'product_id', OLD.product_id, 'tier', OLD.tier, 'status', OLD.status,
-            'expires_at', OLD.expires_at, 'environment', OLD.environment, 'period_start', OLD.period_start),
-        OLD.state_signed_at, OLD.latest_expires_at);
-    DELETE FROM public.subscription_events
-    WHERE platform = OLD.platform AND purchase_key = OLD.purchase_key;
-    RETURN NULL;
-END;
-$$;
-CREATE TRIGGER subscriptions_remember AFTER DELETE ON public.subscriptions
-    FOR EACH ROW EXECUTE FUNCTION public.remember_deleted_subscription();
+-- remember_deleted_subscription() and its trigger, record_purchase() and
+-- process_subscription_event() are in 20261222000005_family_sharing, which holds
+-- their only definition so that re-running this file cannot replace them.
 
 -- ---------------------------------------------------------------------------
 -- Writing entitlements
@@ -195,7 +178,7 @@ CREATE TRIGGER subscriptions_remember AFTER DELETE ON public.subscriptions
 --   * a later billing period always wins (renewal, upgrade, resubscribe);
 --   * within one period the later signature wins, so a delayed DID_RENEW cannot
 --     undo a REFUND, and a refund of an old period cannot revoke the current one.
-CREATE FUNCTION public.apply_subscription_state(
+CREATE OR REPLACE FUNCTION public.apply_subscription_state(
     p_platform TEXT, p_purchase_key TEXT, p_state JSONB, p_signed_at TIMESTAMPTZ
 ) RETURNS TEXT
 LANGUAGE plpgsql SECURITY DEFINER
@@ -251,7 +234,7 @@ $$;
 -- way back in, so its AI history moves along and it is marked for removal.
 -- Removal waits (see hard_delete_expired_records): another device may still hold
 -- that session, and gets the account back by presenting its purchase again.
-CREATE FUNCTION public.move_purchase_owner(p_subscription_id UUID, p_from UUID, p_to UUID)
+CREATE OR REPLACE FUNCTION public.move_purchase_owner(p_subscription_id UUID, p_from UUID, p_to UUID)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
@@ -269,142 +252,13 @@ BEGIN
 END;
 $$;
 
--- Records a purchase a signed-in user has proved they hold, moves it to them if
--- the proof is at least as new as the last one, and replays waiting events.
-CREATE FUNCTION public.record_purchase(
-    p_user_id UUID, p_platform TEXT, p_purchase_key TEXT, p_state JSONB,
-    p_signed_at TIMESTAMPTZ, p_replaces_key TEXT DEFAULT NULL
-) RETURNS TABLE (tier TEXT, status TEXT, expires_at TIMESTAMPTZ)
-LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-    v_current public.subscriptions%ROWTYPE;
-    v_event public.subscription_events%ROWTYPE;
-    v_record public.purchase_records%ROWTYPE;
-    v_state JSONB := p_state || '{"from_client": true}'::jsonb;
-BEGIN
-    -- One writer per purchase, including when no row exists to lock yet.
-    PERFORM pg_advisory_xact_lock(hashtextextended(p_platform || ':' || p_purchase_key, 0));
-
-    UPDATE public.users SET superseded_by = NULL, superseded_at = NULL
-    WHERE id = p_user_id AND superseded_at IS NOT NULL;
-
-    SELECT * INTO v_current FROM public.subscriptions s
-    WHERE s.platform = p_platform AND s.purchase_key = p_purchase_key
-    FOR UPDATE;
-
-    IF NOT FOUND THEN
-        INSERT INTO public.subscriptions (
-            platform, purchase_key, user_id, product_id, tier, status, expires_at, latest_expires_at,
-            environment, period_start, state_signed_at, presented_at
-        ) VALUES (
-            p_platform, p_purchase_key, p_user_id, p_state->>'product_id', p_state->>'tier',
-            p_state->>'status', (p_state->>'expires_at')::timestamptz, (p_state->>'expires_at')::timestamptz,
-            p_state->>'environment', (p_state->>'period_start')::timestamptz, p_signed_at, p_signed_at
-        );
-        -- Pick up where an earlier account with this purchase left off.
-        DELETE FROM public.purchase_records r
-        WHERE r.purchase_hash = public.purchase_hash(p_platform, p_purchase_key)
-        RETURNING * INTO v_record;
-        IF FOUND THEN
-            PERFORM public.apply_subscription_state(p_platform, p_purchase_key, v_record.state, v_record.signed_at);
-            UPDATE public.subscriptions s SET latest_expires_at = GREATEST(s.latest_expires_at, v_record.keep_until)
-            WHERE s.platform = p_platform AND s.purchase_key = p_purchase_key;
-        END IF;
-    ELSE
-        -- Equal is allowed: after sign-in a device re-sends the same signed proof.
-        IF p_signed_at >= v_current.presented_at THEN
-            UPDATE public.subscriptions SET presented_at = p_signed_at WHERE id = v_current.id;
-            IF v_current.user_id <> p_user_id THEN
-                PERFORM public.move_purchase_owner(v_current.id, v_current.user_id, p_user_id);
-            END IF;
-        END IF;
-        PERFORM public.apply_subscription_state(p_platform, p_purchase_key, v_state, p_signed_at);
-    END IF;
-
-    -- Google issues a new token on upgrade or resubscribe; the old one is dead.
-    IF p_replaces_key IS NOT NULL THEN
-        UPDATE public.subscriptions s SET status = 'expired'
-        WHERE s.platform = p_platform AND s.purchase_key = p_replaces_key
-          AND s.status <> 'revoked';
-        -- Changing plan does not refill today's quota.
-        INSERT INTO public.rate_limits AS r (subject, action, window_started_at, window_seconds, used)
-        SELECT 'purchase:' || public.purchase_hash(p_platform, p_purchase_key),
-               o.action, o.window_started_at, o.window_seconds, o.used
-        FROM public.rate_limits o
-        WHERE o.subject = 'purchase:' || public.purchase_hash(p_platform, p_replaces_key)
-          AND o.window_started_at + make_interval(secs => o.window_seconds) > now()
-        ON CONFLICT ON CONSTRAINT rate_limits_pkey DO UPDATE SET used = GREATEST(r.used, EXCLUDED.used);
-    END IF;
-
-    FOR v_event IN
-        SELECT * FROM public.subscription_events ev
-        WHERE ev.platform = p_platform AND ev.purchase_key = p_purchase_key AND ev.outcome = 'unmatched'
-        ORDER BY ev.signed_at
-    LOOP
-        UPDATE public.subscription_events SET
-            outcome = public.apply_subscription_state(p_platform, p_purchase_key, v_event.state, v_event.signed_at)
-        WHERE id = v_event.id;
-    END LOOP;
-
-    RETURN QUERY SELECT * FROM public.get_entitlement(p_user_id);
-END;
-$$;
-
--- Handles one store notification. The event row and the state change commit
--- together, so a failure leaves nothing behind and the store's retry is clean.
--- p_owner_hint: user id the store attached to the purchase (Google only).
-CREATE FUNCTION public.process_subscription_event(
-    p_platform TEXT, p_event_id TEXT, p_event_type TEXT, p_purchase_key TEXT,
-    p_state JSONB, p_signed_at TIMESTAMPTZ,
-    p_replaces_key TEXT DEFAULT NULL, p_owner_hint UUID DEFAULT NULL
-) RETURNS TEXT
-LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-    v_id UUID;
-    v_owner UUID;
-    v_outcome TEXT;
-BEGIN
-    PERFORM pg_advisory_xact_lock(hashtextextended(p_platform || ':' || p_purchase_key, 0));
-
-    INSERT INTO public.subscription_events (platform, event_id, event_type, purchase_key, state, signed_at, outcome)
-    VALUES (p_platform, p_event_id, p_event_type, p_purchase_key, p_state, p_signed_at, 'unmatched')
-    ON CONFLICT (platform, event_id) DO NOTHING
-    RETURNING id INTO v_id;
-    IF v_id IS NULL THEN
-        RETURN 'duplicate';
-    END IF;
-
-    v_outcome := public.apply_subscription_state(p_platform, p_purchase_key, p_state, p_signed_at);
-
-    IF v_outcome = 'unmatched' THEN
-        -- Follow an upgrade to its new token, else trust the id set at purchase.
-        SELECT user_id INTO v_owner FROM public.subscriptions
-        WHERE platform = p_platform AND purchase_key = p_replaces_key;
-        IF v_owner IS NULL THEN
-            SELECT id INTO v_owner FROM public.users WHERE id = p_owner_hint;
-        END IF;
-        IF v_owner IS NOT NULL THEN
-            PERFORM public.record_purchase(v_owner, p_platform, p_purchase_key, p_state, p_signed_at, p_replaces_key);
-            v_outcome := 'applied';
-        END IF;
-    END IF;
-
-    UPDATE public.subscription_events SET outcome = v_outcome WHERE id = v_id;
-    RETURN v_outcome;
-END;
-$$;
-
 -- ---------------------------------------------------------------------------
 -- Rate limits and daily quotas
 -- ---------------------------------------------------------------------------
 
 -- Short windows count per user. Daily quotas count per purchase, so neither
 -- moving a purchase nor deleting the account and starting over refills them.
-CREATE TABLE public.rate_limits (
+CREATE TABLE IF NOT EXISTS public.rate_limits (
     -- 'user:<id>' or 'purchase:<hash>'.
     subject TEXT NOT NULL,
     -- Set for the first kind only, which goes with the account.
@@ -415,12 +269,12 @@ CREATE TABLE public.rate_limits (
     used INT NOT NULL,
     PRIMARY KEY (subject, action)
 );
-CREATE INDEX idx_rate_limits_user ON public.rate_limits(user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_rate_limits_user ON public.rate_limits(user_id) WHERE user_id IS NOT NULL;
 ALTER TABLE public.rate_limits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rate_limits FROM anon, authenticated;
 GRANT ALL ON public.rate_limits TO service_role;
 
-CREATE FUNCTION public.rate_limit_subject(p_user_id UUID, p_window_seconds INT)
+CREATE OR REPLACE FUNCTION public.rate_limit_subject(p_user_id UUID, p_window_seconds INT)
 RETURNS TEXT
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
@@ -437,7 +291,7 @@ $$;
 
 -- Takes one unit. The single upsert holds the row lock while it decides, so
 -- parallel requests cannot all read the same count and slip past the limit.
-CREATE FUNCTION public.consume_rate_limit(
+CREATE OR REPLACE FUNCTION public.consume_rate_limit(
     p_user_id UUID, p_action TEXT, p_limit INT, p_window_seconds INT
 ) RETURNS TABLE (allowed BOOLEAN, retry_after_seconds INT)
 LANGUAGE plpgsql SECURITY DEFINER
@@ -476,7 +330,7 @@ END;
 $$;
 
 -- Gives a unit back when our side failed, so an outage does not use up a quota.
-CREATE FUNCTION public.refund_rate_limit(p_user_id UUID, p_action TEXT, p_window_seconds INT)
+CREATE OR REPLACE FUNCTION public.refund_rate_limit(p_user_id UUID, p_action TEXT, p_window_seconds INT)
 RETURNS void
 LANGUAGE sql SECURITY DEFINER
 SET search_path = ''
@@ -495,12 +349,9 @@ REVOKE ALL ON FUNCTION
     public.has_entitlement(UUID, TEXT),
     public.purchase_hash(TEXT, TEXT),
     public.remember_purchase(TEXT, TEXT, JSONB, TIMESTAMPTZ, TIMESTAMPTZ),
-    public.remember_deleted_subscription(),
     public.apply_subscription_state(TEXT, TEXT, JSONB, TIMESTAMPTZ),
     public.move_purchase_owner(UUID, UUID, UUID),
     public.rate_limit_subject(UUID, INT),
-    public.record_purchase(UUID, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT),
-    public.process_subscription_event(TEXT, TEXT, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT, UUID),
     public.consume_rate_limit(UUID, TEXT, INT, INT),
     public.refund_rate_limit(UUID, TEXT, INT)
 FROM PUBLIC, anon, authenticated;
@@ -508,8 +359,6 @@ FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION
     public.get_entitlement(UUID),
     public.has_entitlement(UUID, TEXT),
-    public.record_purchase(UUID, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT),
-    public.process_subscription_event(TEXT, TEXT, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT, UUID),
     public.consume_rate_limit(UUID, TEXT, INT, INT),
     public.refund_rate_limit(UUID, TEXT, INT)
 TO service_role;

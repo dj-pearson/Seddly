@@ -6,43 +6,10 @@
 -- US-105: Add server-side auth event logging table
 
 -- ============================================================================
--- US-099: Fix soft delete RLS policies
--- Block UPDATE/DELETE on soft-deleted rows to enforce 30-day retention
+-- US-099: soft delete RLS policies
+-- The granular commitments and entities policies are in 20261222000002_sync,
+-- which replaced the ones first written here.
 -- ============================================================================
-
--- Commitments: drop the broad "FOR ALL" policy and replace with granular ones
-DROP POLICY IF EXISTS "commitments_own_data" ON commitments;
-
--- SELECT: users can read their own data (including soft-deleted for recovery UI)
-CREATE POLICY "commitments_select_own" ON commitments
-    FOR SELECT USING (auth.uid() = user_id);
-
--- INSERT: users can insert their own data
-CREATE POLICY "commitments_insert_own" ON commitments
-    FOR INSERT WITH CHECK (auth.uid() = user_id);
-
--- UPDATE: users can only update non-deleted rows they own
-CREATE POLICY "commitments_update_own" ON commitments
-    FOR UPDATE USING (auth.uid() = user_id AND deleted_at IS NULL);
-
--- DELETE: users can only delete non-deleted rows they own
-CREATE POLICY "commitments_delete_own" ON commitments
-    FOR DELETE USING (auth.uid() = user_id AND deleted_at IS NULL);
-
--- Entities: same treatment
-DROP POLICY IF EXISTS "entities_own_data" ON entities;
-
-CREATE POLICY "entities_select_own" ON entities
-    FOR SELECT USING (auth.uid() = user_id);
-
-CREATE POLICY "entities_insert_own" ON entities
-    FOR INSERT WITH CHECK (auth.uid() = user_id);
-
-CREATE POLICY "entities_update_own" ON entities
-    FOR UPDATE USING (auth.uid() = user_id AND deleted_at IS NULL);
-
-CREATE POLICY "entities_delete_own" ON entities
-    FOR DELETE USING (auth.uid() = user_id AND deleted_at IS NULL);
 
 -- ============================================================================
 -- US-100: Add database constraints for data integrity
@@ -53,64 +20,51 @@ UPDATE commitments SET confidence = 0 WHERE confidence < 0;
 UPDATE commitments SET confidence = 10 WHERE confidence > 10;
 UPDATE commitments SET dollar_amount = 0 WHERE dollar_amount < 0;
 
--- Add CHECK constraint for confidence range (0-10)
-ALTER TABLE commitments ADD CONSTRAINT chk_confidence_range
-    CHECK (confidence >= 0 AND confidence <= 10);
-
--- Add CHECK constraint for dollar_amount non-negative
-ALTER TABLE commitments ADD CONSTRAINT chk_dollar_amount_non_negative
-    CHECK (dollar_amount IS NULL OR dollar_amount >= 0);
-
--- entity_name and summary already have NOT NULL from initial schema, verify they're non-empty
-ALTER TABLE commitments ADD CONSTRAINT chk_entity_name_not_empty
-    CHECK (length(trim(entity_name)) > 0);
-
-ALTER TABLE commitments ADD CONSTRAINT chk_summary_not_empty
-    CHECK (length(trim(summary)) > 0);
-
--- ============================================================================
--- US-101: Enable pg_cron hard delete job for GDPR compliance
--- ============================================================================
-
--- Replace the hard delete function with one that also logs execution
-CREATE OR REPLACE FUNCTION hard_delete_expired_records()
-RETURNS void AS $$
-DECLARE
-    deleted_commitments INT;
-    deleted_entities INT;
+DO $$
 BEGIN
-    -- Delete expired commitments
-    DELETE FROM commitments
-    WHERE deleted_at IS NOT NULL AND deleted_at < NOW() - INTERVAL '30 days';
-    GET DIAGNOSTICS deleted_commitments = ROW_COUNT;
+    -- CHECK constraint for confidence range (0-10)
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_confidence_range'
+                   AND conrelid = 'public.commitments'::regclass) THEN
+        ALTER TABLE commitments ADD CONSTRAINT chk_confidence_range
+            CHECK (confidence >= 0 AND confidence <= 10);
+    END IF;
 
-    -- Delete expired entities
-    DELETE FROM entities
-    WHERE deleted_at IS NOT NULL AND deleted_at < NOW() - INTERVAL '30 days';
-    GET DIAGNOSTICS deleted_entities = ROW_COUNT;
+    -- CHECK constraint for dollar_amount non-negative
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_dollar_amount_non_negative'
+                   AND conrelid = 'public.commitments'::regclass) THEN
+        ALTER TABLE commitments ADD CONSTRAINT chk_dollar_amount_non_negative
+            CHECK (dollar_amount IS NULL OR dollar_amount >= 0);
+    END IF;
 
-    -- Log execution to processing_log
-    INSERT INTO processing_log (device_id, screenshots_processed, commitments_extracted, false_positive_dismissals, manual_additions)
-    VALUES ('system:hard_delete_cron', deleted_commitments, deleted_entities, 0, 0);
+    -- entity_name and summary already have NOT NULL from initial schema, verify they're non-empty
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_entity_name_not_empty'
+                   AND conrelid = 'public.commitments'::regclass) THEN
+        ALTER TABLE commitments ADD CONSTRAINT chk_entity_name_not_empty
+            CHECK (length(trim(entity_name)) > 0);
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_summary_not_empty'
+                   AND conrelid = 'public.commitments'::regclass) THEN
+        ALTER TABLE commitments ADD CONSTRAINT chk_summary_not_empty
+            CHECK (length(trim(summary)) > 0);
+    END IF;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
--- Schedule pg_cron job to run daily at 3:00 AM UTC
--- Note: Requires pg_cron extension enabled on Supabase instance
--- Uncomment to activate:
--- SELECT cron.schedule('hard-delete-expired', '0 3 * * *', $$SELECT hard_delete_expired_records()$$);
+-- ============================================================================
+-- US-101: hard delete job for GDPR compliance
+-- hard_delete_expired_records() and its schedule are in 20261222000003_privacy.
+-- ============================================================================
 
 -- ============================================================================
 -- US-102: Fix processing_log INSERT policy
 -- ============================================================================
 
--- Drop the overly permissive INSERT policy
-DROP POLICY IF EXISTS "processing_log_service_insert" ON processing_log;
-
 -- Only allow service role (Edge Functions) to insert
 -- Regular authenticated users cannot insert into processing_log
 -- Note: Service role bypasses RLS entirely, so this policy blocks
 -- authenticated users while service role access is unaffected.
+DROP POLICY IF EXISTS "processing_log_deny_user_insert" ON processing_log;
 CREATE POLICY "processing_log_deny_user_insert" ON processing_log
     FOR INSERT WITH CHECK (false);
 
@@ -118,7 +72,7 @@ CREATE POLICY "processing_log_deny_user_insert" ON processing_log
 -- US-105: Add server-side auth event logging table
 -- ============================================================================
 
-CREATE TABLE auth_events (
+CREATE TABLE IF NOT EXISTS auth_events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     event_type TEXT NOT NULL CHECK (event_type IN (
@@ -136,14 +90,16 @@ CREATE TABLE auth_events (
 ALTER TABLE auth_events ENABLE ROW LEVEL SECURITY;
 
 -- Users can read their own auth events
+DROP POLICY IF EXISTS "auth_events_select_own" ON auth_events;
 CREATE POLICY "auth_events_select_own" ON auth_events
     FOR SELECT USING (auth.uid() = user_id);
 
 -- Only service role can insert (Edge Functions)
 -- Regular users cannot insert auth events directly
+DROP POLICY IF EXISTS "auth_events_deny_user_insert" ON auth_events;
 CREATE POLICY "auth_events_deny_user_insert" ON auth_events
     FOR INSERT WITH CHECK (false);
 
 -- Index for efficient querying
-CREATE INDEX idx_auth_events_user_created ON auth_events(user_id, created_at DESC);
-CREATE INDEX idx_auth_events_type ON auth_events(event_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_auth_events_user_created ON auth_events(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_auth_events_type ON auth_events(event_type, created_at DESC);

@@ -4,7 +4,7 @@
 -- Users can read their audit log and auth events. Only the backend writes them.
 -- ---------------------------------------------------------------------------
 
-DROP POLICY "privacy_audit_own_data" ON public.privacy_audit_log;
+DROP POLICY IF EXISTS "privacy_audit_select_own" ON public.privacy_audit_log;
 CREATE POLICY "privacy_audit_select_own" ON public.privacy_audit_log
     FOR SELECT TO authenticated USING ((SELECT auth.uid()) = user_id);
 
@@ -14,7 +14,7 @@ CREATE POLICY "privacy_audit_select_own" ON public.privacy_audit_log
 
 -- Supabase Auth enables row level security on its tables without any policy. A role
 -- that cannot bypass it changes no rows and gets no error, so ask first.
-CREATE FUNCTION public.require_auth_table_access(p_table TEXT)
+CREATE OR REPLACE FUNCTION public.require_auth_table_access(p_table TEXT)
 RETURNS void
 LANGUAGE plpgsql STABLE
 SET search_path = ''
@@ -29,7 +29,7 @@ $$;
 -- Supabase Auth logs every sign-in and refresh with the user's id and email.
 -- Not every self-hosted version has the table or lets us write to it. Returns
 -- false, with a warning, when the rows could not be removed.
-CREATE FUNCTION public.erase_auth_audit_log(p_user_ids UUID[])
+CREATE OR REPLACE FUNCTION public.erase_auth_audit_log(p_user_ids UUID[])
 RETURNS BOOLEAN
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
@@ -47,7 +47,7 @@ END;
 $$;
 
 -- Also removes the anonymous accounts this one replaced: same person, same purchase.
-CREATE FUNCTION public.delete_account(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.delete_account(p_user_id UUID)
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
@@ -88,12 +88,10 @@ $$;
 -- Retention
 -- ---------------------------------------------------------------------------
 
-DROP FUNCTION public.hard_delete_expired_records();
-
 -- Supabase Auth never cleans up after itself. Its audit log goes after 90 days.
 -- An idle session loses its IP address and device, but stays: ending it would
 -- lock an anonymous customer out of their account.
-CREATE FUNCTION public.purge_auth_records()
+CREATE OR REPLACE FUNCTION public.purge_auth_records()
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
@@ -124,7 +122,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.hard_delete_expired_records()
+CREATE OR REPLACE FUNCTION public.hard_delete_expired_records()
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
@@ -194,13 +192,13 @@ BEGIN
 END;
 $$;
 
-CREATE INDEX idx_custom_workflows_deleted_at ON public.custom_workflows(deleted_at) WHERE deleted_at IS NOT NULL;
-CREATE INDEX idx_auth_events_created ON public.auth_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_custom_workflows_deleted_at ON public.custom_workflows(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_auth_events_created ON public.auth_events(created_at);
 
 -- pg_cron is preloaded on hosted Supabase and in the self-hosted image, but not
 -- on a plain Postgres. Warn there instead of failing the migration. The deploy
 -- workflow checks the result. Run this again after enabling pg_cron.
-CREATE FUNCTION public.schedule_retention()
+CREATE OR REPLACE FUNCTION public.schedule_retention()
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SET search_path = ''
@@ -217,7 +215,7 @@ END;
 $$;
 
 -- For the deploy workflow. SECURITY DEFINER because pg_cron shows a role only its own jobs.
-CREATE FUNCTION public.assert_retention_scheduled()
+CREATE OR REPLACE FUNCTION public.assert_retention_scheduled()
 RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = ''

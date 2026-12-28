@@ -3,8 +3,9 @@
 
 -- When send-silent-push last reached this device, minus a margin for writes
 -- that were stamped before they committed. NULL: never reached.
-ALTER TABLE public.device_tokens ADD COLUMN last_pushed_at TIMESTAMPTZ;
+ALTER TABLE public.device_tokens ADD COLUMN IF NOT EXISTS last_pushed_at TIMESTAMPTZ;
 
+-- A token identifies a device, so registering moves it to the current account.
 -- A device that moves to another account has not seen any of its rows.
 CREATE OR REPLACE FUNCTION public.register_device_token(p_token TEXT, p_platform TEXT)
 RETURNS void
@@ -71,7 +72,7 @@ $$;
 
 -- Records that these devices were reached by a run that started at p_at. Never
 -- moves the mark back, so a slow run cannot hide changes from a later one.
-CREATE FUNCTION public.mark_devices_pushed(p_tokens TEXT[], p_at TIMESTAMPTZ)
+CREATE OR REPLACE FUNCTION public.mark_devices_pushed(p_tokens TEXT[], p_at TIMESTAMPTZ)
 RETURNS void
 LANGUAGE sql SECURITY DEFINER
 SET search_path = ''
@@ -81,5 +82,13 @@ AS $$
     WHERE token = ANY (p_tokens) AND (last_pushed_at IS NULL OR last_pushed_at < p_at);
 $$;
 
-REVOKE ALL ON FUNCTION public.mark_devices_pushed(TEXT[], TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.mark_devices_pushed(TEXT[], TIMESTAMPTZ) TO service_role;
+REVOKE ALL ON FUNCTION
+    public.register_device_token(TEXT, TEXT),
+    public.list_push_targets(TEXT, INT),
+    public.mark_devices_pushed(TEXT[], TIMESTAMPTZ)
+FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.register_device_token(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION
+    public.list_push_targets(TEXT, INT),
+    public.mark_devices_pushed(TEXT[], TIMESTAMPTZ)
+TO service_role;

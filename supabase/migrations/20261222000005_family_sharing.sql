@@ -11,10 +11,17 @@
 -- Shared notifications are stored under the group key and applied to every
 -- member row. Neither key can collide with a store identifier, because neither
 -- Apple's ids nor Google's tokens contain ':family'.
+--
+-- This file holds the only definition of the three functions below (the
+-- versions without family sharing were removed from 20261222000001_entitlements),
+-- so every migration can be re-run without bringing an old version back.
 
-ALTER TABLE public.subscriptions ADD COLUMN family_of TEXT;
-CREATE INDEX idx_subscriptions_family ON public.subscriptions(platform, family_of) WHERE family_of IS NOT NULL;
+ALTER TABLE public.subscriptions ADD COLUMN IF NOT EXISTS family_of TEXT;
+CREATE INDEX IF NOT EXISTS idx_subscriptions_family ON public.subscriptions(platform, family_of) WHERE family_of IS NOT NULL;
 
+-- What is left of a purchase when its account is gone (see purchase_records).
+-- A trigger, so that it also covers the cascade from auth.users and accounts
+-- deleted in the dashboard. Store events name the purchase, so they go too.
 -- A deleted member row is remembered under its group, so a refund outlives the
 -- account for every family member, as it does for the purchaser.
 CREATE OR REPLACE FUNCTION public.remember_deleted_subscription()
@@ -36,6 +43,12 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS subscriptions_remember ON public.subscriptions;
+CREATE TRIGGER subscriptions_remember AFTER DELETE ON public.subscriptions
+    FOR EACH ROW EXECUTE FUNCTION public.remember_deleted_subscription();
+
+-- Records a purchase a signed-in user has proved they hold, moves it to them if
+-- the proof is at least as new as the last one, and replays waiting events.
 CREATE OR REPLACE FUNCTION public.record_purchase(
     p_user_id UUID, p_platform TEXT, p_purchase_key TEXT, p_state JSONB,
     p_signed_at TIMESTAMPTZ, p_replaces_key TEXT DEFAULT NULL
@@ -133,6 +146,9 @@ BEGIN
 END;
 $$;
 
+-- Handles one store notification. The event row and the state change commit
+-- together, so a failure leaves nothing behind and the store's retry is clean.
+-- p_owner_hint: user id the store attached to the purchase (Google only).
 CREATE OR REPLACE FUNCTION public.process_subscription_event(
     p_platform TEXT, p_event_id TEXT, p_event_type TEXT, p_purchase_key TEXT,
     p_state JSONB, p_signed_at TIMESTAMPTZ,
@@ -197,3 +213,14 @@ BEGIN
     RETURN v_outcome;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION
+    public.remember_deleted_subscription(),
+    public.record_purchase(UUID, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT),
+    public.process_subscription_event(TEXT, TEXT, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT, UUID)
+FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION
+    public.record_purchase(UUID, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT),
+    public.process_subscription_event(TEXT, TEXT, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT, UUID)
+TO service_role;
