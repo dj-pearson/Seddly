@@ -21,6 +21,9 @@ enum BrandPalette {
     static let fulfilledWash = BrandColor(light: 0xE7F4EC, dark: 0x143022)
     static let pending = BrandColor(light: 0x8A4B00, dark: 0xF0B768)
     static let pendingWash = BrandColor(light: 0xFBF0E0, dark: 0x35260F)
+    /// Text on a selected list row. The selection is the app's tint,
+    /// `accentText`, which is dark in light mode and pale in dark mode.
+    static let selectedText = BrandColor(light: 0xFFFFFF, dark: 0x000000)
 
     /// WCAG 2 contrast ratio, from 1 to 21.
     static func contrast(_ a: UInt32, _ b: UInt32) -> Double {

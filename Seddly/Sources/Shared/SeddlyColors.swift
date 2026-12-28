@@ -42,6 +42,8 @@ enum SeddlyColors {
     static let overdue = Color(BrandPalette.overdue)
     static let fulfilled = Color(BrandPalette.fulfilled)
     static let pending = Color(BrandPalette.pending)
+    /// For every line of a selected list row.
+    static let selectedText = Color(BrandPalette.selectedText)
 
     static func status(_ status: CommitmentStatus) -> Color {
         switch status {

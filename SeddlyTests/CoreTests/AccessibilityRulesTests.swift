@@ -42,13 +42,16 @@ struct AccessibilityRulesTests {
 
     @Test("A selected ledger row on iPad stays readable on the accent selection")
     func selectedRowText() {
-        // The selection is the accent fill. The status colours vanish on it,
-        // so CommitmentCardView uses the system foreground, white, there.
+        // The selection is the app's tint, accentText. The status colours
+        // vanish on it, and so does the system's white text in dark mode, so
+        // CommitmentCardView draws a selected row in selectedText.
+        let selection = BrandPalette.accentText
         for text in [BrandPalette.overdue, BrandPalette.muted] {
-            #expect(BrandPalette.contrast(text.light, BrandPalette.accent.light) < 3)
-            #expect(BrandPalette.contrast(text.dark, BrandPalette.accent.dark) < 3)
+            #expect(BrandPalette.contrast(text.light, selection.light) < 3)
+            #expect(BrandPalette.contrast(text.dark, selection.dark) < 3)
         }
-        #expect(BrandPalette.contrast(0xFFFFFF, BrandPalette.accent.light) >= 4.5)
-        #expect(BrandPalette.contrast(0xFFFFFF, BrandPalette.accent.dark) >= 4.5)
+        #expect(BrandPalette.contrast(0xFFFFFF, selection.dark) < 3)
+        #expect(BrandPalette.contrast(BrandPalette.selectedText.light, selection.light) >= 4.5)
+        #expect(BrandPalette.contrast(BrandPalette.selectedText.dark, selection.dark) >= 4.5)
     }
 }

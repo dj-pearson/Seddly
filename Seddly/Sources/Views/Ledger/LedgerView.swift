@@ -310,8 +310,9 @@ private struct LedgerList: View {
     }
 
     private func row(_ commitment: LocalCommitment) -> some View {
-        NavigationLink(value: LedgerRoute.commitment(commitment)) {
-            CommitmentCardView(commitment: commitment)
+        let isSelected = isColumn && flow.path.first == .commitment(commitment)
+        return NavigationLink(value: LedgerRoute.commitment(commitment)) {
+            CommitmentCardView(commitment: commitment, isSelected: isSelected)
         }
         .swipeActions(edge: .leading) {
             Button { fulfill(commitment) } label: { Label("Fulfilled", systemImage: "checkmark") }

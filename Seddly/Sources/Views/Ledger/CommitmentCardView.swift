@@ -3,9 +3,9 @@ import SwiftUI
 /// One row of the ledger.
 struct CommitmentCardView: View {
     let commitment: LocalCommitment
+    /// The selected row of an iPad column, on the selection fill.
+    var isSelected = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// Increased on a selected row in an iPad column, which has the accent fill.
-    @Environment(\.backgroundProminence) private var prominence
     @AppStorage(AppGroupDefaults.Key.lastViewed, store: AppGroupDefaults.store) private var lastViewed = 0.0
 
     /// Found by the app since the ledger was last looked at. An overdue item
@@ -43,6 +43,7 @@ struct CommitmentCardView: View {
                 }
                 .font(.footnote)
             }
+            .foregroundStyle(isSelected ? AnyShapeStyle(SeddlyColors.selectedText) : AnyShapeStyle(.primary))
         }
         .padding(.vertical, SeddlySpacing.xs)
         .contentShape(Rectangle())
@@ -50,10 +51,10 @@ struct CommitmentCardView: View {
         .accessibilityIdentifier("ledger.row")
     }
 
-    /// The status colours fall to about 2:1 on the selection's accent fill, so a
-    /// selected row uses the system's foreground there, which is white.
-    private func supporting(_ color: Color) -> AnyShapeStyle {
-        prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(color)
+    /// The status colours fall to about 1-2:1 on the selection, and the system's
+    /// white is 2:1 on its pale dark-mode fill, so a selected row uses one colour.
+    private func supporting(_ color: Color) -> Color {
+        isSelected ? SeddlyColors.selectedText : color
     }
 
     /// Stored statuses are brought up to date when the app opens; this also
