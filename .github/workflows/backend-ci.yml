@@ -50,6 +50,11 @@ jobs:
         run: deno check --frozen --config deno.json */*.ts ../tests/functions/*.ts
       - name: Test
         run: deno test --frozen --config deno.json --allow-env --allow-read
+      - name: Test the server's deploy script
+        working-directory: .
+        run: |
+          shellcheck supabase/server/*.sh supabase/tests/deploy-functions.sh
+          supabase/tests/deploy-functions.sh
 
   database:
     name: Migrations and database

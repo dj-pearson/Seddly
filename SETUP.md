@@ -53,7 +53,7 @@ cd android
 To use a backend, add these lines to `~/.gradle/gradle.properties`, not to the file in the repository:
 
 ```properties
-seddly.supabaseUrl=https://<project-ref>.supabase.co
+seddly.supabaseUrl=https://<api-host>
 seddly.supabaseAnonKey=<anon key>
 seddly.googleWebClientId=<web client id>
 ```
@@ -109,52 +109,75 @@ npm run brand                      # redraws icons after a change to brand/mark.
 
 ## 2. Supabase
 
-> **Merging to `main` deploys the backend.** Once the four GitHub secrets in step 2 exist, every change to `supabase/` that
+Seddly runs on a self-hosted [Supabase Docker stack](https://supabase.com/docs/guides/self-hosting/docker).
+
+> **Merging to `main` deploys the backend.** Once the deploy secrets in step 4 exist, every change to `supabase/` that
 > reaches `main` is checked, then its migrations and all functions go live. Nobody is asked to confirm. Before that, the
 > deploy job fails and names the missing secrets.
 
-1. Create a project at <https://supabase.com/dashboard>. Choose the region closest to most users, and save the database
-   password. Under **Integrations** (or **Database > Extensions**), turn on `pg_cron` and `pg_net` **before** the first
-   migration. The migrations then schedule the daily retention job themselves.
-2. Add four repository secrets in GitHub: `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` from
-   **Account > Access Tokens**, and `SUPABASE_DB_URL`. For `SUPABASE_DB_URL`, open **Connect** in the project dashboard and
-   copy the **Session pooler** connection string (port 5432, user `postgres.<project-ref>`), with the database password in
-   place of `[YOUR-PASSWORD]`; percent-encode any `@`, `:`, `/` or `#` in the password. Not the transaction pooler on 6543:
-   the migration runner needs one session for its lock and transactions. Not the direct connection either: it is IPv6
-   only, and GitHub's runners are not. To deploy, run **Deploy Supabase** from the Actions tab on `main`. To do the same by
-   hand, with `psql` and the [Supabase CLI](https://supabase.com/docs/guides/cli) version that `deploy-supabase.yml` names:
+1. Start the stack. It creates the `anon`, `authenticated` and `service_role` roles and the `auth` schema, which the
+   migrations need. Keep Postgres and Studio off the internet. Turn on `pg_cron` and `pg_net` **before** the first migration
+   (`CREATE EXTENSION IF NOT EXISTS pg_cron; CREATE EXTENSION IF NOT EXISTS pg_net;`). The migrations then schedule the daily
+   retention job themselves.
+2. On the server, install the deploy script. It is the only command the deploy key can run. Install it again whenever
+   `supabase/server/deploy-functions.sh` changes, because a deploy does not update it:
 
    ```bash
-   SUPABASE_DB_URL='postgresql://postgres.<project-ref>:<password>@<pooler-host>:5432/postgres' \
-     scripts/migrate-push.sh SUPABASE_DB_URL
-   supabase login
-   supabase link --project-ref <project-ref>
-   supabase functions deploy --use-api
+   sudo install -m 755 supabase/server/deploy-functions.sh /usr/local/bin/seddly-deploy-functions
    ```
 
-   The deploy does not change sign-in settings. `supabase/config.toml` sets those for local development only, so steps 3 to 5
-   are done in the dashboard.
+3. On your own computer, make a key for GitHub, without a passphrase: `ssh-keygen -t ed25519 -N '' -C seddly-deploy -f seddly-deploy`.
+   On the server, choose a user that can run `docker compose` for the stack and write to its `volumes/functions`, and add one
+   line to its `~/.ssh/authorized_keys`, with the stack's folder, the database port and the contents of `seddly-deploy.pub`:
 
-3. **Authentication > Sign In / Providers:** turn on **Allow anonymous sign-ins**. Buying Pro creates an anonymous user.
-4. Same page, **Apple:** turn it on and enter `com.pearsonmedia.Seddly` as the client ID. The app uses native sign-in, so
-   the secret key can stay empty.
-5. Same page, **Google:** turn it on and enter the web client ID and secret from section 4.
-6. Set the function secrets listed in the checklist. A file is the easiest way. Delete it afterwards.
+   ```
+   restrict,port-forwarding,permitopen="127.0.0.1:5432",command="/usr/local/bin/seddly-deploy-functions <stack-folder>" ssh-ed25519 AAAA... seddly-deploy
+   ```
+
+   The key then opens no shell. It can only reach the database port and replace functions. The server's `sshd_config` must
+   allow TCP forwarding (`AllowTcpForwarding`), and its firewall must let GitHub's runners reach SSH.
+4. Add these repository secrets in GitHub, then delete the key files:
+
+   | Secret | Value |
+   |---|---|
+   | `DEPLOY_SSH_HOST` | The server's name or address |
+   | `DEPLOY_SSH_PORT` | Only if SSH is not on port 22 |
+   | `DEPLOY_SSH_USER` | The user from step 3 |
+   | `DEPLOY_SSH_KEY` | The whole `seddly-deploy` file: `gh secret set DEPLOY_SSH_KEY < seddly-deploy` |
+   | `DEPLOY_SSH_KNOWN_HOSTS` | Output of `ssh-keyscan -t ed25519 <host>` (add `-p <port>` if it is not 22). Compare its fingerprint, from `ssh-keygen -lf -`, with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server |
+   | `SUPABASE_DB_URL` | `postgresql://postgres.<tenant-id>:<password>@127.0.0.1:5432/postgres`, the address as seen on the server |
+
+   In `SUPABASE_DB_URL`, the tenant ID is `POOLER_TENANT_ID` in the stack's `.env`. Without the stack's pooler the user is
+   `postgres`. Percent-encode any `@`, `:`, `/` or `#` in the password. Use the session port (`POSTGRES_PORT`), not the
+   transaction port 6543: the migration runner needs one session for its lock and transactions.
+
+   To deploy, run **Deploy Supabase** from the Actions tab on `main`. To do the same by hand, on the server in a checkout of
+   this repository:
 
    ```bash
-   supabase secrets set --env-file secrets.env --project-ref <project-ref>
+   scripts/migrate-push.sh SUPABASE_DB_URL     # with the variable exported
+   supabase/server/pack-functions.sh | seddly-deploy-functions <stack-folder>
    ```
 
+   Never delete `volumes/functions/main`: it is the router that starts every function.
+5. In the stack's `.env`, set `FUNCTIONS_VERIFY_JWT=false`, because each function checks its own callers, and Apple, Google
+   and the scheduler have no Supabase token. Set `ENABLE_ANONYMOUS_USERS=true`: buying Pro creates an anonymous user.
+   `supabase/config.toml` sets sign-in for local development only.
+6. In the auth service's environment, turn on **Apple** with `com.pearsonmedia.Seddly` as the client ID (the app uses native
+   sign-in, so it needs no secret key), and **Google** with the web client ID and secret from section 4.
+7. Put the function secrets listed in the checklist in `.env`, and name each one under `environment:` of the `functions`
+   service, for example `ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}`. A value in `.env` alone does not reach the functions. Then
+   recreate the container with `docker compose up -d functions`; a deploy only restarts it, which does not read new secrets.
    For private keys, `base64 < AuthKey_XXXXXXXXXX.p8 | tr -d '\n'` gives one line that the functions accept.
-7. After the functions are deployed, schedule the silent push in the SQL editor. No migration does this, because it needs your
-   project's address and secret. The secret is read from Vault, so it does not appear in the job:
+8. After the functions are deployed, schedule the silent push in the Studio SQL editor or `psql`. No migration does this,
+   because it needs your server's address and secret. The secret is read from Vault, so it does not appear in the job:
 
    ```sql
    SELECT vault.create_secret('<CRON_SECRET>', 'cron_secret');
 
    SELECT cron.schedule('seddly-silent-push', '7 8,20 * * *', $$
      SELECT net.http_post(
-       url := 'https://<project-ref>.supabase.co/functions/v1/send-silent-push',
+       url := 'https://<api-host>/functions/v1/send-silent-push',
        headers := jsonb_build_object(
          'Content-Type', 'application/json',
          'X-Cron-Secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret')),
@@ -162,7 +185,7 @@ npm run brand                      # redraws icons after a change to brand/mark.
    $$);
    ```
 
-8. Check the jobs: `SELECT jobname, schedule, active FROM cron.job;` must list `seddly-retention` and `seddly-silent-push`.
+9. Check the jobs: `SELECT jobname, schedule, active FROM cron.job;` must list `seddly-retention` and `seddly-silent-push`.
    If `seddly-retention` is missing, `pg_cron` was off during the migration. Turn it on and run:
 
    ```sql
@@ -175,21 +198,10 @@ npm run brand                      # redraws icons after a change to brand/mark.
 To check a function from outside, call it without a token. Anything but 401 means that something is wrong:
 
 ```bash
-curl -i -X POST https://<project-ref>.supabase.co/functions/v1/extract-commitments -d '{"text":"hello"}'
+curl -i -X POST https://<api-host>/functions/v1/extract-commitments -d '{"text":"hello"}'
 ```
 
-### If you host Supabase yourself
-
-`deploy-supabase.yml` works only with a project on supabase.com. On your own server:
-
-- Set `FUNCTIONS_VERIFY_JWT=false`. Each function checks its own callers, and Apple, Google and the scheduler have no
-  Supabase token.
-- Set `ENABLE_ANONYMOUS_USERS=true`, and set up the Apple and Google providers in the environment.
-- Create the `anon`, `authenticated` and `service_role` roles and the `auth` schema first; the Supabase stack does this
-  when it starts. Then apply migrations with `scripts/migrate-push.sh <database-url>`.
-- Copy `supabase/functions/` into the functions volume and restart the functions container. Put the function secrets in that
-  container's environment.
-- Change the processor list in the privacy policy, because Supabase no longer holds the data.
+Before launch, change the processor list in the privacy policy: it names Supabase, which does not hold the data here.
 
 ## 3. Apple
 
@@ -248,7 +260,7 @@ fetches a new profile by itself.
    | `com.pearsonmedia.Seddly.proplus.yearly` | 1 year | $79.99 | 1 week free |
 
 3. **App Information > App Store Server Notifications:** set both the production and the sandbox address to
-   `https://<project-ref>.supabase.co/functions/v1/subscription-webhook`, version 2. Send a test notification.
+   `https://<api-host>/functions/v1/subscription-webhook`, version 2. Send a test notification.
 4. Copy the app's Apple ID, the group ID and your Team ID into `Seddly/Resources/Seddly.storekit`.
 
 ## 4. Google
@@ -298,7 +310,7 @@ Use one Google Cloud project.
    `ANDROID_PLAY_SERVICE_ACCOUNT_JSON` in GitHub. Two service accounts, one for each job, are safer. New permissions can take
    a day to work.
 3. **Subscription events.** Create a Pub/Sub topic and let `google-play-developer-notifications@system.gserviceaccount.com`
-   publish to it. Create a **push** subscription to `https://<project-ref>.supabase.co/functions/v1/play-rtdn-webhook`, turn on
+   publish to it. Create a **push** subscription to `https://<api-host>/functions/v1/play-rtdn-webhook`, turn on
    authentication, choose a service account and set an audience. Those two values are `GOOGLE_RTDN_SERVICE_ACCOUNT_EMAIL` and
    `GOOGLE_RTDN_AUDIENCE`. In Play Console > Monetization setup, enter the topic name and send a test notification.
 
@@ -338,7 +350,7 @@ Store profile, which sets `production`. Do not write a fixed value in the entitl
 | `IOS_ASC_KEY_BASE64` | The `.p8` file in base64: `base64 -i AuthKey_XXXXXXXXXX.p8 \| tr -d '\n'` |
 | `IOS_DEV_CERT_BASE64` | The `.p12` from section 3, Certificate, in base64 |
 | `IOS_DEV_CERT_PASSWORD` | Its password |
-| `SUPABASE_URL` | `https://<project-ref>.supabase.co`, no path. The AI endpoint is derived from it |
+| `SUPABASE_URL` | `https://<api-host>`, no path. The AI endpoint is derived from it |
 | `SUPABASE_ANON_KEY` | The project's anon key |
 
 **Variables:**

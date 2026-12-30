@@ -30,19 +30,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-      # Session pooler connection string, for the migration runner. See SETUP.md section 2.
+      # As the server itself reaches its database: postgresql://<user>:<password>@127.0.0.1:<port>/postgres
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
+      # SETUP.md section 2 says how to make each one.
       - name: Check that the deploy secrets are set
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
         run: |
           missing=()
-          [ -n "$SUPABASE_ACCESS_TOKEN" ] || missing+=(SUPABASE_ACCESS_TOKEN)
-          [ -n "$SUPABASE_DB_PASSWORD" ] || missing+=(SUPABASE_DB_PASSWORD)
-          [ -n "$PROJECT_REF" ] || missing+=(SUPABASE_PROJECT_REF)
-          [ -n "$SUPABASE_DB_URL" ] || missing+=(SUPABASE_DB_URL)
+          for name in DEPLOY_SSH_HOST DEPLOY_SSH_USER DEPLOY_SSH_KEY DEPLOY_SSH_KNOWN_HOSTS SUPABASE_DB_URL; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Nothing was deployed. Add these repository secrets under Settings > Secrets and variables > Actions, then re-run: ${missing[*]}"
             exit 1
@@ -51,14 +53,52 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
-        with:
-          version: 3.7.0
 
-      # Records the connection pooler's address. The database's own address is
-      # IPv6 only, which GitHub's runners cannot reach.
-      - name: Link the project
-        run: supabase link --project-ref "$PROJECT_REF"
+      # The database is not open to the internet, so the migrations go through SSH.
+      # The key can do two things on the server: reach the database's port, and run
+      # supabase/server/deploy-functions.sh.
+      - name: Connect to the server
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          # SSH errors can print the address behind the name, and this log is public.
+          getent ahosts "$DEPLOY_SSH_HOST" | awk '{ print "::add-mask::" $1 }' | sort -u || true
+
+          db_port="$(printf '%s' "$SUPABASE_DB_URL" | sed -nE 's#^postgres(ql)?://[^/]*@(127\.0\.0\.1|localhost):([0-9]+)/.*#\3#p')"
+          if [ -z "$db_port" ]; then
+            echo "::error::Nothing was deployed. SUPABASE_DB_URL must name 127.0.0.1 and a port, as the server itself reaches the database."
+            exit 1
+          fi
+
+          umask 077
+          dir="$RUNNER_TEMP/ssh"
+          mkdir "$dir"
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > "$dir/key"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          cat > "$dir/config" <<EOF
+          Host supabase
+            HostName $DEPLOY_SSH_HOST
+            Port ${DEPLOY_SSH_PORT:-22}
+            User $DEPLOY_SSH_USER
+            IdentityFile $dir/key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile $dir/known_hosts
+            ConnectTimeout 20
+            ServerAliveInterval 15
+            ExitOnForwardFailure yes
+          EOF
+          # To a file, because the tunnel outlives this step and would hold its output open.
+          if ! ssh -F "$dir/config" -f -N -L "127.0.0.1:$db_port:127.0.0.1:$db_port" supabase > "$dir/log" 2>&1; then
+            cat "$dir/log"
+            echo "::error::Nothing was deployed. GitHub could not connect to the server. SETUP.md section 2 lists what the key, the firewall and sshd need."
+            exit 1
+          fi
 
       # The functions call SQL that these create, so they must land first. Applies
       # only the files public.schema_migrations does not list, each in its own
@@ -68,13 +108,22 @@ jobs:
       - name: Apply new migrations
         run: scripts/migrate-push.sh SUPABASE_DB_URL
 
+      # The server ignores the command named here and runs the one its key is tied to.
       - name: Deploy functions
-        run: supabase functions deploy --use-api --yes
+        run: |
+          set -o pipefail
+          supabase/server/pack-functions.sh | ssh -F "$RUNNER_TEMP/ssh/config" supabase deploy-functions
 
       # Last, so that it reports the problem without holding back the deploy.
       - name: Check that data retention is scheduled
         run: |
-          if ! supabase db query --remote --yes "SELECT public.assert_retention_scheduled()"; then
-            echo "::error::Migrations and functions were deployed, but the daily data purge that the privacy policy promises could not be confirmed. Enable pg_cron under Database > Extensions, run SELECT public.schedule_retention(); in the SQL editor, then re-run this job."
+          if ! psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -qc "SELECT public.assert_retention_scheduled()"; then
+            echo "::error::Migrations and functions were deployed, but the daily data purge that the privacy policy promises could not be confirmed. Turn on pg_cron with CREATE EXTENSION IF NOT EXISTS pg_cron; then run SELECT public.schedule_retention(); and re-run this job."
             exit 1
           fi
+
+      - name: Remove the key
+        if: always()
+        run: |
+          pkill -f "$RUNNER_TEMP/ssh/config" || true
+          rm -rf "$RUNNER_TEMP/ssh"

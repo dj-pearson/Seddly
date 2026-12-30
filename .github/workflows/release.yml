@@ -108,11 +108,12 @@ jobs:
                       if device["name"].startswith("iPhone"):
                           print(device["udid"]); sys.exit()
           sys.exit("No iPhone simulator is installed on this Mac")')
+          # Signed to run locally, as in ci.yml: unsigned, the app has no App Group or Keychain.
           xcodebuild test \
             -project Seddly.xcodeproj -scheme Seddly -configuration Debug \
             -destination "id=$udid" -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
 
       - name: Upload logs and results
